@@ -2,8 +2,8 @@
 import html
 from pathlib import Path
 from collections.abc import Mapping, Iterable
-from delsys.session_analysis import analyze, finite
-from delsys.pedal.analysis import analyze_pedal_records
+from pipeline.session_analysis import analyze, finite
+from pipeline.pedal.analysis import analyze_pedal_records
 
 def fmt(value, unit='', digits=1):
     value=finite(value)

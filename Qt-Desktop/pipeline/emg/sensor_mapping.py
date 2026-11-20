@@ -74,7 +74,7 @@ def saveMappings(path: Path, mappings: list[SensorMapping]) -> None:
 
 
 def projectMappingPath() -> Path:
-    return Path(__file__).resolve().parents[3] / "sensor_mapping.json"
+    return Path(__file__).resolve().parents[2] / "sensor_mapping.json"
 
 def loadProjectMappings() -> list[SensorMapping]:
     return loadMappings(projectMappingPath())
@@ -122,7 +122,7 @@ def matchesCsvColumn(mapping: SensorMapping, column: str) -> bool:
 
 def recordingChannelSides(emg_path: Path, columns: list[str],mappings: list[SensorMapping]) -> tuple[dict[str, str], str]:
     saved: dict = {}
-    from delsys.collection import analysisOutputPath
+    from pipeline.collection import analysisOutputPath
     for companion in (analysisOutputPath(emg_path), emg_path.with_suffix(".analysis.json")):
         try:
             document = json.loads(companion.read_text(encoding="utf-8"))

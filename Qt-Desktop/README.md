@@ -2,6 +2,10 @@
 
 復健騎乘測試桌面程式，整合 Delsys EMG、阻力計與踏板資料，提供即時收集、RMS 分析、踩踏角度分析、資料庫儲存與歷次比較。
 
+程式分為專案根目錄的 `pipeline/`（收集與分析）及 `gui/`（PySide6 介面），不使用 `src/` 目錄；`main.py` 是桌面程式啟動入口。
+
+`gui/main_window.py` 負責主視窗初始化；介面、圖表、資料庫、裝置、EMG、分析與收集流程分別放在 `gui/` 內對應的模組。共用對話框與介面工作執行緒位於 `gui/components.py`，身體圖元件與主題分別位於 `gui/body_map.py`、`gui/theme.py`。身體圖的路徑資料存於 `pipeline/emg/anatomy_svg.json`，由同目錄的 `anatomy_svg_data.py` 載入。
+
 ### 功能
 
 - 即時收集 EMG、阻力計與踏板資料。

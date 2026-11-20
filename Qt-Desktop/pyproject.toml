@@ -22,12 +22,13 @@ required-environments = [
 ]
 
 [tool.uv.build-backend]
-module-name = "delsys"
+module-name = ["pipeline", "gui"]
+module-root = ""
 
 [project.scripts]
-emg-cycling = "delsys.gui:main"
-emg-record = "delsys.emg_cli:main"
-delsys = "delsys.emg_cli:main"
+emg-cycling = "gui.main_window:main"
+emg-record = "pipeline.emg_cli:main"
+pipeline = "pipeline.emg_cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.9,<0.13.0"]

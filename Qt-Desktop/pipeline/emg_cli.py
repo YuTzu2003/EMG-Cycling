@@ -3,8 +3,8 @@ import argparse
 import csv
 import sys
 from pathlib import Path
-from delsys.emg.sensor_mapping import csvColumnNames, loadProjectMappings
-from delsys.emg.trigno import CHANNEL_COUNT, TrignoClient, TrignoError
+from pipeline.emg.sensor_mapping import csvColumnNames, loadProjectMappings
+from pipeline.emg.trigno import CHANNEL_COUNT, TrignoClient, TrignoError
 
 def configure_console_encoding() -> None:
     for stream in (sys.stdout, sys.stderr):

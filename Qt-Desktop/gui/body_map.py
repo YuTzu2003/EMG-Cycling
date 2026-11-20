@@ -5,8 +5,8 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QTransfo
 from PySide6.QtSvgWidgets import QGraphicsSvgItem
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QButtonGroup,QFrame,QGraphicsPathItem,QGraphicsScene,QGraphicsView,QHBoxLayout,QLabel,QPushButton,QVBoxLayout,QWidget,)
-from delsys.emg.anatomy_svg_data import ANATOMY_SVG
-from delsys.emg.sensor_mapping import SensorMapping
+from pipeline.emg.anatomy_svg_data import ANATOMY_SVG
+from pipeline.emg.sensor_mapping import SensorMapping
 
 MUSCLE_ALIASES = {
     "biceps femoris": "biceps-femoris",

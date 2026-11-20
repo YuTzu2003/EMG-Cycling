@@ -5,7 +5,7 @@ import html
 import math
 from statistics import median
 
-from delsys.session_analysis import finite
+from pipeline.session_analysis import finite
 
 
 def _percentile(values: list[float], fraction: float) -> float | None:

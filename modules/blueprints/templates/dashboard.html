@@ -39,7 +39,7 @@
     <div class="dashboard-record-field"><span>建立時間</span><time class="dashboard-record-date" datetime="{{ row.started_at }}"><span>{{ row.started_at[:10]|replace('-', '/') }}</span><small>{{ row.started_at[11:19] }}</small></time></div>
     <div class="dashboard-record-field"><span>測試時長</span><strong>{{ row.duration_label }}</strong></div>
     <div class="dashboard-record-field dashboard-record-items"><span>測試項目</span><strong>{{ row.test_item }}</strong></div>
-    <a class="btn btn-outline-dark dashboard-record-open" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析 <span aria-hidden="true">↗</span></a>
+    <a class="btn btn-outline-dark dashboard-record-open" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析<span aria-hidden="true">↗</span></a>
   </article>
   {% else %}
   <div class="surface empty dashboard-record-empty">目前沒有測試資料。請由 Qt 收集程式儲存資料，或匯入 CSV。</div>

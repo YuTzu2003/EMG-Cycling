@@ -1,4 +1,4 @@
-from delsys.emg_cli import main
+from pipeline.emg_cli import main
 
 __all__ = ["main"]
 
