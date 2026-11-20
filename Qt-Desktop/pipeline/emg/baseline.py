@@ -233,6 +233,18 @@ class BaselineManager:
             reason=source_path,
         )
 
+    def set_database(self, slot: int, rms_mv: float, mapping_name: str, sensor_serial: str,
+                     sample_rate_hz: float, filter_settings: dict, test_id: str,
+                     timestamp: str, protocol: str, *, manually_confirmed: bool = False) -> None:
+        if not math.isfinite(rms_mv) or rms_mv <= 1e-9:
+            raise ValueError("資料庫基準 RMS 必須大於零。")
+        self.records[slot] = BaselineRecord(
+            slot, rms_mv, mapping_name, sensor_serial, timestamp,
+            sample_rate_hz, filter_settings,
+            source="database_manual" if manually_confirmed else "database",
+            protocol=protocol, reason=test_id,
+        )
+
     def compatible(self, record: BaselineRecord, mapping_name: str, sensor_serial: str, sample_rate_hz: float, settings: FilterSettings) -> bool:
         return (record.mapping_name == mapping_name
                 and (record.sensor_serial in {"Imported CSV", "Manual mapping edit"} or record.sensor_serial == sensor_serial)

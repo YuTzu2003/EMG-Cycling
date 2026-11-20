@@ -384,10 +384,13 @@ class BaselineSettingsDialog(QDialog):
         description_row = QHBoxLayout()
         description_row.addWidget(QLabel("顯示此電腦已儲存的基準 RMS；尚未匯入或量測的肌肉會顯示「--」。",
                                          objectName="muted"), 1)
-        self.import_requested = False
+        self.import_source: str | None = None
+        database_button = QPushButton("從資料庫選擇基準")
+        FluentThemeManager.set_property(database_button, "fluentAppearance", "primary")
+        database_button.clicked.connect(lambda: self.request_import("database"))
+        description_row.addWidget(database_button)
         import_button = QPushButton("匯入基準 CSV")
-        FluentThemeManager.set_property(import_button, "fluentAppearance", "primary")
-        import_button.clicked.connect(self.request_import)
+        import_button.clicked.connect(lambda: self.request_import("csv"))
         description_row.addWidget(import_button)
         layout.addLayout(description_row)
 
@@ -412,7 +415,8 @@ class BaselineSettingsDialog(QDialog):
                 baseline, source, sample_rate, filter_text, status = "--", "--", "--", "--", "尚無基準"
             else:
                 baseline = f"{record.rms_mv:.4f} mV"
-                source = {"imported_csv": "匯入 CSV", "measured": "量測", "manual": "手動"}.get(
+                source = {"imported_csv": "匯入 CSV", "measured": "量測", "manual": "手動",
+                          "database": "資料庫", "database_manual": "資料庫（人工確認）"}.get(
                     record.source, record.source)
                 sample_rate = f"{record.sample_rate_hz:.1f} Hz"
                 notch = record.filter.get("notch_hz")
@@ -477,8 +481,8 @@ class BaselineSettingsDialog(QDialog):
     def _update_focus_minimum(self, warning: float) -> None:
         self.focus_spin.setMinimum(warning + 0.1)
 
-    def request_import(self) -> None:
-        self.import_requested = True
+    def request_import(self, source: str) -> None:
+        self.import_source = source
         self.accept()
 
     def values(self) -> tuple[float, float]:

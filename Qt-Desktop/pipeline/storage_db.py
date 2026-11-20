@@ -6,7 +6,21 @@ from threading import Lock
 from typing import Any
 from uuid import uuid4
 import math
+import json
 from PySide6.QtCore import QThread, Signal
+
+BASELINE_METADATA_PREFIX = "EMG_BASELINE_V1:"
+
+
+def baseline_metadata(notes: object) -> dict | None:
+    text = str(notes or "")
+    if not text.startswith(BASELINE_METADATA_PREFIX):
+        return None
+    try:
+        data = json.loads(text[len(BASELINE_METADATA_PREFIX):])
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 def prefixed_id(prefix: str) -> str:
     return f"{prefix}-{uuid4()}"
@@ -208,6 +222,31 @@ class SqlServerStorage:
         keys = ("test_id", "patient_id", "name", "created_at", "status", "resistance_level",
                 "avg_power_w", "avg_cadence_rpm", "left_balance_pct", "right_balance_pct", "test_time")
         return [dict(zip(keys, row)) for row in rows]
+
+    def list_baseline_sessions(self, patient_id: str) -> list[dict[str, Any]]:
+        rows = self._cursor().execute(
+            """SELECT s.TestID, s.CreatedAt, s.ActionType, s.Notes, COUNT(b.BaseID)
+            FROM dbo.Sessions AS s
+            JOIN dbo.TestBaselines AS b ON b.TestID=s.TestID
+            WHERE s.PatientID=? AND s.ActionType IN (?, ?) AND s.Status IN (?, ?)
+            GROUP BY s.TestID, s.CreatedAt, s.ActionType, s.Notes
+            ORDER BY s.CreatedAt DESC""",
+            patient_id, "EMG 20 秒基準", "CSV Import", "完成", "completed",
+        ).fetchall()
+        return [{"test_id": str(row[0]), "created_at": row[1], "action_type": row[2],
+                 "metadata": baseline_metadata(row[3]), "muscle_count": int(row[4])} for row in rows]
+
+    def load_baseline_rows(self, patient_id: str, test_id: str) -> list[dict[str, Any]]:
+        rows = self._cursor().execute(
+            """SELECT b.MuscleName, b.BaseRMSmV, b.QualityStatus, b.ActionType
+            FROM dbo.TestBaselines AS b
+            JOIN dbo.Sessions AS s ON s.TestID=b.TestID
+            WHERE s.PatientID=? AND s.TestID=? AND s.ActionType IN (?, ?) AND s.Status IN (?, ?)
+            ORDER BY b.MuscleName""",
+            patient_id, test_id, "EMG 20 秒基準", "CSV Import", "完成", "completed",
+        ).fetchall()
+        return [{"muscle_name": str(row[0] or ""), "rms_mv": _number(row[1]),
+                 "quality": str(row[2] or ""), "protocol": str(row[3] or "")} for row in rows]
 
     def list_patients_with_emg(self) -> list[dict[str, Any]]:
         """Return patients that have at least one stored EMG RMS measurement."""

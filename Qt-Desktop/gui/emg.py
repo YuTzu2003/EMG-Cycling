@@ -1,4 +1,7 @@
 from __future__ import annotations
+import json
+import math
+from pipeline.storage_db import BASELINE_METADATA_PREFIX, SqlServerStorage
 
 from .components import (
     BaselineSettingsDialog,
@@ -183,6 +186,103 @@ class EmgMixin:
         self.updateSensorRows()
         self.showBaselineSettings()
 
+    def importBaselineFromDatabase(self) -> None:
+        if self.activeDatabaseConfig is None:
+            QMessageBox.warning(self, "選擇資料庫基準", "請先在設定頁測試資料庫連線。")
+            return
+        patient_id = self.subjectInfo().patientId
+        if not patient_id:
+            QMessageBox.warning(self, "選擇資料庫基準", "請先選擇受測者。")
+            return
+        store = SqlServerStorage(self.activeDatabaseConfig)
+        try:
+            sessions = store.list_baseline_sessions(patient_id)
+            if not sessions:
+                QMessageBox.information(self, "選擇資料庫基準", "此受測者尚無已完成的基準測試。")
+                return
+            labels = [f"{item['created_at']}｜{item['action_type']}｜{item['muscle_count']} 個肌肉｜{item['test_id']}"
+                      for item in sessions]
+            choice, accepted = QInputDialog.getItem(
+                self, "從資料庫選擇基準", "選擇基準測試：", labels, 0, False)
+            if not accepted:
+                return
+            selected = sessions[labels.index(choice)]
+            rows = store.load_baseline_rows(patient_id, selected["test_id"])
+        except Exception as exc:
+            QMessageBox.warning(self, "讀取資料庫基準失敗", str(exc))
+            return
+        finally:
+            store.close()
+
+        metadata = selected["metadata"]
+        legacy = metadata is None
+        if legacy:
+            answer = QMessageBox.warning(
+                self, "舊基準缺少量測設定",
+                "此筆資料庫紀錄沒有取樣率、濾波設定和感測器 SID。\n"
+                "若確認它與目前量測條件相同，可將其作為人工確認的基準套用。",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Ok:
+                return
+        else:
+            try:
+                rate = float(metadata["sample_rate_hz"])
+                filters = dict(metadata["filter"])
+                sids = dict(metadata["sids"])
+                if not math.isfinite(rate) or rate <= 0:
+                    raise ValueError("無效取樣率")
+                FilterSettings(**filters).validate(rate)
+            except (KeyError, TypeError, ValueError) as exc:
+                QMessageBox.warning(self, "基準量測設定無效", str(exc))
+                return
+
+        matched, skipped = [], []
+        for row in rows:
+            name = row["muscle_name"]
+            slot = next((item.slot for item in self.mappings
+                         if name in {f"{item.chinese_name} ({item.abbreviation})",
+                                     self.mappingIdentity(item.slot - 1)}), None)
+            value = row["rms_mv"]
+            if slot is None or value is None or value <= 1e-9 or row["quality"].upper() != "VALID":
+                skipped.append(name)
+                continue
+            if not legacy and not sids.get(str(slot)):
+                skipped.append(name)
+                continue
+            matched.append((slot, row))
+        if not matched:
+            QMessageBox.warning(self, "無法套用基準", "沒有符合目前肌肉對應且有效的資料庫基準。")
+            return
+        summary = "、".join(f"S{slot:02d}" for slot, _ in matched)
+        warning = f"將套用 {len(matched)} 個肌肉基準：{summary}。"
+        if skipped:
+            warning += f"\n另有 {len(skipped)} 筆未套用（名稱、品質或量測資訊不符）。"
+        if not legacy:
+            warning += "\n原量測設定會保留；與目前設定不相容時，程式不會進行偏離比較。"
+        if QMessageBox.question(self, "確認套用資料庫基準", warning) != QMessageBox.StandardButton.Yes:
+            return
+
+        previous = dict(self.baselineManager.records)
+        try:
+            for slot, row in matched:
+                self.baselineManager.set_database(
+                    slot, row["rms_mv"], self.mappingIdentity(slot - 1),
+                    self.sensorSerials.get(slot, "Manual mapping edit") if legacy else str(sids[str(slot)]),
+                    self.currentSampleRate if legacy else rate,
+                    asdict(self.filterSettings) if legacy else filters,
+                    selected["test_id"], str(selected["created_at"]), row["protocol"],
+                    manually_confirmed=legacy,
+                )
+            self.baselineManager.save()
+        except (OSError, ValueError) as exc:
+            self.baselineManager.records = previous
+            QMessageBox.warning(self, "套用資料庫基準失敗", str(exc))
+            return
+        self.calibrationLabel.setText(f"已套用資料庫基準（{len(matched)} 個肌肉）")
+        self.updateSensorRows()
+
     def editManualBaseline(self) -> None:
         choices = [f"S{index + 1:02d} {mapping.abbreviation or mapping.english_name}" for index, mapping in enumerate(self.mappings)]
         choice, accepted = QInputDialog.getItem(self, "手動修改基準", "肌肉/通道：", choices, 0, False)
@@ -223,8 +323,10 @@ class EmgMixin:
         self.baselineManager.focus_percent = focus
         self.baselineManager.save()
         self.updateSensorRows()
-        if dialog.import_requested:
+        if dialog.import_source == "csv":
             self.importBaselineCsv()
+        elif dialog.import_source == "database":
+            self.importBaselineFromDatabase()
 
     def editFilterSettings(self) -> None:
         highpass, accepted = QInputDialog.getDouble(self, "EMG 濾波設定", "高通截止頻率 (Hz)：", self.filterSettings.highpass_hz, 0.1, 1000, 1)
@@ -439,12 +541,20 @@ class EmgMixin:
             self.pendingBaselineRecords = {slot: self.baselineManager.records[slot] for slot in saved_slots}
             started_at = datetime.now()
             test_id = prefixed_id("TEST")
+            metadata = BASELINE_METADATA_PREFIX + json.dumps({
+                "sample_rate_hz": self.currentSampleRate,
+                "filter": asdict(self.filterSettings),
+                "sids": {str(slot): self.sensorSerials.get(slot, "") for slot in saved_slots},
+            }, ensure_ascii=False, separators=(",", ":"))
+            if len(metadata) > 1000:
+                self.appendLog("基準量測設定超過資料庫備註長度；此筆將以舊格式保存")
+                metadata = self.baselineManager.protocol[:1000]
             self.databasePendingSave = ({
                 "test_id": test_id, "patient_id": self.collectionSubject.patientId,
                 "name": self.collectionSubject.name, "sex": self.collectionSubject.gender,
                 "action_type": "EMG 20 秒基準", "test_time": None,
                 "resistance_level": self.resistanceSpin.value(), "has_baseline": True,
-                "notes": self.baselineManager.protocol, "started_at": started_at,
+                "notes": metadata, "started_at": started_at,
                 "baselines": [{
                     "muscle_name": f"{self.mappings[slot - 1].chinese_name} ({self.mappings[slot - 1].abbreviation})",
                     "rms_mv": self.baselineManager.records[slot].rms_mv,
@@ -455,7 +565,7 @@ class EmgMixin:
                 } for slot in saved_slots],
             }, {"emg": [], "pedal": [], "trainer": []}, {
                 "test_id": test_id, "test_time": 20, "status": "完成",
-                "notes": self.baselineManager.protocol,
+                "notes": metadata,
             })
         self.calibrationSession = None
         self.remainingSeconds = 0
