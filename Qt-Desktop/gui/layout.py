@@ -1,34 +1,8 @@
 from __future__ import annotations
-
-from .components import (
-    BodyMapPanel,
-    CHANNEL_COUNT,
-    COLORS,
-    FluentThemeManager,
-    PowerBalanceRing,
-    QCheckBox,
-    QComboBox,
-    QFrame,
-    QGridLayout,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QLineEdit,
-    QPlainTextEdit,
-    QPushButton,
-    QScrollArea,
-    QSizePolicy,
-    QSpinBox,
-    QTabWidget,
-    QTableWidget,
-    QTimer,
-    QVBoxLayout,
-    QWidget,
-    Qt,
-    SensorLegendToggle,
-    pg,
-)
-
+from .components import (BodyMapPanel,CHANNEL_COUNT,COLORS,FluentThemeManager,PowerBalanceRing,
+    QCheckBox,QComboBox,QFrame,QGridLayout,QHBoxLayout,QHeaderView,QLabel,QLineEdit,
+    QPlainTextEdit,QPushButton,QScrollArea,QSizePolicy,QSpinBox,QTabWidget,QTableWidget,QTimer,
+    QVBoxLayout,QWidget,Qt,SensorLegendToggle,pg,)
 
 class SetupUiMixin:
 
@@ -153,10 +127,10 @@ class SetupUiMixin:
         subjectLayout.addWidget(self.genderCombo, 1, 5)
         subjectLayout.addWidget(QLabel("輸出資料夾"), 2, 0)
         self.pathEdit = QLineEdit()
-        self.pathEdit.setPlaceholderText("\u8acb\u9078\u64c7 CSV \u8207\u651d\u5f71\u6a5f\u5f71\u7247\u7684\u8f38\u51fa\u8cc7\u6599\u593e")
+        self.pathEdit.setPlaceholderText("請選擇 CSV 與攝影機影片的輸出資料夾")
         self.pathEdit.setText(str(self.settings.value("output/directory", "")).strip())
-        self.browseButton = QPushButton("\u9078\u64c7\u8cc7\u6599\u593e")
-        self.browseButton.setToolTip("\u9078\u64c7 CSV \u8207\u651d\u5f71\u6a5f\u5f71\u7247\u5171\u7528\u7684\u8f38\u51fa\u8cc7\u6599\u593e")
+        self.browseButton = QPushButton("選擇資料夾")
+        self.browseButton.setToolTip("選擇 CSV 與攝影機影片共用的輸出資料夾")
         subjectLayout.addWidget(self.pathEdit, 2, 1, 1, 7)
         subjectLayout.addWidget(self.browseButton, 2, 8)
         self.patientIdEdit.setFixedWidth(160)
@@ -175,14 +149,10 @@ class SetupUiMixin:
         subjectLayout.addWidget(QLabel("選擇受測者"), 1, 6)
         subjectLayout.addWidget(self.patientSelectCombo, 1, 7)
         subjectLayout.addWidget(self.reloadPatientsButton, 1, 8)
-        subjectHint = QLabel("請在網頁新增或修改受測者，再重新載入。", objectName="muted")
-        subjectHint.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        subjectLayout.addWidget(subjectHint, 0, 6, 1, 3)
         self.patientSelectCombo.setMinimumWidth(240)
         self.reloadPatientsButton.setMinimumWidth(140)
         self.browseButton.setMinimumWidth(140)
         layout.addWidget(subject)
-
         connectionColumns = QHBoxLayout()
         connectionColumns.setSpacing(10)
         leftConnectionColumn = QVBoxLayout()
@@ -199,13 +169,13 @@ class SetupUiMixin:
         usageGuideLayout = QVBoxLayout(usageGuide)
         usageGuideLayout.setContentsMargins(14, 12, 14, 12)
         usageGuideLayout.setSpacing(8)
-        usageGuideLayout.addWidget(QLabel("\u64cd\u4f5c\u8aaa\u660e", objectName="sectionTitle"))
+        usageGuideLayout.addWidget(QLabel("操作說明", objectName="sectionTitle"))
         usageGuideText = QLabel(
             "1. 在網頁建立受測者，連線資料庫後於上方選取，並設定資料輸出資料夾\n"
-            "2. \u6307\u5b9a\u963b\u529b\u8a08\u3001\u8e0f\u677f\u8207\u651d\u5f71\u6a5f\u88dd\u7f6e\n"
-            "3. \u6e2c\u8a66 EMG \u3001\u651d\u5f71\u6a5f\u8207\u8cc7\u6599\u5eab\u9023\u7dda\n"
-            "4. \u78ba\u8a8d\u5404\u88dd\u7f6e\u8207\u8cc7\u6599\u5eab\u7684\u9023\u7dda\u72c0\u614b\n"
-            "5. \u5b8c\u6210\u5f8c\u524d\u5f80\u300c\u6536\u96c6\u8cc7\u6599\u300d\u958b\u59cb\u6e2c\u8a66"
+            "2. 指定阻力計、踏板與攝影機裝置\n"
+            "3. 測試 EMG、攝影機與資料庫連線\n"
+            "4. 確認各裝置與資料庫的連線狀態\n"
+            "5. 完成後前往「收集資料」開始測試"
         , objectName="muted")
         usageGuideText.setWordWrap(True)
         usageGuideLayout.addWidget(usageGuideText)
@@ -247,14 +217,14 @@ class SetupUiMixin:
         emgLayout.setContentsMargins(14, 12, 14, 12)
         emgLayout.setHorizontalSpacing(12)
         emgLayout.setVerticalSpacing(10)
-        emgLayout.addWidget(QLabel("\u0045\u004d\u0047 \u611f\u6e2c\u5668\u5c0d\u61c9\u9023\u7dda", objectName="sectionTitle"), 0, 0, 1, 4)
+        emgLayout.addWidget(QLabel("EMG 感測器對應連線", objectName="sectionTitle"), 0, 0, 1, 4)
         emgLayout.addWidget(QLabel("Server"), 1, 0)
         emgLayout.addWidget(self.hostEdit, 1, 1)
         self.testButton.setText("測試 EMG 連線")
         FluentThemeManager.set_property(self.testButton, "fluentAppearance", "dark")
         self.testButton.setFixedWidth(180)
         emgLayout.addWidget(self.testButton, 1, 2)
-        self.saveInlineMappingsButton = QPushButton("\u5132\u5b58\u611f\u6e2c\u5668\u5c0d\u61c9")
+        self.saveInlineMappingsButton = QPushButton("儲存感測器對應")
         self.saveInlineMappingsButton.setFixedWidth(180)
         FluentThemeManager.set_property(self.saveInlineMappingsButton, "fluentAppearance", "dark")
         self.saveInlineMappingsButton.clicked.connect(self.saveInlineMappings)
@@ -272,7 +242,7 @@ class SetupUiMixin:
         mappingGrid.setContentsMargins(0, 0, 0, 0)
         mappingGrid.setHorizontalSpacing(6)
         mappingGrid.setVerticalSpacing(4)
-        for column, title in enumerate(("Slot", "\u72c0\u614b", "\u90e8\u4f4d", "English EMG name", "\u7e2e\u5beb")):
+        for column, title in enumerate(("Slot", "狀態", "部位", "English EMG name", "縮寫")):
             header = QLabel(title, objectName="editorHeader")
             header.setAlignment(Qt.AlignmentFlag.AlignCenter)
             mappingGrid.addWidget(header, 0, column)
@@ -342,11 +312,11 @@ class SetupUiMixin:
         scanResultsLayout.itemAt(0).widget().hide()
         scanResultsLayout.itemAt(1).widget().hide()
         scanResultsHeader = QHBoxLayout()
-        scanResultsHeader.addWidget(QLabel("\u6383\u63cf\u5230\u7684\u88dd\u7f6e", objectName="sectionTitle"))
+        scanResultsHeader.addWidget(QLabel("掃描到的裝置", objectName="sectionTitle"))
         scanResultsHeader.addStretch()
         scanResultsLayout.addLayout(scanResultsHeader)
         scanAssignmentRow = QHBoxLayout()
-        scanAssignmentRow.addWidget(QLabel("\u5df2\u9078\uff1a", objectName="muted"))
+        scanAssignmentRow.addWidget(QLabel("已選：", objectName="muted"))
         scanAssignmentRow.addWidget(self.selectedScannedDeviceLabel)
         scanAssignmentRow.addStretch()
         FluentThemeManager.set_property(self.assignTrainerButton, "fluentAppearance", "success")
@@ -401,9 +371,9 @@ class SetupUiMixin:
         credentialsRow.setSpacing(6)
         credentialsRow.addWidget(QLabel("Server"))
         credentialsRow.addWidget(self.databaseServerEdit)
-        credentialsRow.addWidget(QLabel("\u5e33\u865f"))
+        credentialsRow.addWidget(QLabel("帳號"))
         credentialsRow.addWidget(self.databaseUserEdit)
-        credentialsRow.addWidget(QLabel("\u5bc6\u78bc"))
+        credentialsRow.addWidget(QLabel("密碼"))
         credentialsRow.addWidget(self.databasePasswordEdit)
         credentialsRow.addWidget(self.databaseTestButton)
         credentialsRow.addStretch()

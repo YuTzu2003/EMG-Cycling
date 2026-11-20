@@ -233,19 +233,25 @@ class DatabaseMixin:
         self.appendLog(f"資料庫儲存失敗：{message}")
         self.saveDatabaseButton.setEnabled(True)
         self.discardButton.setEnabled(True)
+        if self.pendingBaselineRecords is not None:
+            self.calibrationLabel.setText("基準測量已存至本機；資料庫儲存失敗，可重試或捨棄。")
         QMessageBox.warning(self, "資料庫儲存失敗", f"{message}\n本次測試仍可重試儲存或捨棄。")
 
     def databaseSaveCompleted(self, start_payload: dict, message: str) -> None:
         self.appendLog(message)
+        is_baseline = start_payload.get("action_type") == "EMG 20 秒基準"
         self.currentTestDecision = "saved"
         self.databasePendingSave = None
         self.pendingBaselineRecords = None
         self.previousBaselineRecords = None
         self.decisionBeforeCalibration = None
         self.databaseLastTestId = start_payload["test_id"]
-        if start_payload.get("action_type") != "EMG 20 秒基準":
+        if is_baseline:
+            self.calibrationLabel.setText("基準測量已成功存入資料庫。")
+        else:
             self.databaseComparePendingPatient = start_payload["patient_id"]
             self.databaseComparePendingTestId = start_payload["test_id"]
+        QMessageBox.information(self, "資料庫儲存成功", f"本次{'基準測量' if is_baseline else '測試'}已成功存入資料庫。")
 
     def databaseWriterFinished(self, writer: DatabaseWriter) -> None:
         """Retain every writer until its QThread has actually exited."""

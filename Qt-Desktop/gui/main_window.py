@@ -54,7 +54,7 @@ from .analysis import AnalysisMixin
 from .session import SessionMixin
 
 
-class TrignoWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, EmgMixin, AnalysisMixin, SessionMixin, QMainWindow):
+class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, EmgMixin, AnalysisMixin, SessionMixin, QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("EMG Cycling Monitor")
@@ -210,7 +210,7 @@ class TrignoWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, EmgMi
 def main() -> int:
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    window = TrignoWindow()
+    window = EmgCyclingWindow()
     window.show()
     return app.exec()
 

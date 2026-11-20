@@ -61,8 +61,8 @@ class EmgMixin:
             )
             QMessageBox.warning(
                 self,
-                "\u611f\u6e2c\u5668\u5c0d\u61c9",
-                "\u767c\u73fe\u91cd\u8907\u7684\u808c\u8089\u8207\u5074\u5225\u5c0d\u61c9\uff1a\n" + conflicts,
+                "感測器對應",
+                "發現重複的肌肉與側別對應：\n" + conflicts,
             )
             return
         self.mappings = mappings
@@ -70,7 +70,7 @@ class EmgMixin:
         self.updateSensorRows()
         self.syncMuscleMap()
         self.rebuildPlots()
-        self.appendLog("\u5df2\u5132\u5b58 EMG \u611f\u6e2c\u5668\u5c0d\u61c9")
+        self.appendLog("已儲存 EMG 感測器對應")
 
     def updateSensorRows(self) -> None:
         for index, mapping in enumerate(self.mappings):
@@ -311,30 +311,25 @@ class EmgMixin:
         self.infoRecorder = None
         self.trainerOutput = None
         self.pedalOutput = None
-        if self.calibrationRecording:
-            if not self.collectionSetupIsValid():
-                self.calibrationOnly = False
-                return
-            directory_text = self.pathEdit.text().strip()
-            directory = Path(directory_text).expanduser()
-            if not directory_text or (directory.exists() and not directory.is_dir()):
-                QMessageBox.warning(self, "基準測量", "請選擇有效的 CSV 輸出資料夾。")
-                self.calibrationOnly = False
-                return
-            output = self.outputPathForCollection(directory)
-            self.collectionOutput = output
-            self.collectionSubject = self.subjectInfo()
-            self.trainerOutput = trainerOutputPath(output) if self.trainerIsConnected else None
-            self.pedalOutput = pedalOutputPath(output) if self.pedalIsConnected else None
-            self.infoOutput = infoOutputPath(output)
-            self.infoRecorder = CollectionInfoRecorder(self.infoOutput, self.collectionSubject, output, self.trainerOutput)
-            try:
-                self.infoRecorder.start()
-            except OSError as exc:
-                self.infoRecorder = None
-                self.calibrationOnly = False
-                QMessageBox.critical(self, "基準測量", str(exc))
-                return
+        directory_text = self.pathEdit.text().strip()
+        directory = Path(directory_text).expanduser() if directory_text else None
+        if directory is None or (directory.exists() and not directory.is_dir()):
+            QMessageBox.warning(self, "基準測量", "請選擇有效的 CSV 輸出資料夾。")
+            self.calibrationOnly = False
+            return
+        output = self.outputPathForCollection(directory)
+        self.collectionOutput = output
+        self.trainerOutput = trainerOutputPath(output) if self.calibrationRecording and self.trainerIsConnected else None
+        self.pedalOutput = pedalOutputPath(output) if self.calibrationRecording and self.pedalIsConnected else None
+        self.infoOutput = infoOutputPath(output)
+        self.infoRecorder = CollectionInfoRecorder(self.infoOutput, self.collectionSubject, output, self.trainerOutput)
+        try:
+            self.infoRecorder.start()
+        except OSError as exc:
+            self.infoRecorder = None
+            self.calibrationOnly = False
+            QMessageBox.critical(self, "基準測量", str(exc))
+            return
         self.preprocessor = None
         self.rmsExtractor = None
         for history in self.histories:
@@ -434,7 +429,10 @@ class EmgMixin:
             self.baselineManager.save()
         except OSError as exc:
             QMessageBox.warning(self, "無法保存基準", str(exc))
-        self.calibrationLabel.setText(f"基準完成：{', '.join(saved) or '無有效通道'}" + (f"；無效：{', '.join(invalid)}" if invalid else ""))
+        self.appendLog(f"基準測量 | 有效：{', '.join(saved) or '無'}；無效：{', '.join(invalid) or '無'}")
+        self.calibrationLabel.setText(
+            "基準測量完成" + ("（部分通道無效）" if invalid else "") if saved_slots else "基準測量未取得有效通道"
+        )
         if saved_slots:
             self.saveDatabaseButton.setText("儲存基準進資料庫")
             self.discardButton.setText("捨棄本次基準")
@@ -459,9 +457,6 @@ class EmgMixin:
                 "test_id": test_id, "test_time": 20, "status": "完成",
                 "notes": self.baselineManager.protocol,
             })
-            next_step = ("請選擇儲存進資料庫或捨棄" if self.activeDatabaseConfig is not None
-                         else "請先在設定頁測試資料庫連線，再儲存；也可捨棄")
-            self.calibrationLabel.setText(self.calibrationLabel.text() + "；" + next_step)
         self.calibrationSession = None
         self.remainingSeconds = 0
         self.countdownTimer.stop()

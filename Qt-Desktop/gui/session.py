@@ -392,6 +392,8 @@ class SessionMixin:
             self.setStreaming(False)
             if self.collectionError:
                 self.calibrationLabel.setText("基準測量失敗；既有基準未變更")
+            elif self.collectionOutput is not None and self.collectionOutput.is_file():
+                self.appendLog(f"基準測量 | 原始 EMG 已存至：{self.collectionOutput}")
             return
         self.setStreaming(False)
         if self.collectionError:
