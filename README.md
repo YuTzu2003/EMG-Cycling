@@ -1,40 +1,46 @@
-## EMG Cycling Monitor
+## EMG 復健測試系統
 
-復健騎乘測試桌面程式，整合 Delsys EMG、阻力計與踏板資料，提供即時收集、RMS 分析、踩踏角度分析、資料庫儲存與歷次比較。
+本專案包含兩個程式：Flask 網站用於病人管理、測試資料查詢與分析；`Qt-Desktop` 桌面程式用於裝置設定、即時查看與收集 EMG、踏板及訓練器資料，兩端使用同一個 SQL Server 資料庫。
 
-### 功能
 
-- 即時收集 EMG、阻力計與踏板資料。
-- 顯示肌肉 RMS、功率、踏頻與左右平衡。
-- 匯入 CSV 進行踩踏角度與肌肉活化分析。
-- 儲存測試資料至 SQL Server，並比較歷次 RMS。
-- 匯出 HTML 分析報表。
+### 執行需求
 
-### 環境需求
+- Windows 與 Python 3.12 以上。
+- [uv](https://docs.astral.sh/uv/)。
+- 可連線的 SQL Server，並已建立專案所需的資料表。資料庫結構可參考 `Qt-Desktop/RehabPatients.sql` 與 `Emg-Cycling_System.sql`。執行腳本前請先確認目標資料庫與現有資料表，避免重複建立。
 
-- Windows 10 或 11
-- Python 3.12
-- Delsys Trigno SDK Server
-- Bluetooth LE 阻力計或踏板（選用）
-- [uv](https://docs.astral.sh/uv/)
+### 設定資料庫
 
-### 安裝 Delsys Trigno SDK
-
-本程式透過 Trigno SDK Server 接收 EMG。請從 Delsys 官方 [Trigno SDK 支援頁](https://delsys.com/support/trigno-sdk/) 下載並安裝 **Delsys SDK Server Installer**；安裝後啟動 Trigno Control Utility，確認 Base Station 與感測器已連線，再將 Server 位址填入程式的 EMG 設定。
-
-### 啟動
-
+在專案根目錄執行：
 ```powershell
+Copy-Item .env.example .env
+```
+
+編輯 `.env`，填入自己的連線資訊與密碼。
+```dotenv
+DB_SERVER=127.0.0.1,1433
+DB_NAME=RehabPatients-ylh
+DB_USER=Rehab-User
+DB_PASSWORD=請填入自己的資料庫密碼
+WEB_SECRET_KEY=請填入一組隨機長字串
+WEB_BEHIND_HTTPS_PROXY=0
+```
+
+### 啟動網站
+在專案根目錄執行：
+```powershell
+uv sync
+uv run app.py
+```
+
+本機開啟 `http://127.0.0.1:5000`。網站可建立病人、選擇資料庫測試、查看肌電與踏板分析、比較測試，以及匯入 CSV。踩踏角度分析需要同一次測試的原始 EMG 與踏板角度或曲柄事件資料；缺少資料時，頁面會顯示各分析項目的預留位置與提示。
+
+### 啟動 Qt 收集程式
+在另一個 PowerShell 視窗執行：
+```powershell
+cd Qt-Desktop
 uv sync
 uv run main.py
 ```
 
-### 基本流程
-
-1. 在「設定」填寫病人資料。
-2. 需要資料庫時，先測試 SQL Server 連線並選擇資料庫。
-3. 設定 EMG Server，連線阻力計與踏板。
-4. 到「收集資料」開始或結束測試。
-5. 在「本次摘要」檢視肌肉、踏板與踩踏角度分析，或匯出 HTML 報表。
-
-詳細操作請見 [系統使用說明](docs/SYSTEM_USER_GUIDE.md)。
+Qt 使用根目錄的 `.env` 連線資料庫。先在網站建立病人，再於 Qt 選擇病人並收集資料。測試完成後可選擇是否將整筆紀錄及 EMG、踏板、阻力計原始 CSV 存入 SQL Server；選擇不上傳時，本機檔案仍會保留。Qt 的詳細操作請參閱 [Qt-Desktop/README.md](Qt-Desktop/README.md)。

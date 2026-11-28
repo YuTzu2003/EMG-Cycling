@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block title %}原始資料{% endblock %}
+{% block content %}
+<div class="analysis-page-actions">
+  <a class="btn btn-secondary" data-history-back href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">← 返回分析頁</a>
+  <a class="btn btn-primary" href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='files') }}">資料下載中心</a>
+  <a class="btn btn-success" href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
+</div>
+
+<header class="page-heading source-data-heading">
+  <div>
+    <h1>原始資料</h1>
+    <p>查看本次測試保存的資料筆數與原始 CSV。{{ record.patient_name or record.patient_id }} · {{ record.started_at[:19]|replace('T', ' ') }}</p>
+  </div>
+  <span class="download-count">{{ files|length }} 個原始檔</span>
+</header>
+
+<section class="surface source-data-overview table-responsive mb-4">
+  <table class="table data-table database-record-table mb-0">
+    <thead><tr><th>資料來源</th><th>EMG 資料</th><th>踏板資料</th><th>訓練器資料</th></tr></thead>
+    <tbody><tr><td>Qt 收集／CSV 匯入後保存</td><td>{{ emg_rows }} 筆</td><td>{{ pedal_rows }} 筆</td><td>{{ trainer_rows }} 筆</td></tr></tbody>
+  </table>
+</section>
+
+{% if files %}
+<section class="surface raw-download-section source-file-section">
+  <div class="download-section-heading"><div><h2>原始 CSV 檔案</h2><p>保留匯入當下的原始內容；下載後可用 Qt 或其他工具重新檢查。</p></div><span class="download-count">可下載</span></div>
+  <div class="file-list">
+    {% for file in files %}
+    <div class="raw-file-row raw-file-{{ file.kind }}">
+      <div class="raw-file-meta">
+        <span class="raw-file-kind">{{ {'emg':'EMG 原始資料', 'pedal':'踏板原始資料', 'trainer':'訓練器／阻力原始資料', 'angle':'踏板角度原始資料'}.get(file.kind, file.kind|upper ~ ' 原始資料') }}</span>
+        <strong title="{{ file.filename }}">{{ file.filename }}</strong>
+        <small>{{ (file.size / 1024)|round(1) }} KB</small>
+      </div>
+      <a class="btn btn-outline-dark btn-sm" href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}">下載 CSV</a>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<section class="surface form-panel source-empty">
+  <h2>尚無原始資料檔</h2>
+  <p class="text-secondary mb-0">此筆測試沒有保存可下載的 CSV 檔案；仍可從資料下載中心取得資料庫整理後的 EMG、踏板與訓練器資料。</p>
+</section>
+{% endif %}
+{% endblock %}
