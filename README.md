@@ -1,13 +1,13 @@
 ## EMG 復健測試系統
 
-本專案包含兩個程式：Flask 網站用於病人管理、測試資料查詢與分析；`collect-Qt` 桌面程式用於裝置設定、即時查看與收集 EMG、踏板及訓練器資料，兩端使用同一個 SQL Server 資料庫。
+本專案包含兩個程式：Flask 網站用於病人管理、測試資料查詢與分析；`Qt-Desktop` 桌面程式用於裝置設定、即時查看與收集 EMG、踏板及訓練器資料，兩端使用同一個 SQL Server 資料庫。
 
 
 ### 執行需求
 
 - Windows 與 Python 3.12 以上。
 - [uv](https://docs.astral.sh/uv/)。
-- 可連線的 SQL Server，並已建立專案所需的資料表。現有資料庫結構可參考 `sql/RehabPatients.sql`；網站封存表腳本位於 `sql/001_web_archive.sql`。執行腳本前請先確認目標資料庫與現有資料表，避免重複建立。
+- 可連線的 SQL Server，並已建立專案所需的資料表。資料庫結構可參考 `Qt-Desktop/RehabPatients.sql` 與 `Emg-Cycling_System.sql`。執行腳本前請先確認目標資料庫與現有資料表，避免重複建立。
 
 ### 設定資料庫
 
@@ -38,9 +38,9 @@ uv run app.py
 ### 啟動 Qt 收集程式
 在另一個 PowerShell 視窗執行：
 ```powershell
-cd collect-Qt
+cd Qt-Desktop
 uv sync
 uv run main.py
 ```
 
-Qt 使用根目錄的 `.env` 連線資料庫。先在網站建立病人，再於 Qt 選擇病人並收集資料。測試完成後可選擇是否將整筆紀錄及 EMG、踏板、阻力計原始 CSV 存入 SQL Server；選擇不上傳時，本機檔案仍會保留。Qt 的詳細操作請參閱 [collect-Qt/README.md](collect-Qt/README.md)。
+Qt 使用根目錄的 `.env` 連線資料庫。先在網站建立病人，再於 Qt 選擇病人並收集資料。測試完成後可選擇是否將整筆紀錄及 EMG、踏板、阻力計原始 CSV 存入 SQL Server；選擇不上傳時，本機檔案仍會保留。Qt 的詳細操作請參閱 [Qt-Desktop/README.md](Qt-Desktop/README.md)。
