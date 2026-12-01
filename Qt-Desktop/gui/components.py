@@ -33,7 +33,10 @@ from pipeline.gopro import GoProCommandWorker, GoProDownloadWorker, GoProMediaLi
 from .theme import FluentThemeManager
 from pipeline.session_analysis import (add_point, analyze, compare_rms, load_session, new_session, peak_envelope, save_session)
 from pipeline.session_compare import compare_sessions
-from pipeline.storage_db import DatabaseConfig, DatabaseWriter, SecondAggregator, SqlServerStorage, prefixed_id
+from pipeline.storage_db import SecondAggregator, prefixed_id
+# Model B:收集端不連資料庫，改用 HTTP 上傳到網站伺服器
+from pipeline.uploader import UploadConfig, UploadError, new_capture_id
+from pipeline.upload_worker import UploadWriter
 from pipeline.reporting import export_report
 
 COLORS = (

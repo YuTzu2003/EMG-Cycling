@@ -57,7 +57,7 @@ class AnalysisMixin:
 
     def beginRideAnalysis(self) -> None:
         """Reset every live-analysis view before a new collection begins."""
-        self.saveDatabaseButton.setText("儲存進資料庫")
+        self.saveDatabaseButton.setText("儲存並上傳")
         self.discardButton.setText("捨棄本次測試")
         self.summaryRecords = []
         self.latestPedalRecords = []

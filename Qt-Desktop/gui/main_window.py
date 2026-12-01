@@ -10,8 +10,8 @@ from .components import (
     CollectionInfoRecorder,
     ConnectionWorker,
     CyclingDeviceScanWorker,
-    DatabaseConfig,
-    DatabaseWriter,
+    UploadConfig,
+    UploadWriter,
     EMGAnalysisImportWorker,
     EMGPreprocessor,
     FilterSettings,
@@ -124,9 +124,9 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.referenceRideSession: dict | None = None
         self.rideStartedAt = 0.0
         self.lastEmgAnalysisAt = 0.0
-        self.databaseWriter: DatabaseWriter | None = None
-        self.databaseWriters: set[DatabaseWriter] = set()
-        self.patientListWorker: DatabaseWriter | None = None
+        self.databaseWriter: UploadWriter | None = None
+        self.databaseWriters: set[UploadWriter] = set()
+        self.patientListWorker: UploadWriter | None = None
         self.databaseAggregator: SecondAggregator | None = None
         self.databaseStartPayload: dict | None = None
         self.databaseBufferedRows: dict[str, list[dict]] = {"emg": [], "pedal": [], "trainer": []}
@@ -142,9 +142,9 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.databaseLastTestId: str | None = None
         self.databaseComparePendingPatient: str | None = None
         self.databaseComparePendingTestId: str | None = None
-        self.databaseDiscardAfterWriter: dict[DatabaseWriter, str] = {}
+        self.databaseDiscardAfterWriter: dict[UploadWriter, str] = {}
         self.databaseStartedAt: datetime | None = None
-        self.activeDatabaseConfig: DatabaseConfig | None = None
+        self.activeDatabaseConfig: UploadConfig | None = None
         self.discardCurrentCollection = False
         self.bikeOnlySession = False
         self.commandedNativeResistance: float | None = None

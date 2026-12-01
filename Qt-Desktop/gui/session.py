@@ -79,7 +79,7 @@ class SessionMixin:
 
     def startStream(self) -> None:
         if self.databasePendingSave is not None:
-            QMessageBox.information(self, "本次測試待確認", "請先按「儲存進資料庫」或「捨棄本次測試」，再開始下一次測試。")
+            QMessageBox.information(self, "本次測試待確認", "請先按「儲存並上傳」或「捨棄本次測試」，再開始下一次測試。")
             return
         if self.databaseWriter is not None and self.databaseWriter.isRunning():
             QMessageBox.information(self, "資料庫儲存中", "請等待本次測試儲存完成。")
@@ -386,7 +386,7 @@ class SessionMixin:
             if self.pendingBaselineRecords is None:
                 self.currentTestDecision = self.decisionBeforeCalibration
                 self.previousBaselineRecords = None
-                self.saveDatabaseButton.setText("儲存進資料庫")
+                self.saveDatabaseButton.setText("儲存並上傳")
                 self.discardButton.setText("捨棄本次測試")
             self.decisionBeforeCalibration = None
             self.setStreaming(False)

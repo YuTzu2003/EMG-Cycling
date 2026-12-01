@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 from .components import (
-    DatabaseConfig,
-    DatabaseWriter,
     FluentThemeManager,
     QApplication,
     QColor,
@@ -18,61 +16,94 @@ from .components import (
     QWidget,
     Qt,
     SecondAggregator,
-    SqlServerStorage,
+    UploadConfig,
+    UploadError,
+    UploadWriter,
     datetime,
+    new_capture_id,
     np,
     pg,
     prefixed_id,
     time,
 )
+from dataclasses import asdict
+from pathlib import Path
+
+from pipeline.uploader import ping as pingServer
+
+from .token_store import decode_secret, encode_secret
+
+# QSettings 鍵；伺服器網址存明文、裝置 token 以 DPAPI 加密後存（見 token_store）。
+_DB_URL_KEY = "database/server_url"
+_DB_TOKEN_KEY = "database/token_enc"
+_DEFAULT_SERVER_URL = "http://127.0.0.1:5000"
 
 
 class DatabaseMixin:
+    """Model B:收集端不連資料庫，改用 HTTP 把原始檔上傳到網站伺服器。
 
-    def databaseConfig(self) -> DatabaseConfig:
-        database = self.databaseNameCombo.currentText().strip() or "master"
-        return DatabaseConfig(
-            server=self.databaseServerEdit.text().strip(), database=database,
-            username=self.databaseUserEdit.text().strip(), password=self.databasePasswordEdit.text(),
+    設定頁的兩個欄位語意已改為「伺服器網址」與「裝置 token」。
+    """
+
+    def databaseConfig(self) -> UploadConfig:
+        return UploadConfig(
+            server_url=self.databaseServerEdit.text().strip(),
+            token=self.databasePasswordEdit.text().strip(),
         )
+
+    def restoreDatabaseCredentials(self) -> None:
+        """開機時把上次記住的伺服器網址與裝置 token 帶回欄位（設定一次就記住）。
+
+        由 SetupUiMixin 在建立設定頁、兩個欄位都存在之後呼叫。``setText`` 不會觸發
+        ``textEdited``，所以不會誤觸 ``databaseConnectionEdited`` 清掉連線狀態。
+        """
+        url = str(self.settings.value(_DB_URL_KEY, _DEFAULT_SERVER_URL)).strip()
+        self.databaseServerEdit.setText(url or _DEFAULT_SERVER_URL)
+        token = decode_secret(str(self.settings.value(_DB_TOKEN_KEY, "")))
+        if token:
+            self.databasePasswordEdit.setText(token)
+
+    def persistDatabaseCredentials(self) -> None:
+        """記住目前的伺服器網址與裝置 token（token 以 DPAPI 加密後存）。
+
+        只在連線測試成功後呼叫，避免把打錯的 token 存起來。
+        """
+        self.settings.setValue(_DB_URL_KEY, self.databaseServerEdit.text().strip())
+        token = self.databasePasswordEdit.text().strip()
+        if token:
+            self.settings.setValue(_DB_TOKEN_KEY, encode_secret(token))
+        else:
+            self.settings.remove(_DB_TOKEN_KEY)
 
     def databaseConnectionEdited(self, *_args) -> None:
         self.activeDatabaseConfig = None
         self.patientSelectCombo.clear()
-        self.patientSelectCombo.addItem("請先連線資料庫，再選擇受測者", None)
+        self.patientSelectCombo.addItem("請先連線伺服器，再選擇受測者", None)
         self.patientSelectCombo.setEnabled(False)
         self.reloadPatientsButton.setEnabled(False)
-        self.databaseStatusLabel.setText("連線資料已變更，請重新測試連線")
+        self.databaseStatusLabel.setText("伺服器設定已變更，請重新測試連線")
         self.setDatabaseConnectionState(False)
 
     def testDatabaseConnection(self) -> None:
-        credentials = DatabaseConfig(
-            server=self.databaseServerEdit.text().strip(), database="master",
-            username=self.databaseUserEdit.text().strip(), password=self.databasePasswordEdit.text(),
-        )
+        config = self.databaseConfig()
+        if not config.is_complete:
+            self.activeDatabaseConfig = None
+            self.databaseStatusLabel.setText("請先填寫伺服器網址與裝置 token")
+            self.setDatabaseConnectionState(False)
+            return
+        # 用較短的逾時測試連線，避免 UI 卡住
+        probe = UploadConfig(server_url=config.server_url, token=config.token, timeout_s=10.0)
         try:
-            store = SqlServerStorage(credentials)
-            databases = store.list_databases()
-            store.close()
-            if not databases:
-                raise RuntimeError("此帳號沒有可連線的資料庫。")
-            selected = self.databaseNameCombo.currentText()
-            self.databaseNameCombo.clear()
-            self.databaseNameCombo.addItems(databases)
-            self.databaseNameCombo.setEnabled(True)
-            preferred = "RehabPatients-ylh"
-            self.databaseNameCombo.setCurrentText(selected if selected in databases else preferred if preferred in databases else databases[0])
-            config = self.databaseConfig()
-            store = SqlServerStorage(config)
-            name = store.test_connection()
-            store.close()
-        except Exception as exc:
+            info = pingServer(probe)
+        except UploadError as exc:
             self.activeDatabaseConfig = None
             self.databaseStatusLabel.setText(f"連線失敗：{exc}")
             self.setDatabaseConnectionState(False)
             return
         self.activeDatabaseConfig = config
-        self.databaseStatusLabel.setText(f"已連線：{name}；受測者與測試資料表可用")
+        self.persistDatabaseCredentials()  # 連線成功才記住，避免存到打錯的 token
+        device = str(info.get("device") or "此裝置")
+        self.databaseStatusLabel.setText(f"已連線伺服器；裝置：{device}（已記住此裝置設定，下次開啟免再輸入）")
         self.setDatabaseConnectionState(True)
         self.saveDatabaseButton.setEnabled(self.databasePendingSave is not None)
         self.loadDatabasePatients()
@@ -85,7 +116,7 @@ class DatabaseMixin:
         config = self.activeDatabaseConfig
         if config is None:
             return
-        writer = DatabaseWriter(config)
+        writer = UploadWriter(config)
         self.patientListWorker = writer
         self.databaseWriters.add(writer)
         self.reloadPatientsButton.setEnabled(False)
@@ -142,21 +173,38 @@ class DatabaseMixin:
                 and self.databaseComparePatientCombo.count() == 0):
             self.loadDatabaseComparisonPatients()
 
+    def uploadBaselineRecords(self, slots: list[int] | None = None) -> dict:
+        """本次測試套用的基準值，以 slot 為鍵（上傳用）。
+
+        伺服器收到後才能算偏離百分比與警示色，並存進 ``session_baseline``，
+        之後「從伺服器取得基準」才有東西可取。``mapping_name`` 一律用跨端慣例
+        ``"{english_name}|{abbreviation}"``。
+        """
+        records: dict[str, dict] = {}
+        wanted = None if slots is None else set(slots)
+        for slot, record in self.baselineManager.records.items():
+            if wanted is not None and slot not in wanted:
+                continue
+            if slot - 1 >= len(self.mappings) or not (record.rms_mv or 0) > 1e-9:
+                continue
+            payload = asdict(record)
+            payload["mapping_name"] = self.mappingIdentity(slot - 1)
+            payload["quality"] = "VALID"
+            payload["yellow_dev_pct"] = self.baselineManager.warning_percent
+            payload["red_dev_pct"] = self.baselineManager.focus_percent
+            records[str(slot)] = payload
+        return records
+
     def startDatabaseRecording(self) -> None:
         config = self.activeDatabaseConfig
         if config is None:
-            self.appendLog("資料庫未寫入：請先在設定頁測試 SQL Server 連線")
+            self.appendLog("尚未上傳：請先在設定頁填好伺服器網址與裝置 token 並測試連線")
             return
         self.databaseLastTestId = None
         self.databaseTestId = prefixed_id("TEST")
         self.databaseStartedAt = datetime.now()
         self.databaseAggregator = SecondAggregator(self.databaseTestId, self.databaseStartedAt)
-        baselines: list[dict] = []
-        for slot, record in self.baselineManager.records.items():
-            mapping = self.mappings[slot - 1]
-            baselines.append({"muscle_name": f"{mapping.chinese_name} ({mapping.abbreviation})", "rms_mv": record.rms_mv,
-                "base_time": 10, "action_type": record.protocol or "基準測試", "yellow_pct": self.baselineManager.warning_percent,
-                "red_pct": self.baselineManager.focus_percent, "quality_status": "VALID"})
+        baselines = self.uploadBaselineRecords()
         subject = self.collectionSubject
         payload = {"test_id": self.databaseTestId, "patient_id": subject.patientId, "name": subject.name,
             "sex": subject.gender, "action_type": "固定阻力騎乘", "test_time": None,
@@ -204,38 +252,77 @@ class DatabaseMixin:
         self.databasePendingSave = (self.databaseStartPayload, self.databaseBufferedRows, finish_payload)
         self.databaseStartPayload = None
         self.saveDatabaseButton.setEnabled(self.activeDatabaseConfig is not None)
-        self.appendLog("本次測試待確認；按「儲存進資料庫」或「捨棄本次測試」")
+        self.appendLog("本次測試待確認；按「儲存並上傳」或「捨棄本次測試」")
+
+    def collectedRawFiles(self) -> dict:
+        """本次測試已寫在本機的原始 CSV（上傳用）。
+
+        原始檔由 StreamWorker / CsvRecorder 在收集時就寫到磁碟，所以即使上傳失敗
+        也不會丟資料，可以稍後重傳。
+        """
+        candidates = {
+            "emg": getattr(self, "collectionOutput", None),
+            "pedal": getattr(self, "pedalOutput", None),
+            "trainer": getattr(self, "trainerOutput", None),
+        }
+        found = {}
+        for kind, path in candidates.items():
+            if path is None:
+                continue
+            path = Path(path)
+            if path.is_file() and path.stat().st_size > 0:
+                found[kind] = path
+        return found
 
     def saveCurrentTestToDatabase(self) -> None:
+        """把本次測試的原始檔上傳到網站伺服器（收集端不直連資料庫）。"""
         pending = self.databasePendingSave
         config = self.activeDatabaseConfig
         if pending is None or config is None or self.rideSession is not None or self.bikeOnlySession or self.currentTestDecision is not None:
             return
         if self.databaseWriter is not None and self.databaseWriter.isRunning():
             return
-        start_payload, rows_by_kind, finish_payload = pending
-        writer = DatabaseWriter(config)
+        start_payload, _rows_by_kind, _finish_payload = pending
+        patient_code = str(start_payload.get("patient_id") or "").strip()
+        if not patient_code:
+            self.appendLog("上傳略過：本次測試沒有受測者編號")
+            QMessageBox.warning(self, "缺少受測者", "請先選擇受測者再上傳。")
+            return
+        files = self.collectedRawFiles()
+        if not files:
+            self.appendLog("上傳略過：找不到本次測試的原始 CSV")
+            QMessageBox.warning(self, "找不到原始檔",
+                                "本次測試沒有可上傳的原始 CSV。\n請確認收集前已設定輸出路徑。")
+            return
+        # 用測試編號當 capture_id，重傳時伺服器會判定為同一次測試（冪等）
+        capture_id = str(start_payload.get("test_id") or new_capture_id())
+        writer = UploadWriter(config)
         self.databaseWriter = writer
         self.databaseWriters.add(writer)
         self.currentTestDecision = "saving"
         self.saveDatabaseButton.setEnabled(False)
         self.discardButton.setEnabled(False)
-        writer.connected.connect(lambda name: self.appendLog(f"資料庫已連線：{name}；TestID {start_payload['test_id']}"))
+        self.appendLog(f"開始上傳原始檔（{'、'.join(sorted(files))}）；capture_id {capture_id}")
+        writer.connected.connect(lambda name: self.appendLog(f"已連線 {name}；正在上傳 {capture_id}"))
         writer.failed.connect(lambda message: self.databaseSaveFailed(message))
         writer.completed.connect(lambda message: self.databaseSaveCompleted(start_payload, message))
         writer.finished.connect(lambda: self.databaseWriterFinished(writer))
         writer.start()
-        writer.enqueue("save", pending)
+        writer.enqueue("upload", {"patient_code": patient_code, "capture_id": capture_id,
+                                  "files": files,
+                                  "baselines": start_payload.get("baselines") or {},
+                                  "action_type": start_payload.get("action_type")})
         writer.enqueue("stop")
 
     def databaseSaveFailed(self, message: str) -> None:
         self.currentTestDecision = None
-        self.appendLog(f"資料庫儲存失敗：{message}")
+        self.appendLog(f"上傳失敗：{message}（原始檔仍在本機，可重試）")
         self.saveDatabaseButton.setEnabled(True)
         self.discardButton.setEnabled(True)
         if self.pendingBaselineRecords is not None:
-            self.calibrationLabel.setText("基準測量已存至本機；資料庫儲存失敗，可重試或捨棄。")
-        QMessageBox.warning(self, "資料庫儲存失敗", f"{message}\n本次測試仍可重試儲存或捨棄。")
+            self.calibrationLabel.setText("基準測量已存至本機；上傳失敗，可重試或捨棄。")
+        QMessageBox.warning(self, "上傳失敗",
+                            f"{message}\n\n原始檔已存在本機，沒有遺失。可以稍後再按「儲存」重傳。")
 
     def databaseSaveCompleted(self, start_payload: dict, message: str) -> None:
         self.appendLog(message)
@@ -247,13 +334,15 @@ class DatabaseMixin:
         self.decisionBeforeCalibration = None
         self.databaseLastTestId = start_payload["test_id"]
         if is_baseline:
-            self.calibrationLabel.setText("基準測量已成功存入資料庫。")
+            self.calibrationLabel.setText("基準測量原始檔已上傳伺服器。")
         else:
             self.databaseComparePendingPatient = start_payload["patient_id"]
             self.databaseComparePendingTestId = start_payload["test_id"]
-        QMessageBox.information(self, "資料庫儲存成功", f"本次{'基準測量' if is_baseline else '測試'}已成功存入資料庫。")
+        QMessageBox.information(self, "上傳成功",
+                                f"本次{'基準測量' if is_baseline else '測試'}的原始檔已上傳伺服器並入庫。\n"
+                                f"可在網站查看分析與下載原始資料。")
 
-    def databaseWriterFinished(self, writer: DatabaseWriter) -> None:
+    def databaseWriterFinished(self, writer: UploadWriter) -> None:
         """Retain every writer until its QThread has actually exited."""
         discard_test_id = self.databaseDiscardAfterWriter.pop(writer, None)
         self.databaseWriters.discard(writer)
@@ -274,19 +363,13 @@ class DatabaseMixin:
             self.startDatabaseDiscardWorker(discard_test_id)
 
     def startDatabaseDiscardWorker(self, test_id: str) -> None:
-        """Delete a completed test after its original writer has closed."""
-        config = self.activeDatabaseConfig
-        if config is None:
-            self.appendLog("資料庫捨棄略過：本次沒有可用的資料庫連線設定")
-            return
-        writer = DatabaseWriter(config)
-        self.databaseWriters.add(writer)
-        writer.failed.connect(lambda message: self.appendLog(f"資料庫捨棄失敗：{message}"))
-        writer.completed.connect(lambda _message: self.appendLog("資料庫：已刪除本次測試資料"))
-        writer.finished.connect(lambda: self.databaseWriterFinished(writer))
-        writer.start()
-        writer.enqueue("discard", test_id)
-        writer.enqueue("stop")
+        """Model B:捨棄只清本機狀態。
+
+        收集端不連資料庫，所以沒有「直接從資料庫刪除」這件事。沒上傳過的測試
+        捨棄後就不會進伺服器；已經上傳過的，請在網站上刪除那筆測試。
+        """
+        self.appendLog(f"已捨棄本次測試（{test_id}）；本機原始檔保留。"
+                       "若這次已上傳過，請到網站刪除該筆測試。")
 
     def discardDatabaseRecording(self, active_writer: bool) -> None:
         """Discard active rows, or wait until a completed writer has drained."""
@@ -301,20 +384,17 @@ class DatabaseMixin:
         self.saveDatabaseButton.setEnabled(False)
         if not test_id:
             return
-        if active_writer and writer is not None and writer.isRunning():
-            writer.enqueue("discard", test_id)
-            writer.enqueue("stop")
-            return
         if writer is not None and writer.isRunning():
             self.databaseDiscardAfterWriter[writer] = test_id
             return
         self.startDatabaseDiscardWorker(test_id)
 
-    def _comparisonStore(self) -> SqlServerStorage | None:
-        if self.activeDatabaseConfig is None:
-            self.comparisonStatusLabel.setText("請先到「設定」頁輸入 SQL Server 帳密並完成測試連線。")
-            return None
-        return SqlServerStorage(self.activeDatabaseConfig)
+    def _comparisonStore(self):
+        """Model B:收集端不連資料庫，跨次比較改到網站做。"""
+        self.comparisonStatusLabel.setText(
+            "跨次比較已移到網站：請在網站的「比較」頁選兩次測試。"
+            "（收集端不直連資料庫，只負責收集與上傳。）")
+        return None
 
     def loadDatabaseComparisonPatients(self) -> None:
         selected_patient = self.databaseComparePendingPatient or self.databaseComparePatientCombo.currentData()

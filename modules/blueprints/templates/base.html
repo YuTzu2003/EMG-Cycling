@@ -17,6 +17,7 @@
       <a class="nav-link {{ 'active' if request.endpoint == 'patients.patients' else '' }}" href="{{ url_for('patients.patients') }}" {% if request.endpoint == 'patients.patients' %}aria-current="page"{% endif %}>受測者資料</a>
       <a class="nav-link {{ 'active' if request.endpoint in ('patients.sessions', 'analysis.session_detail', 'analysis.source_data', 'analysis.angle') else '' }}" href="{{ url_for('patients.sessions') }}" {% if request.endpoint in ('patients.sessions', 'analysis.session_detail', 'analysis.source_data', 'analysis.angle') %}aria-current="page"{% endif %}>後續分析</a>
       <a class="nav-link {{ 'active' if request.endpoint == 'analysis.compare' else '' }}" href="{{ url_for('analysis.compare') }}" {% if request.endpoint == 'analysis.compare' %}aria-current="page"{% endif %}>測試比較</a>
+      {% if current_user and current_user.role == 'admin' %}<a class="nav-link {{ 'active' if request.endpoint in ('auth.users', 'auth.create_user', 'auth.update_user', 'auth.reset_token') else '' }}" href="{{ url_for('auth.users') }}">使用者管理</a>{% endif %}
     </div></div>
   </div></nav>
   <main class="app-container page-shell" id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>

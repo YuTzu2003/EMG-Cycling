@@ -6,10 +6,10 @@ from pathlib import Path
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 
-from modules.blueprints.analysis.routes import _list_sessions as _list_analysis_sessions
-from modules.services.database import connect as _connection
+from modules.blueprints.analysis.views import _list_sessions as _list_analysis_sessions
+from modules.services.pg import connect as _connection
 from modules.services.patient_deletion import delete_patient as _delete_patient
-from modules.blueprints.analysis.routes import _clear_session_cache
+from modules.blueprints.analysis.views import _clear_session_cache
 
 
 
@@ -37,14 +37,16 @@ def _duration_label(value):
 
 def _list_patients():
     with _connection() as db:
-        cursor=db.cursor(); cursor.execute("SELECT PatientID AS patient_id, Name AS name, Sex AS gender, Notes AS notes FROM dbo.Patients ORDER BY Name, PatientID"); return _rows(cursor, cursor.fetchall())
+        cursor=db.cursor(); cursor.execute("SELECT patient_id AS patient_id, name, sex AS gender, notes FROM patient ORDER BY name, patient_id"); return _rows(cursor, cursor.fetchall())
 
 def _save_patient(patient_id, name, gender="未指定", notes=""):
     patient_id, name=patient_id.strip(), name.strip()
     if not patient_id or not name: raise ValueError("受測者編號與姓名不可空白。")
     with _connection() as db:
-        cursor=db.cursor(); cursor.execute("UPDATE dbo.Patients SET Name=%s, Sex=%s, Notes=%s WHERE PatientID=%s", (name, gender, notes.strip()[:1000], patient_id))
-        if cursor.rowcount == 0: cursor.execute("INSERT INTO dbo.Patients (PatientID, Name, Sex, Notes) VALUES (%s,%s,%s,%s)", (patient_id, name, gender, notes.strip()[:1000]))
+        cursor=db.cursor()
+        cursor.execute("""INSERT INTO patient (patient_id, name, sex, notes) VALUES (%s,%s,%s,%s)
+            ON CONFLICT (patient_id) DO UPDATE SET name=EXCLUDED.name, sex=EXCLUDED.sex, notes=EXCLUDED.notes""",
+            (patient_id, name, gender, notes.strip()[:1000]))
         db.commit()
 
 @patient_bp.route("/patients", methods=["GET", "POST"])
@@ -76,7 +78,7 @@ def _update_patient(patient_id, name, gender, notes):
     with _connection() as db:
         cursor = db.cursor()
         try:
-            cursor.execute("UPDATE dbo.Patients SET Name=%s, Sex=%s, Notes=%s WHERE PatientID=%s",
+            cursor.execute("UPDATE patient SET name=%s, sex=%s, notes=%s WHERE patient_id=%s",
                            (name, gender, notes, patient_id))
             if cursor.rowcount == 0:
                 raise LookupError("此受測者已不存在，請重新整理清單。")

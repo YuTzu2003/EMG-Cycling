@@ -1,4 +1,4 @@
-"""Delete a patient and their tests, including application-managed local data."""
+"""刪除病人與其所有測試（含網站管理的本地原始檔與分析快取）。PostgreSQL 版。"""
 from __future__ import annotations
 
 import hashlib
@@ -7,9 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from modules.services import analysis_cache
-from modules.services.database import connect
-from modules.services.normalized_sessions import _source_root
+from modules.services import analysis_cache, pg
+from modules.services.normalized_sessions import _purge_session, _source_root
 
 
 @dataclass
@@ -19,11 +18,10 @@ class PatientDeletion:
 
 
 def delete_patient(patient_id: str) -> PatientDeletion | None:
-    """Stage owned directories before SQL deletion; restore them on rollback.
+    """先把本站管理的目錄搬到暫存區，再刪資料庫；失敗則還原目錄。
 
-    Paths supplied by SourceFiles never grant permission to delete arbitrary
-    desktop exports or another test's files. Only per-test source directories
-    and hashed analysis-cache directories belong to this application.
+    只刪每個測試自己的來源目錄與雜湊命名的分析快取目錄；SourceFiles 指到的
+    其他路徑一律不碰。
     """
     source_root = _source_root().resolve()
     cache_root = analysis_cache.CACHE_ROOT.resolve()
@@ -35,47 +33,52 @@ def delete_patient(patient_id: str) -> PatientDeletion | None:
             return
         if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()) or path.resolve().parent != root:
             raise ValueError("偵測到不安全的測試檔案位置，已取消刪除。")
-        # Rename within the same filesystem, so rollback can restore the folder.
         staging = root / f".patient-delete-{uuid4()}"
         path.rename(staging)
         staged.append((path, staging))
 
-    with connect() as db:
-        cursor = db.cursor()
-        try:
-            cursor.execute("SELECT PatientID FROM dbo.Patients WITH (UPDLOCK, HOLDLOCK) WHERE PatientID=%s", (patient_id,))
-            if not cursor.fetchone():
-                db.rollback()
+    try:
+        with pg.transaction() as conn, conn.cursor() as cur:
+            cur.execute("SELECT patient_id FROM patient WHERE patient_id = %s FOR UPDATE", (patient_id,))
+            prow = cur.fetchone()
+            if not prow:
                 return None
-            cursor.execute("SELECT TestID FROM dbo.Sessions WITH (UPDLOCK, HOLDLOCK) WHERE PatientID=%s", (patient_id,))
-            result.test_ids = [str(row[0]) for row in cursor.fetchall()]
+            patient_pk = prow[0]
+
+            cur.execute("SELECT session_id, capture_id FROM session WHERE patient_id = %s FOR UPDATE", (patient_pk,))
+            sessions = cur.fetchall()
+            result.test_ids = [str(capture_id) for _sid, capture_id in sessions]
+
             owned = []
-            for test_id in result.test_ids:
-                folder = source_root / test_id
+            for _sid, capture_id in sessions:
+                folder = source_root / str(capture_id)
                 if folder.resolve().parent != source_root:
                     raise ValueError("測試編號無法對應安全的檔案位置，已取消刪除。")
                 owned.append(folder)
-            cursor.execute("""SELECT SoucePath FROM dbo.SourceFiles
-                WHERE TestID IN (SELECT TestID FROM dbo.Sessions WHERE PatientID=%s)""", (patient_id,))
-            for row in cursor.fetchall():
-                path = Path(str(row[0])).resolve()
+
+            # 來源檔是否都在管理範圍內
+            cur.execute(
+                """SELECT rel_path FROM source_file
+                   WHERE session_id IN (SELECT session_id FROM session WHERE patient_id = %s)""",
+                (patient_pk,),
+            )
+            for (rel_path,) in cur.fetchall():
+                path = (source_root / rel_path).resolve()
                 if not any(path.is_relative_to(folder.resolve()) for folder in owned):
                     result.warnings.append("有來源檔位於網站管理範圍外，需另行刪除。")
                     break
-            for test_id, folder in zip(result.test_ids, owned):
+
+            for (sid, capture_id), folder in zip(sessions, owned):
                 stage_directory(folder, source_root)
-                cache_folder = cache_root / hashlib.sha256(test_id.encode("utf-8")).hexdigest()
+                cache_folder = cache_root / hashlib.sha256(str(capture_id).encode("utf-8")).hexdigest()
                 stage_directory(cache_folder, cache_root)
-            for table in ("EMGData", "PedalData", "TrainerData", "TestBaselines", "SourceFiles"):
-                cursor.execute(f"DELETE FROM dbo.{table} WHERE TestID IN (SELECT TestID FROM dbo.Sessions WHERE PatientID=%s)", (patient_id,))
-            cursor.execute("DELETE FROM dbo.Sessions WHERE PatientID=%s", (patient_id,))
-            cursor.execute("DELETE FROM dbo.Patients WHERE PatientID=%s", (patient_id,))
-            db.commit()
-        except Exception:
-            db.rollback()
-            for original, staging in reversed(staged):
-                staging.rename(original)
-            raise
+                _purge_session(cur, sid)  # 刪 hypertable 資料 + session（含 FK cascade）
+
+            cur.execute("DELETE FROM patient WHERE patient_id = %s", (patient_pk,))
+    except Exception:
+        for original, staging in reversed(staged):
+            staging.rename(original)
+        raise
 
     for _original, staging in staged:
         try:
