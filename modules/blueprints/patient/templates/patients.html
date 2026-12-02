@@ -1,12 +1,10 @@
 {% extends 'base.html' %}
 {% block title %}受測者資料{% endblock %}
 {% block content %}
-<header class="page-heading"><h1>受測者資料</h1></header>
-
 <section class="surface form-panel subject-workspace" aria-labelledby="subject-form-title">
   <div class="subject-workspace-heading">
     <div>
-      <h2 id="subject-form-title">新增受測者</h2>
+      <h2 id="subject-form-title"><i class="bi bi-person-arms-up section-title-icon section-title-icon--person" aria-hidden="true"></i>新增受測者</h2>
       <p>輸入編號與姓名以建立資料。</p>
     </div>
   </div>
@@ -33,7 +31,7 @@
 
 <section class="section-head subject-section-head">
   <div>
-    <h2>受測者清單</h2>
+    <h2><i class="bi bi-person-arms-up section-title-icon section-title-icon--person" aria-hidden="true"></i>受測者清單</h2>
     <p class="section-note">共 {{ patients|length }} 位</p>
   </div>
 </section>

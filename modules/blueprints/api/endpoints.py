@@ -1,26 +1,3 @@
-"""裝置 API：Qt 收集端「存本地 + 上傳伺服器」用的端點。
-
-驗證：HTTP 標頭 ``Authorization: Bearer <token>``（token 由
-``manage.py create-token`` 產生，資料庫只存 SHA-256）。
-因為不是 cookie 驗證，所以不走 CSRF（已在 app 層對 /api/ 豁免）。
-
-端點：
-    GET  /api/v1/ping              連線與 token 測試
-    GET  /api/v1/patients          病人清單
-    POST /api/v1/uploads           上傳一次測試的原始 CSV（multipart/form-data）
-    GET  /api/v1/baselines         某病人的歷次基準測試（供 Qt「從伺服器取得基準」）
-    GET  /api/v1/baselines/<id>    某次測試的逐肌肉基準值
-
-/api/v1/uploads 欄位：
-    patient_code  必填，病人代碼（必須已在網站建立）
-    capture_id    選填，收集端的唯一識別碼；重複上傳同一個會直接回報 exists
-    emg / pedal / trainer / angle  原始 CSV 檔（至少要有一個）
-
-肌肉命名慣例（跨端唯一來源）：``session_channel.muscle_label``
-一律存 ``"{english_name}|{abbreviation}"``，和 Qt ``mappingIdentity()``、
-``importers._channels()`` 的 ``mapping_name`` 完全相同。基準 API 以此字串回傳
-``muscle_name``，並同時附上 ``channel_no`` / ``slot``，讓收集端可以確定對應。
-"""
 from __future__ import annotations
 
 import csv

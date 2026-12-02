@@ -3,12 +3,8 @@
 {% block content %}
 <div class="analysis-page-actions analysis-page-actions-right"><button class="btn btn-dark" type="button" data-bs-toggle="modal" data-bs-target="#angle-advanced-modal">進階設定</button><a class="btn btn-secondary" data-history-back
         href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">← 返回分析頁</a><a
-        class="btn btn-success" data-angle-pdf
+        class="btn btn-dark" data-angle-pdf
         href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a></div>
-<header class="page-heading angle-heading">
-    <h1>踩踏角度分析</h1>
-    <p>檢視踩踏週期與肌肉訊號的對應結果，並調整前後段分析範圍。{{ record.patient_id }} · {{ record.started_at[:19]|replace('T',' ') }}</p>
-</header>
 {% if database_result %}
 <div class="alert alert-info">此測試未保存原始角度 CSV，目前以資料庫踏頻重建相對踩踏相位，產生前後段 EMG RMS 角度估算圖。</div>
 {% elif not source_ready %}

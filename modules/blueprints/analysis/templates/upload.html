@@ -1,13 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}匯入資料{% endblock %}
 {% block content %}
-<header class="page-heading">
-  <div>
-    <h1>新增／匯入資料</h1>
-    <p>可補上既有測試遺漏的原始檔，或為指定受測者建立一筆新測試。</p>
-  </div>
-</header>
-
 <form method="post" enctype="multipart/form-data" class="upload-workflow"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <section class="surface form-panel upload-panel">
     <div class="upload-section-heading"><span class="upload-step">1</span><div><h2>選擇匯入目標</h2><p>選擇既有測試時，系統會直接使用該測試的受測者，不需要再次選擇病人。</p></div></div>

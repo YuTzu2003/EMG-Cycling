@@ -1,4 +1,4 @@
-# EMG Cycling
+# 復健騎乘肌電分析
 
 Flask 網頁系統，使用 PostgreSQL 17 與 TimescaleDB 儲存病人、騎乘紀錄及量測資料。桌面收集程式位於 `Qt-Desktop/`。
 

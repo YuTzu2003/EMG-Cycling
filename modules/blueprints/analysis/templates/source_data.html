@@ -4,16 +4,8 @@
 <div class="analysis-page-actions">
   <a class="btn btn-secondary" data-history-back href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">← 返回分析頁</a>
   <a class="btn btn-primary" href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='files') }}">資料下載中心</a>
-  <a class="btn btn-success" href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
+  <a class="btn btn-dark" href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
 </div>
-
-<header class="page-heading source-data-heading">
-  <div>
-    <h1>原始資料</h1>
-    <p>查看本次測試保存的資料筆數與原始 CSV。{{ record.patient_name or record.patient_id }} · {{ record.started_at[:19]|replace('T', ' ') }}</p>
-  </div>
-  <span class="download-count">{{ files|length }} 個原始檔</span>
-</header>
 
 <section class="surface source-data-overview table-responsive mb-4">
   <table class="table data-table database-record-table mb-0">

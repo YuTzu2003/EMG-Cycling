@@ -1,4 +1,8 @@
 from __future__ import annotations
+from pathlib import Path
+import sys
+
+from PySide6.QtGui import QIcon
 
 from .components import (
     AngleAnalysisWorker,
@@ -21,7 +25,6 @@ from .components import (
     GoProMediaListWorker,
     GoProWifiConnectWorker,
     MAPPING_PATH,
-    Path,
     PedalCsvRecorder,
     PedalWorker,
     QApplication,
@@ -43,7 +46,6 @@ from .components import (
     deque,
     loadMappings,
     pg,
-    sys,
 )
 from .layout import SetupUiMixin
 from .plots import PlotUiMixin
@@ -54,10 +56,15 @@ from .analysis import AnalysisMixin
 from .session import SessionMixin
 
 
+APP_ICON_PATH = Path(__file__).resolve().parents[1] / "assets" / "brand" / "emg-cycling.ico"
+WINDOWS_APP_USER_MODEL_ID = "tw.edu.emgcycling.monitor"
+
+
 class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, EmgMixin, AnalysisMixin, SessionMixin, QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("EMG Cycling Monitor")
+        self.setWindowTitle("復健騎乘肌電分析")
+        self.setWindowIcon(QIcon(str(APP_ICON_PATH)))
         self.resize(1500, 920)
         self.streamWorker: StreamWorker | None = None
         self.testWorker: ConnectionWorker | None = None
@@ -208,8 +215,16 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(WINDOWS_APP_USER_MODEL_ID)
+        except (AttributeError, OSError):
+            pass
+
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    app.setWindowIcon(QIcon(str(APP_ICON_PATH)))
     window = EmgCyclingWindow()
     window.show()
     return app.exec()

@@ -206,10 +206,9 @@ CREATE TABLE IF NOT EXISTS app_user (
     password_hash TEXT NOT NULL,
     display_name TEXT,
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
-    is_active BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_login_at TIMESTAMPTZ,
-    api_token_sha256 CHAR(64) UNIQUE,
+    api_token TEXT UNIQUE,
     token_created_at TIMESTAMPTZ,
     token_last_used_at TIMESTAMPTZ
 );

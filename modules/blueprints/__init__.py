@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import os
 import secrets
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from flask import Blueprint, Flask, abort, redirect, render_template, request, session, url_for
@@ -24,6 +26,23 @@ PUBLIC_ENDPOINTS = {"auth.login", "static"}
 
 ROOT = Path(__file__).resolve().parents[2]
 general_bp = Blueprint("general", __name__)
+TAIPEI_TIMEZONE = ZoneInfo("Asia/Taipei")
+
+
+def _format_datetime(value: object, empty: str = "—") -> str:
+    """Render database timestamps in a concise Taiwan-local display format."""
+    if not value:
+        return empty
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return value
+    if not isinstance(value, datetime):
+        return str(value)
+    if value.tzinfo is not None:
+        value = value.astimezone(TAIPEI_TIMEZONE)
+    return value.strftime("%Y/%m/%d %H:%M")
 
 
 @general_bp.get("/")
@@ -62,6 +81,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         template_folder=str(Path(__file__).resolve().parent / "templates"),
         static_folder=str(ROOT / "static"),
     )
+    app.add_template_filter(_format_datetime, "datetime_tw")
     app.config.update(
         SECRET_KEY=os.environ.get("WEB_SECRET_KEY") or secrets.token_hex(32),
         MAX_CONTENT_LENGTH=128 * 1024 * 1024,

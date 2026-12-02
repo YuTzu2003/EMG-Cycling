@@ -34,14 +34,11 @@ def main() -> None:
     p.add_argument("--name", default=None)
     p.add_argument("--role", choices=("admin", "user"), default="user")
 
-    p = sub.add_parser("bootstrap-admin", help="建立第一位已啟用的管理員")
+    p = sub.add_parser("bootstrap-admin", help="建立第一位管理員")
     p.add_argument("--username", required=True)
     p.add_argument("--name", default=None)
 
     p = sub.add_parser("set-password", help="重設密碼")
-    p.add_argument("--username", required=True)
-
-    p = sub.add_parser("activate-user", help="審核並啟用網站帳號")
     p.add_argument("--username", required=True)
 
     p = sub.add_parser("create-token", help="產生裝置上傳 token（只顯示一次）")
@@ -67,15 +64,13 @@ def main() -> None:
     elif args.command == "bootstrap-admin":
         if any(user["role"] == "admin" for user in auth.list_users()):
             raise SystemExit("已有管理員，請從網頁的使用者管理頁建立其他管理員。")
-        auth.create_user(args.username, _ask_password(), args.name, "admin", True)
-        print(f"已建立並啟用管理員：{args.username}")
+        auth.create_user(args.username, _ask_password(), args.name, "admin")
+        print(f"已建立管理員：{args.username}")
     elif args.command == "set-password":
         if auth.set_password(args.username, _ask_password()):
             print(f"已更新密碼：{args.username}")
         else:
             raise SystemExit("找不到該帳號。")
-    elif args.command == "activate-user":
-        print("已啟用。" if auth.activate_user(args.username) else "找不到該帳號。")
     elif args.command == "create-token":
         token = auth.create_token(args.username)
         print("裝置 token（請立刻複製，之後無法再顯示）：")
@@ -86,8 +81,7 @@ def main() -> None:
         if not rows:
             print("（尚無 token）")
         for row in rows:
-            state = "啟用" if row["active"] else "已停用"
-            print(f"{row['label']:<24} {state:<6} 帳號={row['username'] or '-':<12} "
+            print(f"{row['label']:<24} 帳號={row['username'] or '-':<12} "
                   f"最後使用={row['last_used_at'] or '從未'}")
     elif args.command == "revoke-token":
         print("已停用。" if auth.revoke_token(args.username) else "找不到該 token。")

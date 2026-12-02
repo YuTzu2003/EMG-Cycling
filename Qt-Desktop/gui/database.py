@@ -208,7 +208,7 @@ class DatabaseMixin:
         subject = self.collectionSubject
         payload = {"test_id": self.databaseTestId, "patient_id": subject.patientId, "name": subject.name,
             "sex": subject.gender, "action_type": "固定阻力騎乘", "test_time": None,
-            "resistance_level": self.resistanceSpin.value(), "has_baseline": bool(baselines), "notes": "EMG Cycling Monitor",
+            "resistance_level": self.resistanceSpin.value(), "has_baseline": bool(baselines), "notes": "復健騎乘肌電分析",
             "started_at": self.databaseStartedAt, "baselines": baselines}
         self.databaseStartPayload = payload
         self.databaseBufferedRows = {"emg": [], "pedal": [], "trainer": []}

@@ -1,15 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}測試比較{% endblock %}
 {% block content %}
-<header class="compare-page-heading">
-  <div>
-    <h1>測試比較</h1>
-    <p>選擇兩次測試，查看肌電 RMS 變化。</p>
-  </div>
-  <a class="btn btn-outline-secondary"
-    href="{{ url_for('patients.sessions', patient_id=patient_id) if patient_id else url_for('patients.sessions') }}">返回測試紀錄</a>
-</header>
-
 <section class="surface compare-workspace" aria-labelledby="compare-select-heading">
   <form method="get" class="compare-patient-form">
     <div><label class="form-label" for="compare-patient">受測者</label><select class="form-select" name="patient_id"
@@ -30,7 +21,7 @@
       <div class="compare-test-card compare-test-card--first">
         <div class="compare-test-card-head"><span class="compare-test-letter">A</span>
           <div>
-            <h3>第一次測試</h3>
+            <h3><i class="bi bi-activity section-title-icon section-title-icon--emg" aria-hidden="true"></i>第一次測試</h3>
           </div>
         </div>
         <label class="form-label" for="first">測試 A</label>
@@ -40,7 +31,7 @@
       <div class="compare-test-card compare-test-card--second">
         <div class="compare-test-card-head"><span class="compare-test-letter">B</span>
           <div>
-            <h3>第二次測試</h3>
+            <h3><i class="bi bi-activity section-title-icon section-title-icon--emg" aria-hidden="true"></i>第二次測試</h3>
           </div>
         </div>
         <label class="form-label" for="second">測試 B</label>
@@ -80,7 +71,7 @@
 <div class="compare-results">
   <header class="compare-results-head">
     <div><span class="compare-step">02 / 查看結果</span>
-      <h2>兩次測試結果</h2>
+      <h2><i class="bi bi-graph-up-arrow section-title-icon section-title-icon--trend" aria-hidden="true"></i>兩次測試結果</h2>
       <p>差異與變化以 B 減 A 計算；請同時查看可比性與資料品質。</p>
     </div>
     <div class="compare-results-count"><strong>{{ result.channels|selectattr('quality', 'equalto', '可比較')|list|length }}</strong><span>個可比較通道</span></div>

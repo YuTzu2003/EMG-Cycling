@@ -1,10 +1,10 @@
 """登入授權與稽核（PostgreSQL）。
 
 - 網站使用者：`app_user`，密碼以 werkzeug 雜湊儲存（不存明碼）。
-- 裝置 token：`app_user.api_token_sha256`，每個帳號一組，可重發或撤銷。
+- 裝置 token：`app_user.api_token`（儲存 SHA-256 雜湊），每個帳號一組，可重發或撤銷；完整金鑰僅在發放當下顯示一次。
 - 稽核：`audit_log`，記錄誰在何時對哪筆資料做了什麼。
 
-沒有自助註冊：帳號由管理頁面或 manage.py 建立，啟用後才能登入或領取 token。
+沒有自助註冊：帳號由管理頁面或 manage.py 建立，建立後即可登入或領取 token。
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ ROLES = {"admin", "user"}
 # 使用者
 # --------------------------------------------------------------------------- #
 def create_user(username: str, password: str, display_name: str | None = None,
-                role: str = "user", active: bool = False) -> int:
+                role: str = "user") -> int:
     username = (username or "").strip()
     if not username or not password:
         raise ValueError("帳號與密碼不可空白。")
@@ -35,9 +35,9 @@ def create_user(username: str, password: str, display_name: str | None = None,
         raise ValueError("角色必須是 admin 或 user。")
     with pg.transaction() as conn, conn.cursor() as cur:
         cur.execute(
-            """INSERT INTO app_user (username, password_hash, display_name, role, is_active)
-               VALUES (%s,%s,%s,%s,%s) RETURNING user_id""",
-            (username, generate_password_hash(password), display_name or username, role, active),
+            """INSERT INTO app_user (username, password_hash, display_name, role)
+               VALUES (%s,%s,%s,%s) RETURNING user_id""",
+            (username, generate_password_hash(password), display_name or username, role),
         )
         return cur.fetchone()[0]
 
@@ -57,8 +57,8 @@ def bootstrap_admin(username: str, password: str, display_name: str | None = Non
         if cur.fetchone():
             return False
         cur.execute(
-            """INSERT INTO app_user (username, password_hash, display_name, role, is_active)
-               VALUES (%s,%s,%s,'admin',TRUE)""",
+            """INSERT INTO app_user (username, password_hash, display_name, role)
+               VALUES (%s,%s,%s,'admin')""",
             (username, generate_password_hash(password), display_name or username),
         )
     return True
@@ -73,27 +73,21 @@ def set_password(username: str, password: str) -> bool:
         return cur.rowcount > 0
 
 
-def activate_user(username: str) -> bool:
-    with pg.transaction() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE app_user SET is_active = TRUE WHERE username = %s", ((username or "").strip(),))
-        return cur.rowcount > 0
-
-
-def update_user(username: str, *, role: str, active: bool) -> bool:
+def update_user(username: str, *, role: str) -> bool:
     if role not in ROLES:
         raise ValueError("角色必須是 admin 或 user。")
     with pg.transaction() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE app_user SET role=%s, is_active=%s WHERE username=%s",
-                    (role, active, (username or "").strip()))
+        cur.execute("UPDATE app_user SET role=%s WHERE username=%s",
+                    (role, (username or "").strip()))
         return cur.rowcount > 0
 
 
 def list_users() -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute("""SELECT username, display_name, role, is_active, created_at,
+        cur.execute("""SELECT username, display_name, role, created_at,
                               last_login_at, token_created_at, token_last_used_at
                        FROM app_user ORDER BY role DESC, username""")
-        columns = ("username", "display_name", "role", "active", "created_at",
+        columns = ("username", "display_name", "role", "created_at",
                    "last_login_at", "token_created_at", "token_last_used_at")
         return [dict(zip(columns, row)) for row in cur.fetchall()]
 
@@ -105,12 +99,12 @@ def authenticate(username: str, password: str) -> dict | None:
         return None
     with pg.transaction() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT user_id, username, password_hash, display_name, role, is_active "
+            "SELECT user_id, username, password_hash, display_name, role "
             "FROM app_user WHERE username = %s",
             (username,),
         )
         row = cur.fetchone()
-        if not row or not row[5] or not check_password_hash(row[2], password):
+        if not row or not check_password_hash(row[2], password):
             return None
         cur.execute("UPDATE app_user SET last_login_at = now() WHERE user_id = %s", (row[0],))
         return {"user_id": row[0], "username": row[1], "display_name": row[3], "role": row[4]}
@@ -118,7 +112,7 @@ def authenticate(username: str, password: str) -> dict | None:
 
 def user_count() -> int:
     with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM app_user WHERE is_active")
+        cur.execute("SELECT count(*) FROM app_user")
         return cur.fetchone()[0]
 
 
@@ -136,18 +130,18 @@ def create_token(username: str) -> str:
     token = secrets.token_urlsafe(32)
     with pg.transaction() as conn, conn.cursor() as cur:
         cur.execute(
-            """UPDATE app_user SET api_token_sha256=%s, token_created_at=now(),
-                      token_last_used_at=NULL WHERE username=%s AND is_active""",
+            """UPDATE app_user SET api_token=%s,
+                      token_created_at=now(), token_last_used_at=NULL WHERE username=%s""",
             (_token_hash(token), username.strip()),
         )
         if not cur.rowcount:
-            raise ValueError("找不到已啟用的帳號。")
+            raise ValueError("找不到該帳號。")
     return token
 
 
 def revoke_token(username: str) -> bool:
     with pg.transaction() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE app_user SET api_token_sha256 = NULL WHERE username = %s", ((username or "").strip(),))
+        cur.execute("UPDATE app_user SET api_token = NULL WHERE username = %s", ((username or "").strip(),))
         return cur.rowcount > 0
 
 
@@ -158,7 +152,7 @@ def verify_token(token: str) -> dict | None:
     with pg.transaction() as conn, conn.cursor() as cur:
         cur.execute(
             """SELECT user_id, username FROM app_user
-               WHERE api_token_sha256 = %s AND is_active""",
+               WHERE api_token = %s""",
             (_token_hash(token),),
         )
         row = cur.fetchone()
@@ -171,12 +165,12 @@ def verify_token(token: str) -> dict | None:
 def list_tokens() -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            """SELECT username, username, is_active, token_created_at, token_last_used_at
+            """SELECT username, username, token_created_at, token_last_used_at
                FROM app_user WHERE api_token_sha256 IS NOT NULL
                ORDER BY token_created_at DESC"""
         )
-        return [{"label": r[0], "username": r[1], "active": r[2],
-                 "created_at": r[3], "last_used_at": r[4]} for r in cur.fetchall()]
+        return [{"label": r[0], "username": r[1],
+                 "created_at": r[2], "last_used_at": r[3]} for r in cur.fetchall()]
 
 
 # --------------------------------------------------------------------------- #

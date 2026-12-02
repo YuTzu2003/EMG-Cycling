@@ -1,21 +1,18 @@
 ﻿{% extends 'base.html' %}
 {% block title %}後續分析{% endblock %}
 {% block content %}
-<header class="page-heading session-page-heading">
-  <div>
-    <h1>後續分析</h1>
-  </div>
+<div class="session-page-actions">
   <div class="d-flex align-items-center gap-2"><a class="btn btn-primary" href="{{ url_for('analysis.upload') }}">新增／匯入資料</a><button class="btn btn-outline-secondary workflow-help-button" type="button" aria-label="後續分析使用說明"
     data-bs-toggle="popover" data-bs-trigger="focus" data-bs-placement="bottom"
     data-bs-custom-class="workflow-help-popover" data-bs-title="如何使用後續分析"
     data-bs-content="1. 篩選受測者：預設顯示全部測試，也可依姓名、編號與來源篩選。&#10;2. 選擇測試：點選查看分析，檢視肌電、踏板、阻力計與角度資料。&#10;3. 比較測試：選擇同一位受測者的兩筆測試，進行 RMS 比較。"><span
       class="workflow-help-mark" aria-hidden="true">?</span><span>使用說明</span></button></div>
-</header>
+</div>
 
 <div class="session-workspace">
   <aside class="surface session-sidebar" aria-labelledby="session-filter-title">
     <div class="session-sidebar-heading">
-      <h2 id="session-filter-title">篩選紀錄</h2>
+      <h2 id="session-filter-title"><i class="bi bi-broadcast-pin section-title-icon section-title-icon--sensor" aria-hidden="true"></i>篩選紀錄</h2>
     </div>
     <form method="get" class="session-filter-form" id="patient-filter" role="search">
       <div class="session-filter-field"><label class="form-label" for="session-search">搜尋測試</label><input
@@ -41,7 +38,7 @@
   <section class="surface session-results-panel" aria-labelledby="session-results-title">
     <header class="session-results-heading">
       <div>
-        <h2 id="session-results-title">{{ '受測者的測試' if selected_patient else '全部測試' }}</h2>
+        <h2 id="session-results-title"><i class="bi bi-clipboard2-pulse section-title-icon section-title-icon--report" aria-hidden="true"></i>{{ '受測者的測試' if selected_patient else '全部測試' }}</h2>
       </div>
       {% if selected_patient and patient_record_count >= 2 %}<a class="btn btn-outline-primary"
         href="{{ url_for('analysis.compare', patient_id=selected_patient) }}">比較此受測者</a>{% endif %}

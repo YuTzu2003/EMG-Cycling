@@ -14,7 +14,7 @@
     --warm: #8a551e;
     --warm-soft: #fff4e5;
     --page-bg: #fffefe;
-    --surface: #fff;
+    --surface: #dfd8d8;
     --surface-alt: #f8f8f9;
     --on-ink: #fff;
     --on-ink-muted: #d7d7dc;
@@ -171,16 +171,16 @@ body {
     font-weight: 800;
 }
 
-.app-alert > div {
+.app-alert>div {
     display: grid;
     gap: 2px;
 }
 
-.app-alert > div strong {
+.app-alert>div strong {
     font-size: .9rem;
 }
 
-.app-alert > div span {
+.app-alert>div span {
     font-size: .88rem;
 }
 
@@ -745,7 +745,7 @@ body {
     padding-bottom: 5px;
 }
 
-.source-file-section .file-list > .raw-file-row {
+.source-file-section .file-list>.raw-file-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -871,7 +871,7 @@ body {
 }
 
 @media(max-width:767px) {
-    .source-file-section .file-list > .raw-file-row {
+    .source-file-section .file-list>.raw-file-row {
         grid-template-columns: 1fr;
         row-gap: 12px;
     }
@@ -1028,7 +1028,7 @@ body {
     font-size: .86rem
 }
 
-.data-table > :not(caption) > * > * {
+.data-table> :not(caption)>*>* {
     border-color: var(--palette-d5d9de);
     padding: .72rem .85rem;
     vertical-align: middle
@@ -1044,11 +1044,11 @@ body {
     white-space: nowrap
 }
 
-.data-table tbody tr:nth-child(even) > * {
+.data-table tbody tr:nth-child(even)>* {
     background: var(--palette-f8f9fa)
 }
 
-.data-table tbody tr:hover > * {
+.data-table tbody tr:hover>* {
     background: var(--palette-f1f3f5)
 }
 
@@ -2587,11 +2587,11 @@ details summary {
     height: 520px;
 }
 
-.angle-view-content > .qt-chart + .qt-chart {
+.angle-view-content>.qt-chart+.qt-chart {
     margin-top: 22px;
 }
 
-.angle-view-content .row .qt-chart + .qt-chart {
+.angle-view-content .row .qt-chart+.qt-chart {
     margin-top: 0;
 }
 
@@ -2713,6 +2713,7 @@ details summary {
     .angle-chart-controls .form-select {
         max-width: 100%;
     }
+
     .angle-view-nav {
         flex-wrap: nowrap;
         overflow-x: auto;
@@ -3552,7 +3553,7 @@ body {
     border-left: 1px solid var(--palette-edf0f2);
 }
 
-.dashboard-record-list .dashboard-record-field > span:first-child {
+.dashboard-record-list .dashboard-record-field>span:first-child {
     font-size: .75rem;
     color: var(--palette-69737d);
     margin-bottom: 2px;
@@ -3572,7 +3573,7 @@ body {
     font-variant-numeric: tabular-nums;
 }
 
-.dashboard-record-date > span {
+.dashboard-record-date>span {
     color: var(--ink);
     font-size: .86rem;
 }
