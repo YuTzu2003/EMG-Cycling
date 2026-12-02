@@ -1,13 +1,10 @@
 """建立／管理網站帳號與 Qt 裝置上傳 token。
 
 用法：
-    python scripts/manage_auth.py create-user --username doctor1 --name 王醫師
-    python scripts/manage_auth.py bootstrap-admin --username admin --name 系統管理員
-    python scripts/manage_auth.py set-password --username doctor1
-    python scripts/manage_auth.py activate-user --username doctor1
-    python scripts/manage_auth.py create-token --username doctor1
-    python scripts/manage_auth.py list-tokens
-    python scripts/manage_auth.py revoke-token --username doctor1
+    python manage.py create-user --username doctor1 --name 王醫師
+    python manage.py set-password --username doctor1
+    python manage.py create-token --username doctor1
+    python manage.py ingest-emg --csv sample.csv --patient P-001
 
 密碼以互動方式輸入（不會出現在指令或歷史紀錄）。token 只在建立時顯示一次。
 """
@@ -15,12 +12,9 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import sys
-from pathlib import Path
+import json
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from modules.services import auth  # noqa: E402
+from modules.services import auth
 
 
 def _ask_password() -> str:
@@ -58,6 +52,13 @@ def main() -> None:
     p = sub.add_parser("revoke-token", help="停用某個裝置 token")
     p.add_argument("--username", required=True)
 
+    p = sub.add_parser("ingest-emg", help="匯入 EMG CSV")
+    p.add_argument("--csv", required=True)
+    p.add_argument("--patient", required=True)
+    p.add_argument("--name", default=None)
+    p.add_argument("--action", default="ride")
+    p.add_argument("--capture-id", default=None)
+
     args = ap.parse_args()
 
     if args.command == "create-user":
@@ -90,6 +91,17 @@ def main() -> None:
                   f"最後使用={row['last_used_at'] or '從未'}")
     elif args.command == "revoke-token":
         print("已停用。" if auth.revoke_token(args.username) else "找不到該 token。")
+    elif args.command == "ingest-emg":
+        from modules.services.pg_ingest import ingest_emg_csv
+
+        summary = ingest_emg_csv(
+            args.csv,
+            patient_code=args.patient,
+            patient_name=args.name,
+            action_type=args.action,
+            capture_id=args.capture_id,
+        )
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

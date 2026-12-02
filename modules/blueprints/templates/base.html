@@ -3,21 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="管理受測者的騎乘測試、肌電量測與分析結果。">
   <title>{% block title %}復健騎乘分析{% endblock %}{% if self.title()|trim != '復健騎乘分析' %}｜復健騎乘分析{% endif %}</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/app.css', v='20261027-upload-workflow') }}" rel="stylesheet">
   {% if request.blueprint == 'analysis' %}<link href="{{ url_for('static', filename='css/analysis.css', v='20261027-bootstrap-actions') }}" rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/workspace.css', v='20261202-aligned-layout') }}" rel="stylesheet">
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳至主要內容</a>
-  <nav class="navbar navbar-expand-lg site-nav"><div class="app-container">
-    <a class="navbar-brand site-brand" href="{{ url_for('general.dashboard') }}" {% if request.endpoint == 'general.dashboard' %}aria-current="page"{% endif %}>復健騎乘分析</a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navlinks" aria-controls="navlinks" aria-expanded="false" aria-label="開啟導覽選單"><span class="navbar-toggler-icon"></span></button>
+  <nav class="navbar navbar-expand-lg site-nav" aria-label="主要導覽"><div class="app-container">
+    <a class="navbar-brand site-brand" href="{{ url_for('general.dashboard') }}" {% if request.endpoint == 'general.dashboard' %}aria-current="page"{% endif %}><span class="site-brand-mark" aria-hidden="true"><i class="bi bi-activity"></i></span>復健騎乘分析</a>
+    {% if current_user %}<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navlinks" aria-controls="navlinks" aria-expanded="false" aria-label="開啟導覽選單"><span class="navbar-toggler-icon"></span></button>{% endif %}
     <div class="collapse navbar-collapse" id="navlinks"><div class="navbar-nav ms-auto gap-lg-2 align-items-lg-center">
+      {% if current_user %}
       <a class="nav-link {{ 'active' if request.endpoint == 'patients.patients' else '' }}" href="{{ url_for('patients.patients') }}" {% if request.endpoint == 'patients.patients' %}aria-current="page"{% endif %}>受測者資料</a>
       <a class="nav-link {{ 'active' if request.endpoint in ('patients.sessions', 'analysis.session_detail', 'analysis.source_data', 'analysis.angle') else '' }}" href="{{ url_for('patients.sessions') }}" {% if request.endpoint in ('patients.sessions', 'analysis.session_detail', 'analysis.source_data', 'analysis.angle') %}aria-current="page"{% endif %}>後續分析</a>
       <a class="nav-link {{ 'active' if request.endpoint == 'analysis.compare' else '' }}" href="{{ url_for('analysis.compare') }}" {% if request.endpoint == 'analysis.compare' %}aria-current="page"{% endif %}>測試比較</a>
       {% if current_user and current_user.role == 'admin' %}<a class="nav-link {{ 'active' if request.endpoint in ('auth.users', 'auth.create_user', 'auth.update_user', 'auth.reset_token') else '' }}" href="{{ url_for('auth.users') }}">使用者管理</a>{% endif %}
+      <form method="post" action="{{ url_for('auth.logout') }}" class="nav-logout"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="nav-link">登出</button></form>
+      {% endif %}
     </div></div>
   </div></nav>
   <main class="app-container page-shell" id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>

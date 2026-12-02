@@ -1,8 +1,7 @@
 {% extends 'base.html' %}{% block title %}登入{% endblock %}
 {% block content %}<div class="login-wrap">
-    <div class="eyebrow">臨床工作區</div>
-    <h1>請先登入。</h1>
-    <p class="lead text-secondary">登入後才能檢視病人、量測與完整分析。</p>
+    <h1>登入系統</h1>
+    <p class="lead text-secondary">查看受測者與量測資料。</p>
     <form method="post" class="surface login-card">
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
         <input type="hidden" name="next" value="{{ next }}">
@@ -12,6 +11,6 @@
         <label class="form-label mt-3" for="password">密碼</label>
         <input class="form-control form-control-lg" id="password" name="password" type="password"
                autocomplete="current-password" required>
-        <button class="btn btn-dark btn-lg w-100 mt-4">登入</button>
+        <button class="btn btn-primary btn-lg w-100 mt-4" type="submit">登入</button>
     </form>
 </div>{% endblock %}

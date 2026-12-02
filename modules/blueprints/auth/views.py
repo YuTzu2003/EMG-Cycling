@@ -1,6 +1,6 @@
 """登入／登出路由。
 
-沒有自助註冊：帳號請用 `python scripts/manage_auth.py create-user` 建立。
+沒有自助註冊：帳號由管理頁面或 `python manage.py create-user` 建立。
 """
 from __future__ import annotations
 

@@ -4,24 +4,23 @@
 <section class="dashboard-hero" aria-labelledby="dashboard-title">
   <div class="dashboard-hero-top">
     <div class="dashboard-hero-main">
-      <h1 id="dashboard-title">復健騎乘分析</h1>
-      <p>管理受測者與騎乘紀錄，查看肌電、踏板及踩踏角度結果，追蹤每次測試的變化。</p>
+      <h1 id="dashboard-title">測試總覽</h1>
+      <p>從受測者建檔開始，查看每次量測與分析。</p>
     </div>
-    <div class="dashboard-actions"><a href="{{ url_for('patients.sessions') }}" class="btn btn-dark">進入分析與匯入資料</a></div>
   </div>
   <aside class="dashboard-guide" aria-label="常用操作">
-    <div class="dashboard-guide-heading"><h2>接下來可以做什麼</h2><small>依工作流程選擇入口</small></div>
+    <div class="dashboard-guide-heading"><h2>常用工作</h2></div>
     <div class="dashboard-guide-grid">
-      <a href="{{ url_for('patients.patients') }}" class="dashboard-guide-link"><span class="dashboard-guide-number">01</span><span><strong>建立受測者</strong><small>建檔後，Qt 收集可直接選擇</small></span><span class="dashboard-guide-arrow" aria-hidden="true">→</span></a>
-      <a href="{{ url_for('patients.sessions') }}" class="dashboard-guide-link"><span class="dashboard-guide-number">02</span><span><strong>查看後續分析</strong><small>檢視肌電、踏板與角度結果</small></span><span class="dashboard-guide-arrow" aria-hidden="true">→</span></a>
-      <a href="{{ url_for('analysis.compare') }}" class="dashboard-guide-link"><span class="dashboard-guide-number">03</span><span><strong>比較兩次測試</strong><small>追蹤同一受測者的變化</small></span><span class="dashboard-guide-arrow" aria-hidden="true">→</span></a>
+      <a href="{{ url_for('patients.patients') }}" class="dashboard-guide-link"><i class="bi bi-person-plus" aria-hidden="true"></i><span><strong>受測者建檔</strong><small>新增或維護基本資料</small></span><i class="bi bi-arrow-up-right dashboard-guide-cue" aria-hidden="true"></i></a>
+      <a href="{{ url_for('patients.sessions') }}" class="dashboard-guide-link"><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i><span><strong>測試紀錄</strong><small>查看量測與分析結果</small></span><i class="bi bi-arrow-up-right dashboard-guide-cue" aria-hidden="true"></i></a>
+      <a href="{{ url_for('analysis.compare') }}" class="dashboard-guide-link"><i class="bi bi-columns-gap" aria-hidden="true"></i><span><strong>跨次比較</strong><small>選擇同一受測者的兩次測試</small></span><i class="bi bi-arrow-up-right dashboard-guide-cue" aria-hidden="true"></i></a>
     </div>
   </aside>
 </section>
 
 <div class="row g-3 dashboard-stats">
-  <div class="col-sm-6"><a class="surface metric-card dashboard-stat-patients" href="{{ url_for('patients.patients') }}"><span>已建立受測者</span><strong>{{ patients|length }}</strong><small>查看與維護受測者基本資料</small></a></div>
-  <div class="col-sm-6"><a class="surface metric-card dashboard-stat-sessions" href="{{ url_for('patients.sessions') }}"><span>測試紀錄</span><strong>{{ session_count }}</strong><small>首頁顯示最新 5 筆</small></a></div>
+  <div class="col-sm-6"><div class="surface metric-card dashboard-stat-patients"><span>受測者</span><strong>{{ patients|length }}</strong></div></div>
+  <div class="col-sm-6"><div class="surface metric-card dashboard-stat-sessions"><span>測試紀錄</span><strong>{{ session_count }}</strong></div></div>
 </div>
 
 <section class="section-head dashboard-section-head"><div><h2>最近測試</h2></div><a href="{{ url_for('patients.sessions') }}" class="text-link">查看全部</a></section>
@@ -39,10 +38,10 @@
     <div class="dashboard-record-field"><span>建立時間</span><time class="dashboard-record-date" datetime="{{ row.started_at }}"><span>{{ row.started_at[:10]|replace('-', '/') }}</span><small>{{ row.started_at[11:19] }}</small></time></div>
     <div class="dashboard-record-field"><span>測試時長</span><strong>{{ row.duration_label }}</strong></div>
     <div class="dashboard-record-field dashboard-record-items"><span>測試項目</span><strong>{{ row.test_item }}</strong></div>
-    <a class="btn btn-outline-dark dashboard-record-open" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析<span aria-hidden="true">↗</span></a>
+    <a class="btn btn-outline-primary dashboard-record-open" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析<span aria-hidden="true">↗</span></a>
   </article>
   {% else %}
-  <div class="surface empty dashboard-record-empty">目前沒有測試資料。請由 Qt 收集程式儲存資料，或匯入 CSV。</div>
+  <div class="surface empty dashboard-record-empty"><i class="bi bi-inbox" aria-hidden="true"></i><span>目前沒有測試資料。請由 Qt 收集程式儲存資料，或匯入 CSV。</span></div>
   {% endfor %}
 </div>
 <p class="surface dashboard-filter-empty" id="recent-filter-empty" hidden>最近 5 筆測試沒有符合條件的紀錄。<a href="{{ url_for('patients.sessions') }}">搜尋全部測試</a></p>

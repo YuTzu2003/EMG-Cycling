@@ -1,63 +1,34 @@
-## EMG 復健測試系統
+# EMG Cycling
 
-本專案包含兩個程式：Flask 網站用於病人管理、測試資料查詢與分析，並連線 PostgreSQL/TimescaleDB；`Qt-Desktop` 桌面程式用於裝置設定、即時查看與收集 EMG、踏板及訓練器資料，將本機原始檔透過 API 上傳至網站。
+Flask 網頁系統，使用 PostgreSQL 17 與 TimescaleDB 儲存病人、騎乘紀錄及量測資料。桌面收集程式位於 `Qt-Desktop/`。
 
+## 專案結構
 
-### 執行需求
+| 路徑 | 用途 |
+| --- | --- |
+| `app.py` | 網站啟動入口 |
+| `manage.py` | 帳號、裝置 token 與手動 EMG 匯入命令 |
+| `modules/blueprints/` | 網頁頁面與 API |
+| `modules/services/` | 資料庫、驗證及量測處理 |
+| `static/` | 網頁 CSS 與 JavaScript |
+| `docs/database.sql` | 資料表、索引及 TimescaleDB 設定 |
+| `docs/create-database.sql` | 建立 `emg_cycling` 資料庫 |
+| `docker-compose.yml` | PostgreSQL 與 pgAdmin 容器 |
+| `docker-compose.init.yml` | 首次啟動時自動建立 `emg_cycling` 及資料表的容器設定 |
+| `tests/` | 手動系統測試及測試資料產生器 |
 
-- Windows 與 Python 3.12 以上。
-- [uv](https://docs.astral.sh/uv/)。
-- 可連線的 PostgreSQL 17 + TimescaleDB。先依 [`docs/optimization/guides/14-migration-and-usage.md`](docs/optimization/guides/14-migration-and-usage.md) 建立資料庫與套用 schema。
+## 首次部署
 
-新建資料庫的完整 DDL 見 [`docs/optimization/schema/01-schema.sql`](docs/optimization/schema/01-schema.sql)；舊版 PostgreSQL 資料庫的遷移腳本見 [`02-migrate-existing.sql`](docs/optimization/schema/02-migrate-existing.sql)。
+1. 執行 `docker compose up -d`。
+2. 在 pgAdmin 的 `postgres` 資料庫執行 `docs/create-database.sql`。如已建立 `emg_cycling`，略過此步。
+3. 在 `emg_cycling` 資料庫執行 `docs/database.sql`。
+4. 複製 `.env.example` 為 `.env`，填入 PostgreSQL 密碼及網站密鑰。`PG_NAME` 應為 `emg_cycling`。
+5. 執行 `uv sync`，再執行 `uv run app.py`，開啟 `http://127.0.0.1:5000`。
 
-### 設定資料庫
+若要省略步驟 2、3，先複製 `.env.example` 為 `.env` 並設定 `PG_PASSWORD`，再執行 `docker compose -f docker-compose.init.yml up -d`。這份設定使用獨立資料卷，首次啟動會自動執行 `docs/database.sql`；若原本的容器正在使用 5432 或 5050 連接埠，請先執行 `docker compose -f docker-compose.yml down`。Docker 只會在資料卷為空時執行初始化 SQL，重新啟動不會重建或清除資料。
 
-在專案根目錄執行：
-```powershell
-Copy-Item .env.example .env
-```
+使用者表為空時，網站啟動會建立 `.env` 中 `BOOTSTRAP_ADMIN_*` 指定的管理員。預設帳號 `Admin`，預設密碼 `Admin123@@@`；上線前請修改密碼與密鑰。之後可在網頁使用者管理頁管理帳號。
 
-編輯 `.env`，填入自己的連線資訊與密碼。
-```dotenv
-PG_HOST=127.0.0.1
-PG_PORT=5432
-PG_NAME=emg_cycling
-PG_USER=postgres
-PG_PASSWORD=請填入 PostgreSQL 密碼
-WEB_SECRET_KEY=請填入一組隨機長字串
-WEB_BEHIND_HTTPS_PROXY=0
-BOOTSTRAP_ADMIN_USERNAME=Admin
-BOOTSTRAP_ADMIN_PASSWORD=Admin123@@@
-BOOTSTRAP_ADMIN_DISPLAY_NAME=系統管理員
-```
+管理命令範例：`uv run manage.py create-token --username Admin`；手動匯入範例：`uv run manage.py ingest-emg --csv sample.csv --patient P-001`。
 
-第一次啟動網站時，若 `app_user` 資料表沒有任何使用者，系統會使用這三個
-`BOOTSTRAP_ADMIN_*` 設定建立一位 `admin`。成功建立後可從網站的「使用者管理」新增一般使用者。
-
-### 啟動網站
-在專案根目錄執行：
-```powershell
-uv sync
-uv run app.py
-```
-
-本機開啟 `http://127.0.0.1:5000`。網站可建立病人、選擇資料庫測試、查看肌電與踏板分析、比較測試，以及匯入 CSV。踩踏角度分析需要同一次測試的原始 EMG 與踏板角度或曲柄事件資料；缺少資料時，頁面會顯示各分析項目的預留位置與提示。
-
-### 啟動 Qt 收集程式
-在另一個 PowerShell 視窗執行：
-```powershell
-cd Qt-Desktop
-uv sync
-uv run main.py
-```
-
-網站使用根目錄的 `.env` 連線 PostgreSQL/TimescaleDB。Qt 收集端先把資料保存在本機，再透過 API 上傳；不上傳時，本機檔案仍會保留。Qt 的詳細操作請參閱 [Qt-Desktop/README.md](Qt-Desktop/README.md)。
-
-### 網頁程式分類
-
-`modules/blueprints/` 依功能分為 `patient/views.py`（病人管理）、
-`analysis/views.py`（分析與報表）、`auth/views.py`（登入）、
-`api/endpoints.py`（Qt 上傳 API）及 `raw_download/views.py`（原始檔下載）。
-資料庫連線、入庫、身分驗證與 session 讀寫則位於 `modules/services/`。
-資料庫重構與系統測試結果見 [系統測試紀錄](docs/SYSTEM_TEST_2026-12-02.md)。
+資料流程見 [DATA_PIPELINE.md](docs/DATA_PIPELINE.md)，攝影機設定見 [GOPRO_SETUP.md](docs/GOPRO_SETUP.md)。

@@ -4,7 +4,7 @@
 - 裝置 token：`app_user.api_token_sha256`，每個帳號一組，可重發或撤銷。
 - 稽核：`audit_log`，記錄誰在何時對哪筆資料做了什麼。
 
-沒有自助註冊：帳號由 scripts/manage_auth.py 建立，啟用後才能登入或領取 token。
+沒有自助註冊：帳號由管理頁面或 manage.py 建立，啟用後才能登入或領取 token。
 """
 from __future__ import annotations
 

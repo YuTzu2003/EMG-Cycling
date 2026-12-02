@@ -4,9 +4,9 @@
 <header class="compare-page-heading">
   <div>
     <h1>測試比較</h1>
-    <p>選擇同一位受測者的兩次測試，並排查看肌電 RMS 與前後段變化。</p>
+    <p>選擇兩次測試，查看肌電 RMS 變化。</p>
   </div>
-  <a class="btn btn-outline-dark"
+  <a class="btn btn-outline-secondary"
     href="{{ url_for('patients.sessions', patient_id=patient_id) if patient_id else url_for('patients.sessions') }}">返回測試紀錄</a>
 </header>
 
@@ -16,7 +16,7 @@
         id="compare-patient" required>
         <option value="">選擇受測者</option>{% for person in patients %}<option value="{{ person.patient_id }}" {% if person.patient_id==patient_id %}selected{% endif %}>{{ person.name }} · {{ person.patient_id }}</option>{% endfor %}
       </select></div>
-    <button class="btn btn-outline-dark" type="submit">載入測試</button>
+    <button class="btn btn-outline-primary" type="submit">載入測試</button>
   </form>
 
   {% if patient_id %}
@@ -31,10 +31,9 @@
         <div class="compare-test-card-head"><span class="compare-test-letter">A</span>
           <div>
             <h3>第一次測試</h3>
-            <p>作為比較基準</p>
           </div>
         </div>
-        <label class="form-label" for="first">選擇量測 A</label>
+        <label class="form-label" for="first">測試 A</label>
         <select class="form-select" name="first" id="first" required>{% for item in choices %}<option
             value="{{ item.session_id }}" {% if item.session_id==selected_first %}selected{% endif %}>{{ item.started_at[:19]|replace('T',' ') }} · {{ item.status }}</option>{% endfor %}</select>
       </div>
@@ -42,10 +41,9 @@
         <div class="compare-test-card-head"><span class="compare-test-letter">B</span>
           <div>
             <h3>第二次測試</h3>
-            <p>與 A 比較變化</p>
           </div>
         </div>
-        <label class="form-label" for="second">選擇量測 B</label>
+        <label class="form-label" for="second">測試 B</label>
         <select class="form-select" name="second" id="second" required>{% for item in choices %}<option
             value="{{ item.session_id }}" {% if item.session_id==selected_second %}selected{% endif %}>{{ item.started_at[:19]|replace('T',' ') }} · {{ item.status }}</option>{% endfor %}</select>
       </div>
@@ -62,12 +60,12 @@
               value="{{ late_s }}" required><span class="input-group-text">秒</span></div>
         </div>
       </fieldset>
-      <button class="btn btn-dark compare-submit" type="submit">開始比較 <span aria-hidden="true">→</span></button>
+      <button class="btn btn-primary compare-submit" type="submit">開始比較 <span aria-hidden="true">→</span></button>
     </div>
   </form>
   {% else %}
   <div class="compare-selection-empty"><strong>目前無法建立兩次測試比較</strong>
-    <p>這位受測者需要至少兩筆測試紀錄。</p><a class="btn btn-outline-dark"
+    <p>這位受測者需要至少兩筆測試紀錄。</p><a class="btn btn-outline-secondary"
       href="{{ url_for('patients.sessions', patient_id=patient_id) }}">查看測試紀錄</a>
   </div>
   {% endif %}

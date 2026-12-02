@@ -12,7 +12,7 @@ list_sessions），所以既有分析、報表與路由不需改動；底層改�
 - SourceFiles        → source_file（原始檔仍存磁碟 data/source_files/<test_id>/）
 
 注意：網站上傳路徑把「原始波形」存在磁碟（可由既有原始檔下載取回），特徵存 emg_feature；
-TimescaleDB 的 emg_sample（整段原始波形入庫）由 scripts/pg_ingest_cli.py / 伺服器 worker
+TimescaleDB 的 emg_sample（整段原始波形入庫）由 manage.py ingest-emg / 伺服器 worker
 負責。兩者皆為有效來源。
 """
 from __future__ import annotations

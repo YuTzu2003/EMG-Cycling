@@ -16,7 +16,6 @@
   <aside class="surface session-sidebar" aria-labelledby="session-filter-title">
     <div class="session-sidebar-heading">
       <h2 id="session-filter-title">篩選紀錄</h2>
-      <p>依受測者與資料來源，快速找到測試。</p>
     </div>
     <form method="get" class="session-filter-form" id="patient-filter" role="search">
       <div class="session-filter-field"><label class="form-label" for="session-search">搜尋測試</label><input
@@ -34,8 +33,8 @@
           <option value="qt" {% if source_filter=='qt' %}selected{% endif %}>Qt 收集</option>
           <option value="csv" {% if source_filter=='csv' %}selected{% endif %}>CSV 匯入</option>
         </select></div>
-      <div class="session-filter-actions"><button class="btn btn-dark" type="submit">套用篩選</button><a
-          class="btn btn-outline-dark" href="{{ url_for('patients.sessions') }}">清除條件</a></div>
+      <div class="session-filter-actions"><button class="btn btn-primary" type="submit">套用篩選</button><a
+          class="btn btn-outline-secondary" href="{{ url_for('patients.sessions') }}">清除條件</a></div>
     </form>
   </aside>
 
@@ -44,7 +43,7 @@
       <div>
         <h2 id="session-results-title">{{ '受測者的測試' if selected_patient else '全部測試' }}</h2>
       </div>
-      {% if selected_patient and patient_record_count >= 2 %}<a class="btn btn-outline-dark"
+      {% if selected_patient and patient_record_count >= 2 %}<a class="btn btn-outline-primary"
         href="{{ url_for('analysis.compare', patient_id=selected_patient) }}">比較此受測者</a>{% endif %}
     </header>
     <div class="session-record-list">
@@ -52,7 +51,7 @@
       {% for row in sessions %}
       {% set day = row.started_at[:10] %}
       {% if day != grouping.day %}
-      <h3 class="session-day-heading"><time datetime="{{ day }}">{{ day|replace('-', '/') }}</time><span>測試紀錄</span>
+      <h3 class="session-day-heading"><time datetime="{{ day }}">{{ day|replace('-', '/') }}</time>
       </h3>
       {% set grouping.day = day %}
       {% endif %}
@@ -70,7 +69,7 @@
           <div class="session-record-duration"><span>收集時間</span><strong>{{ row.duration_label }}</strong></div>
         </div>
         <div class="session-record-badges"><span class="status-pill">完成</span></div>
-        <a class="btn btn-outline-dark session-record-open"
+        <a class="btn btn-outline-primary session-record-open"
           href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析 <span
             aria-hidden="true">↗</span></a>
       </article>

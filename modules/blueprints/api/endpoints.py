@@ -1,7 +1,7 @@
 """裝置 API：Qt 收集端「存本地 + 上傳伺服器」用的端點。
 
 驗證：HTTP 標頭 ``Authorization: Bearer <token>``（token 由
-``scripts/manage_auth.py create-token`` 產生，資料庫只存 SHA-256）。
+``manage.py create-token`` 產生，資料庫只存 SHA-256）。
 因為不是 cookie 驗證，所以不走 CSRF（已在 app 層對 /api/ 豁免）。
 
 端點：
