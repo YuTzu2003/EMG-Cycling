@@ -67,7 +67,7 @@
           <div class="subject-card-actions"><a class="btn btn-dark"
               href="{{ url_for('patients.sessions', patient_id=person.patient_id) }}"><i class="bi bi-clipboard2-pulse"
                 aria-hidden="true"></i>測試紀錄</a>
-            <div class="subject-card-edit-actions"><button class="btn btn-primary" type="button" data-bs-toggle="modal"
+            <div class="subject-card-edit-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
                 data-bs-target="#edit-patient-modal"
                 data-edit-url="{{ url_for('patients.edit_patient', patient_id=person.patient_id) }}"
                 data-patient-id="{{ person.patient_id }}" data-patient-name="{{ person.name }}"

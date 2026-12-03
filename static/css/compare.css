@@ -1,5 +1,3 @@
-/* Compare page: select a patient, then choose two separate test records. */
-
 .page-shell--compare {
   display: flex;
   flex-direction: column;

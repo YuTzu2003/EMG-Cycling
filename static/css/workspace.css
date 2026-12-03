@@ -1,5 +1,3 @@
-/* Hallmark · v2.3.0 · redesign: app screens and user-card register · theme: brand (charcoal + mint/teal) · genre: modern-minimal · signature: identity, access state, and actions read as one calm register */
-/* Critique: replaced the cramped account row with a two-tier record card; management controls now sit in a distinct, predictable action rail. */
 :root {
   --brand-charcoal: #000000;
   --brand-charcoal-hover: #000000;
@@ -13,6 +11,7 @@
   --subject-primary-hover: #0b5ed7;
   --subject-primary-hover-border: #0a58ca;
   --subject-primary-active-border: #0a53be;
+  --record-label-color: #3c5a73;
   --brand-muted: #000000;
   --brand-ink-inverse: #ffffff;
   --brand-nav-surface: rgba(255, 255, 255, .96);
@@ -3060,7 +3059,7 @@ body.users-page {
   white-space: nowrap;
 }
 
-.subject-card-actions .btn-primary {
+.btn.btn-edit {
   --bs-btn-color: var(--brand-paper);
   --bs-btn-bg: var(--subject-primary);
   --bs-btn-border-color: var(--subject-primary);
@@ -3070,6 +3069,9 @@ body.users-page {
   --bs-btn-active-color: var(--brand-paper);
   --bs-btn-active-bg: var(--subject-primary-hover-border);
   --bs-btn-active-border-color: var(--subject-primary-active-border);
+  --bs-btn-disabled-color: var(--brand-paper);
+  --bs-btn-disabled-bg: var(--subject-primary);
+  --bs-btn-disabled-border-color: var(--subject-primary);
 }
 
 .subject-card-actions {
@@ -4310,4 +4312,533 @@ body.users-page {
   .page-shell--sessions .session-record-actions {
     justify-content: flex-start;
   }
+}
+
+/* Test records: identity, collector and time details in one aligned card. */
+.page-shell--sessions .session-record-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px 20px;
+  border-left: 1px solid var(--brand-rule);
+  font-family: var(--bs-body-font-family);
+  font-size: 1rem;
+}
+
+.session-record-info {
+  display: grid;
+  grid-template-columns: minmax(180px, .9fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+}
+
+.session-record-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.session-record-icon {
+  display: grid;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--brand-mint-soft);
+  color: var(--brand-charcoal);
+  font-size: 1.35rem;
+}
+
+.session-record-person>div {
+  min-width: 0;
+}
+
+.session-record-person h4 {
+  margin: 2px 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.session-record-label,
+.session-record-facts dt {
+  color: var(--brand-charcoal);
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.page-shell--sessions .session-record-id {
+  color: var(--brand-charcoal);
+  font-family: var(--bs-body-font-family);
+  font-size: .9rem;
+}
+
+.session-record-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.session-record-facts>div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.session-record-facts dd {
+  margin: 0;
+  color: var(--brand-charcoal);
+  font-size: 1rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-shell--sessions .session-record-actions {
+  grid-column: 1;
+  grid-row: auto;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--brand-rule);
+}
+
+.page-shell--sessions .session-record-note {
+  grid-column: 1;
+  grid-row: auto;
+}
+
+@media (max-width: 1100px) {
+  .session-record-info {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+
+@media (max-width: 575px) {
+  .session-record-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page-shell--sessions .session-record-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* Test record card: identity and actions above a single details band. */
+.page-shell--sessions .session-results-panel {
+  container-type: inline-size;
+}
+
+.page-shell--sessions .session-record-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px 20px;
+  padding: 20px;
+  border-radius: 10px;
+}
+
+.page-shell--sessions .session-record-info {
+  display: contents;
+}
+
+.page-shell--sessions .session-record-person {
+  grid-column: 1;
+  grid-row: 1;
+  align-items: center;
+}
+
+.page-shell--sessions .session-record-person h4 {
+  margin: 0 0 4px;
+}
+
+.page-shell--sessions .session-record-item {
+  display: inline-block;
+  margin-left: 10px;
+  color: var(--brand-charcoal);
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.page-shell--sessions .session-record-facts {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: repeat(4, minmax(0, max-content));
+  justify-content: start;
+  gap: 0;
+  padding: 14px 16px;
+  border-radius: 7px;
+  background: var(--brand-mint-soft);
+}
+
+.page-shell--sessions .session-record-facts>div {
+  padding: 0 14px;
+  border-left: 1px solid var(--brand-rule);
+}
+
+.page-shell--sessions .session-record-facts>div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.page-shell--sessions .session-record-actions {
+  grid-column: 2;
+  grid-row: 1;
+  justify-content: flex-end;
+  align-self: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.page-shell--sessions .session-record-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.page-shell--sessions .session-record-note {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+
+@container (max-width: 680px) {
+  .page-shell--sessions .session-record-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-shell--sessions .session-record-person {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .page-shell--sessions .session-record-facts {
+    grid-column: 1;
+    grid-row: 2;
+    grid-template-columns: repeat(2, minmax(0, max-content));
+    gap: 14px 0;
+  }
+
+  .page-shell--sessions .session-record-facts>div:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .page-shell--sessions .session-record-actions {
+    grid-column: 1;
+    grid-row: 4;
+    justify-content: flex-end;
+  }
+}
+
+/* Compact record row with information on the left and actions on the right. */
+.page-shell--sessions .session-record-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 16px 20px;
+}
+
+.page-shell--sessions .session-record-info {
+  display: grid;
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.page-shell--sessions .session-record-person {
+  grid-column: auto;
+  grid-row: auto;
+}
+
+.page-shell--sessions .session-record-facts {
+  display: flex;
+  grid-column: auto;
+  grid-row: auto;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px 16px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.page-shell--sessions .session-record-facts>div,
+.page-shell--sessions .session-record-facts>div:first-child,
+.page-shell--sessions .session-record-facts>div:nth-child(3) {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+}
+
+.page-shell--sessions .session-record-facts dt,
+.page-shell--sessions .session-record-facts dd {
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.page-shell--sessions .session-record-facts dt::after {
+  content: '：';
+}
+
+.page-shell--sessions .session-record-actions {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+}
+
+.page-shell--sessions .session-record-note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+@container (max-width: 680px) {
+  .page-shell--sessions .session-record-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-shell--sessions .session-record-info {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .page-shell--sessions .session-record-actions {
+    grid-column: 1;
+    grid-row: 3;
+    justify-content: flex-end;
+  }
+}
+
+/* Compact test rows: restrained contrast and clearly separated metadata. */
+.page-shell--sessions .session-record-row {
+  padding: 17px 20px;
+  border: 1px solid var(--brand-rule);
+  background: var(--brand-paper);
+  box-shadow: var(--shadow-card);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.page-shell--sessions .session-record-row:hover,
+.page-shell--sessions .session-record-row:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-hover);
+}
+
+.page-shell--sessions .session-record-person h4 {
+  margin: 0 0 5px;
+  font-size: 1.12rem;
+  font-weight: 750;
+}
+
+.page-shell--sessions .session-record-id {
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.page-shell--sessions .session-record-item {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--brand-mint-soft);
+  font-size: .82rem;
+}
+
+.page-shell--sessions .session-record-facts {
+  gap: 6px 0;
+}
+
+.page-shell--sessions .session-record-facts>div,
+.page-shell--sessions .session-record-facts>div:first-child,
+.page-shell--sessions .session-record-facts>div:nth-child(3) {
+  padding: 0 12px;
+  border-left: 1px solid var(--brand-rule);
+}
+
+.page-shell--sessions .session-record-facts>div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.page-shell--sessions .session-record-facts dd {
+  font-weight: 650;
+}
+
+.page-shell--sessions .session-record-actions {
+  gap: 8px;
+}
+
+.page-shell--sessions .session-record-actions .btn {
+  min-height: 36px;
+  padding: .35rem .75rem;
+  font-size: .875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-shell--sessions .session-record-row {
+    transition: none;
+  }
+}
+
+/* The abbreviated subject number anchors the action column. */
+.page-shell--sessions .session-record-row {
+  align-items: stretch;
+  padding: 18px 22px;
+}
+
+.page-shell--sessions .session-record-info {
+  align-content: center;
+  gap: 10px;
+}
+
+.page-shell--sessions .session-record-person h4 {
+  display: inline-block;
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.4;
+}
+
+.page-shell--sessions .session-record-item {
+  vertical-align: middle;
+}
+
+.page-shell--sessions .session-record-facts {
+  row-gap: 8px;
+}
+
+.page-shell--sessions .session-record-side {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
+.page-shell--sessions .session-record-side .session-record-id {
+  padding: 0;
+  background: transparent;
+  color: var(--brand-mint);
+  font-size: .8rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-shell--sessions .session-record-side .session-record-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.page-shell--sessions .session-record-row {
+  border-color: var(--brand-rule);
+  border-left: 3px solid var(--brand-mint-deep);
+}
+
+.page-shell--sessions .session-record-item {
+  background: var(--brand-mint-soft);
+  color: var(--brand-charcoal);
+}
+
+@container (max-width: 680px) {
+  .page-shell--sessions .session-record-side {
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .page-shell--sessions .session-record-side .session-record-actions {
+    justify-content: flex-end;
+  }
+}
+
+.page-shell--sessions .session-record-facts {
+  gap: 8px;
+}
+
+.page-shell--sessions .session-record-facts>div,
+.page-shell--sessions .session-record-facts>div:first-child,
+.page-shell--sessions .session-record-facts>div:nth-child(3) {
+  padding: 4px 9px;
+  border: 1px solid var(--brand-rule);
+  border-radius: 6px;
+  background: var(--brand-mint-soft);
+}
+
+/* Session metadata labels keep their position while separating labels and values. */
+.page-shell--sessions .session-record-facts {
+  gap: 8px;
+}
+
+.page-shell--sessions .session-record-facts>div,
+.page-shell--sessions .session-record-facts>div:first-child,
+.page-shell--sessions .session-record-facts>div:nth-child(3) {
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--brand-rule);
+  border-radius: 6px;
+  background: var(--brand-paper);
+}
+
+.page-shell--sessions .session-record-facts dt {
+  color: var(--record-label-color);
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.page-shell--sessions .session-record-facts dt::after {
+  content: none;
+}
+
+.page-shell--sessions .session-record-facts dd {
+  padding-left: 8px;
+  border-left: 1px solid var(--brand-rule);
+  color: var(--brand-charcoal);
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.page-shell--sessions .session-record-row {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 3px 12px var(--focus-soft);
+}
+
+.page-shell--sessions .session-record-row:hover,
+.page-shell--sessions .session-record-row:focus-within {
+  border-color: var(--brand-mint-deep);
+  box-shadow: var(--shadow-hover);
+}
+
+.page-shell--sessions .session-record-row {
+  position: relative;
+}
+
+.page-shell--sessions .session-card-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+.page-shell--sessions .session-card-link:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.page-shell--sessions .session-record-side {
+  position: relative;
+  z-index: 2;
 }

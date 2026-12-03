@@ -21,7 +21,7 @@
     href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">← 返回分析頁</a><button class="btn btn-warning"
     type="button" data-bs-toggle="modal" data-bs-target="#detail-angle-settings">角度分析設定</button><button
     class="btn btn-warning" type="button" data-bs-toggle="modal"
-    data-bs-target="#raw-data-import">匯入原始資料</button><button class="btn btn-info" type="button" data-bs-toggle="modal"
+    data-bs-target="#raw-data-import">匯入原始資料</button><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
     data-bs-target="#detail-edit-test">編輯測試</button><a class="btn btn-dark"
     href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
   <form method="post" action="{{ url_for('analysis.delete_session', session_id=record.session_id) }}" class="d-inline"

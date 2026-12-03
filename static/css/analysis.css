@@ -1,5 +1,3 @@
-/* Analysis workbench — upload, test overview, source data, angle views. */
-/* Compare page styling lives in compare.css (loaded last on the compare route). */
 .analysis-page-actions {
     display: flex;
     align-items: center;

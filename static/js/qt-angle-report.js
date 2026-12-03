@@ -96,7 +96,8 @@
         });
         for (const [instance, field, title, unit] of [[rmsChart, 'rms_change_percent', 'RMS 變化（後段比前段）', '%'], [mdfChart, 'mdf_change_hz', 'MDF 變化（後段減前段）', 'Hz']]) {
           if (!instance) continue;
-          instance.setOption({ title: { show: false },
+          instance.setOption({
+            title: { show: false },
             toolbox: toolbox(instance, title), tooltip: { trigger: 'axis' },
             legend: { top: 42 }, grid: { left: 65, right: 25, top: 78, bottom: 76, containLabel: true },
             xAxis: { type: 'category', data: labels, axisLabel: { interval: 0, formatter: value => value.replace('\n', '\n') } },
@@ -105,7 +106,8 @@
               name: label, type: 'bar', itemStyle: { color }, barMaxWidth: 36,
               label: { show: true, position: 'outside', formatter: item => item.value == null ? '' : `${signed(item.value)}${unit}` },
               data: muscles.map(muscle => finite(summary.find(row => row.muscle === muscle && row.side === side)?.[field])),
-            })) }, true);
+            }))
+          }, true);
         }
       }
 
@@ -115,15 +117,19 @@
           const series = [['L', '左腳', BLUE], ['R', '右腳', ORANGE]].map(([side, label, color]) => {
             const rows = cycles.filter(row => row.side === side && row.muscle === muscle).sort((a, b) => a.time_s - b.time_s);
             const values = rolling(rows.map(row => finite(row[field])), 9, 3);
-            return { name: label, type: 'line', showSymbol: false, lineStyle: { color, width: 2 },
-              data: values.map((value, index) => [index + 1, value]) };
+            return {
+              name: label, type: 'line', showSymbol: false, lineStyle: { color, width: 2 },
+              data: values.map((value, index) => [index + 1, value])
+            };
           });
           const title = `${muscle}：逐圈 ${field === 'rms_uv' ? 'RMS' : 'MDF'} 趨勢`;
-          instance.setOption({ title: { show: false },
+          instance.setOption({
+            title: { show: false },
             toolbox: toolbox(instance, title),
             tooltip: { trigger: 'axis' }, legend: { top: 58 }, grid: { left: 65, right: 24, top: 94, bottom: 60, containLabel: true },
             xAxis: { type: 'value', name: '踩踏圈數', min: 1, nameLocation: 'middle', nameGap: 32 },
-            yAxis: { type: 'value', name: unit }, series }, true);
+            yAxis: { type: 'value', name: unit }, series
+          }, true);
         }
       });
 
@@ -160,13 +166,15 @@
           const highestEnd = rows[0];
           document.getElementById('angle-phase-description').textContent = `${data.angle_label} ${degree}°｜後段相對活化最高：${highestEnd.location_zh}（${highestEnd.channel_label}）${Math.round(highestEnd.end)}%；前段相對活化最高：${highestStart.location_zh}（${highestStart.channel_label}）${Math.round(highestStart.start)}%。藍色為前段、紅色為後段。此為各肌肉內的相對 EMG 活化，不代表哪條肌肉實際最費力。`;
           const phaseChart = chart('angle-phase-chart');
-          phaseChart?.setOption({ title: { show: false },
+          phaseChart?.setOption({
+            title: { show: false },
             toolbox: toolbox(phaseChart, `${degree}° 肌肉相對 EMG 活化`),
             tooltip: { trigger: 'axis' }, legend: { top: 42 }, grid: { left: 260, right: 28, top: 80, bottom: 56, containLabel: true },
             xAxis: { type: 'value', min: 0, max: 105, name: '相對自身參考值（%）', nameLocation: 'middle', nameGap: 32 },
             yAxis: { type: 'category', inverse: true, data: rows.map(name), axisLabel: { width: 230, overflow: 'truncate' } },
             series: [{ name: '前段', type: 'bar', barMaxWidth: 12, itemStyle: { color: BLUE }, data: rows.map(row => row.start) },
-              { name: '後段', type: 'bar', barMaxWidth: 12, itemStyle: { color: RED }, data: rows.map(row => row.end) }] }, true);
+            { name: '後段', type: 'bar', barMaxWidth: 12, itemStyle: { color: RED }, data: rows.map(row => row.end) }]
+          }, true);
         };
         phaseInput.addEventListener('change', draw); phaseInput.addEventListener('input', draw); draw();
       }
@@ -179,19 +187,27 @@
         const binIndex = new Map(bins.map((degree, index) => [degree, index]));
         const matrix = profiles.filter(row => row.phase === 'all').map(row => [binIndex.get(row.angle_bin_center), channelIndex.get(row.channel), finite(row.mean_percent)])
           .filter(row => row[0] != null && row[1] != null && row[2] != null);
-        heatmap.setOption({ title: { show: false },
+        heatmap.setOption({
+          title: { show: false },
           toolbox: toolbox(heatmap, '全肌肉角度熱圖'),
           tooltip: { formatter: item => `${name(summary[item.value[1]])}<br>${bins[item.value[0]]}°：${item.value[2].toFixed(1)}%` },
           grid: { left: 260, right: 35, top: 66, bottom: 82, containLabel: true },
-          xAxis: { type: 'category', data: bins, name: `${data.angle_label}（°）`, nameLocation: 'middle', nameGap: 35,
-            axisLabel: { interval: 2, formatter: (_value, index) => `${index * 15}°` } },
+          xAxis: {
+            type: 'category', data: bins, name: `${data.angle_label}（°）`, nameLocation: 'middle', nameGap: 35,
+            axisLabel: { interval: 2, formatter: (_value, index) => `${index * 15}°` }
+          },
           yAxis: { type: 'category', inverse: true, data: summary.map(name), axisLabel: { width: 230, overflow: 'truncate' } },
           // CET-L4 from PyQtGraph / ColorCET (CC BY 4.0), sampled at nine stops:
           // https://github.com/pyqtgraph/pyqtgraph/blob/master/pyqtgraph/colors/maps/CET-L4.csv
           visualMap: { min: 0, max: 100, show: false, inRange: { color: ['#000000', '#490100', '#7a0200', '#b00600', '#e71000', '#fb6200', '#fd9e00', '#ffd100', '#ffff00'] } },
-          series: [{ type: 'heatmap', data: matrix, progressive: 0, itemStyle: { borderWidth: 0 },
-            markLine: { silent: true, symbol: 'none', lineStyle: { color: '#555', type: 'dashed' }, label: { show: false },
-              data: [{ xAxis: Math.min(bins.length - 1, Math.floor(selectedPhase() / (360 / bins.length))) }] } }] }, true);
+          series: [{
+            type: 'heatmap', data: matrix, progressive: 0, itemStyle: { borderWidth: 0 },
+            markLine: {
+              silent: true, symbol: 'none', lineStyle: { color: '#555', type: 'dashed' }, label: { show: false },
+              data: [{ xAxis: Math.min(bins.length - 1, Math.floor(selectedPhase() / (360 / bins.length))) }]
+            }
+          }]
+        }, true);
       }
 
       selection('angle-profile-muscle', summary, muscle => {
@@ -218,19 +234,25 @@
             const polarTools = toolbox(polarChart, `${name(row)}圓形角度圖`);
             polarTools.top = 88;
             polarTools.right = 10;
-            polarChart?.setOption({ title: { show: false },
+            polarChart?.setOption({
+              title: { show: false },
               toolbox: polarTools,
               legend: { top: 58, left: 'center', itemGap: 24 }, tooltip: { trigger: 'item' },
               polar: { center: ['50%', '63%'], radius: '48%' },
-              angleAxis: { type: 'value', min: 0, max: 360, interval: 45, startAngle: 90, clockwise: true,
-                axisLabel: { margin: 9 } },
+              angleAxis: {
+                type: 'value', min: 0, max: 360, interval: 45, startAngle: 90, clockwise: true,
+                axisLabel: { margin: 9 }
+              },
               radiusAxis: { min: 0, max: 105, interval: 25, axisLabel: { show: true } },
               series: [['start', '前段', BLUE], ['end', '後段', RED]].map(([phase, label, color]) => {
                 const points = byChannel(row.channel, phase).map(value => [finite(value.mean_percent), value.angle_bin_center]);
                 if (points.length) points.push([points[0][0], points[0][1] + 360]);
-                return { name: label, type: 'line', coordinateSystem: 'polar', showSymbol: false,
-                  lineStyle: { color, width: 2 }, itemStyle: { color }, data: points };
-              }) }, true);
+                return {
+                  name: label, type: 'line', coordinateSystem: 'polar', showSymbol: false,
+                  lineStyle: { color, width: 2 }, itemStyle: { color }, data: points
+                };
+              })
+            }, true);
           });
       }, true);
 
@@ -247,20 +269,26 @@
           const series = angles.map(degree => {
             const columns = centers.flatMap((center, index) => circularDistance(center, degree) <= 15 + 1e-9 ? [`bin_${index}`] : []);
             const values = rolling(rows.map(row => average(columns.map(column => finite(row[column])).filter(value => value != null))), 5);
-            return { name: `${degree}°`, type: 'line', showSymbol: false, lineStyle: { width: 2, color: ANGLE_COLORS[ANGLES.indexOf(degree)] },
-              data: values.map((value, index) => [index + 1, value]) };
+            return {
+              name: `${degree}°`, type: 'line', showSymbol: false, lineStyle: { width: 2, color: ANGLE_COLORS[ANGLES.indexOf(degree)] },
+              data: values.map((value, index) => [index + 1, value])
+            };
           });
           const start = rows.filter(row => row.phase === 'start').length;
           const end = rows.findIndex(row => row.phase === 'end');
-          if (series.length) series[0].markArea = { silent: true, itemStyle: { color: '#1684d718' }, data: [
-            ...(start ? [[{ xAxis: 1 }, { xAxis: start }]] : []),
-            ...(end >= 0 ? [[{ xAxis: end + 1, itemStyle: { color: '#d1343818' } }, { xAxis: rows.length }]] : []),
-          ] };
-          instance.setOption({ title: { show: false },
+          if (series.length) series[0].markArea = {
+            silent: true, itemStyle: { color: '#1684d718' }, data: [
+              ...(start ? [[{ xAxis: 1 }, { xAxis: start }]] : []),
+              ...(end >= 0 ? [[{ xAxis: end + 1, itemStyle: { color: '#d1343818' } }, { xAxis: rows.length }]] : []),
+            ]
+          };
+          instance.setOption({
+            title: { show: false },
             toolbox: toolbox(instance, entry ? `${entry.location_zh}逐圈角度活化` : `${side}逐圈角度活化`),
             tooltip: { trigger: 'axis' }, legend: { type: 'scroll', top: 62 }, grid: { left: 55, right: 25, top: 103, bottom: 65, containLabel: true },
             xAxis: { type: 'value', min: 1, name: '踩踏圈數', nameLocation: 'middle', nameGap: 32 },
-            yAxis: { type: 'value', min: 0, max: 105, name: '相對活化（%）' }, series }, true);
+            yAxis: { type: 'value', min: 0, max: 105, name: '相對活化（%）' }, series
+          }, true);
         }
       };
       selection('angle-cycle-muscle', summary, drawCycles);

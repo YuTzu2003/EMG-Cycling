@@ -118,8 +118,10 @@
       option.legend = { show: scatter, top: 58, left: 'center' };
       option.grid = { left: 64, right: 28, top: scatter ? 102 : 82, bottom: 68, containLabel: true };
       option.xAxis = { type: 'value', name: '時間（s）', nameLocation: 'middle', nameGap: 32 };
-      option.yAxis = { type: 'value', name: unit === '%' ? '平衡（%）' : unit === 'W' ? '功率（W）' : '踏頻（rpm）', min: unit === '%' ? 0 : undefined,
-        max: unit === '%' ? 100 : undefined };
+      option.yAxis = {
+        type: 'value', name: unit === '%' ? '平衡（%）' : unit === 'W' ? '功率（W）' : '踏頻（rpm）', min: unit === '%' ? 0 : undefined,
+        max: unit === '%' ? 100 : undefined
+      };
       option.series = series.map((item, index) => ({
         name: scatter ? (index ? '右' : '左') : item.name,
         type: scatter ? 'scatter' : 'line',
@@ -153,8 +155,10 @@
       option.grid = { left: 48, right: 24, top: 64, bottom: 60, containLabel: true };
       option.xAxis = { type: 'category', data: rows.map(row => String(row.label).split(' ')[0]), axisLabel: { interval: 0, rotate: 0, margin: 10 } };
       option.yAxis = { type: 'value', name: 'RMS（mV）', min: 0 };
-      option.series = [{ name: title, type: 'bar', barMaxWidth: 48, itemStyle: { color: palette[0] },
-        data: rows.map((row, index) => ({ value: row[field], itemStyle: { color: palette[index % palette.length] } })) }];
+      option.series = [{
+        name: title, type: 'bar', barMaxWidth: 48, itemStyle: { color: palette[0] },
+        data: rows.map((row, index) => ({ value: row[field], itemStyle: { color: palette[index % palette.length] } }))
+      }];
       chart.setOption(option);
       bindResize(chart);
     },
@@ -173,9 +177,11 @@
         option.xAxis = { type: 'value', name: '騎乘時間（s）', nameLocation: 'middle', nameGap: 32 };
         option.yAxis = { type: 'value', name: 'RMS（mV）' };
         const colorIndex = Math.max(0, envelopes.findIndex(value => value.slot === item.slot));
-        option.series = [{ name: item.label, type: 'line', showSymbol: false, smooth: false,
+        option.series = [{
+          name: item.label, type: 'line', showSymbol: false, smooth: false,
           lineStyle: { width: 2, color: palette[colorIndex % palette.length] },
-          itemStyle: { color: palette[colorIndex % palette.length] }, data: item.data }];
+          itemStyle: { color: palette[colorIndex % palette.length] }, data: item.data
+        }];
         chart.setOption(option, true);
       };
       select.addEventListener('change', draw);
@@ -196,10 +202,14 @@
         option.xAxis = { type: 'value', name: '踩踏角度（°）', min: 0, max: 360, nameLocation: 'middle', nameGap: 30 };
         option.yAxis = { type: 'value', name: 'RMS mV' };
         option.series = [
-          { name: '前段', type: 'line', smooth: true, showSymbol: false,
-            lineStyle: { width: 2, color: '#1684d7' }, data: item.early },
-          { name: '後段', type: 'line', smooth: true, showSymbol: false,
-            lineStyle: { width: 2, color: '#d13438' }, data: item.late },
+          {
+            name: '前段', type: 'line', smooth: true, showSymbol: false,
+            lineStyle: { width: 2, color: '#1684d7' }, data: item.early
+          },
+          {
+            name: '後段', type: 'line', smooth: true, showSymbol: false,
+            lineStyle: { width: 2, color: '#d13438' }, data: item.late
+          },
         ];
         chart.setOption(option, true);
       };
@@ -250,9 +260,11 @@
       });
       const fatigue = chart('angle-fatigue-chart');
       if (fatigue) {
-        fatigue.setOption({ title: { show: false }, tooltip: { trigger: 'axis' }, legend: { top: 34 }, grid: { left: 55, right: 24, top: 72, bottom: 95 },
+        fatigue.setOption({
+          title: { show: false }, tooltip: { trigger: 'axis' }, legend: { top: 34 }, grid: { left: 55, right: 24, top: 72, bottom: 95 },
           xAxis: { type: 'category', data: summary.map(label), axisLabel: { rotate: 35 } }, yAxis: { type: 'value', name: '%' },
-          series: ['L', 'R'].map((side, index) => ({ name: side === 'L' ? '左側' : '右側', type: 'bar', data: summary.map(row => row.side === side ? row.rms_change_percent : null), itemStyle: { color: index ? '#d97706' : '#1684d7' } })) });
+          series: ['L', 'R'].map((side, index) => ({ name: side === 'L' ? '左側' : '右側', type: 'bar', data: summary.map(row => row.side === side ? row.rms_change_percent : null), itemStyle: { color: index ? '#d97706' : '#1684d7' } }))
+        });
       }
       addMuscles('angle-fatigue-muscle', (muscle) => {
         [['angle-fatigue-rms', 'rms_uv', 'RMS（µV）'], ['angle-fatigue-mdf', 'mdf_hz', 'MDF（Hz）']].forEach(([id, field, title]) => {
@@ -302,17 +314,23 @@
           title: { show: false },
           tooltip: { formatter: item => `${names[item.value[1]]}<br>${Number(item.value[0]).toFixed(1)}°：${Number(item.value[2]).toFixed(1)}%` },
           grid: { left: 255, right: 82, top: 65, bottom: 96 },
-          xAxis: { type: 'category', data: bins, name: '相對踩踏相位（°）', nameLocation: 'middle', nameGap: 34,
-            axisLabel: { interval: 2, formatter: (value, index) => index % 3 === 0 ? `${Math.round(value - 7.5)}°` : '' } },
+          xAxis: {
+            type: 'category', data: bins, name: '相對踩踏相位（°）', nameLocation: 'middle', nameGap: 34,
+            axisLabel: { interval: 2, formatter: (value, index) => index % 3 === 0 ? `${Math.round(value - 7.5)}°` : '' }
+          },
           yAxis: { type: 'category', inverse: true, data: names, axisLabel: { width: 235, overflow: 'truncate' } },
-          visualMap: { min: 0, max: 100, calculable: false, orient: 'horizontal', left: 'center', bottom: 14,
-            text: ['100%', '0%'], inRange: { color: ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'] } },
-          series: [{ type: 'heatmap', data: points, progressive: 0, itemStyle: { borderWidth: 0 },
-            markLine: { silent: true, symbol: 'none', lineStyle: { color: '#555', type: 'dashed' }, data: [{ xAxis: bins[Math.floor(90 / (360 / bins.length))] }] } }],
+          visualMap: {
+            min: 0, max: 100, calculable: false, orient: 'horizontal', left: 'center', bottom: 14,
+            text: ['100%', '0%'], inRange: { color: ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'] }
+          },
+          series: [{
+            type: 'heatmap', data: points, progressive: 0, itemStyle: { borderWidth: 0 },
+            markLine: { silent: true, symbol: 'none', lineStyle: { color: '#555', type: 'dashed' }, data: [{ xAxis: bins[Math.floor(90 / (360 / bins.length))] }] }
+          }],
         });
       }
       addMuscles('angle-polar-muscle', (muscle) => { const instance = chart('angle-polar-chart'); if (!instance) return; const entries = summary.filter(row => row.muscle === muscle); instance.setOption({ title: { show: false }, legend: { top: 35 }, polar: {}, angleAxis: { type: 'value', min: 0, max: 360, startAngle: 90 }, radiusAxis: { min: 0, max: 105 }, series: entries.flatMap((row, index) => ['start', 'end'].map(phase => ({ name: `${label(row)} ${phase === 'start' ? '前段' : '後段'}`, type: 'line', coordinateSystem: 'polar', data: profile(row.channel, phase), lineStyle: { color: palette[(index * 2 + (phase === 'end')) % palette.length] } }))) }, true); });
-      addMuscles('angle-cycle-muscle', (muscle) => ['L', 'R'].forEach(side => { const instance = chart(`angle-cycle-${side === 'L' ? 'left' : 'right'}`); if (!instance) return; const entry = summary.find(row => row.muscle === muscle && row.side === side); const rows = entry ? cycles.filter(row => row.channel === entry.channel).sort((a,b) => a.cycle - b.cycle) : []; const angles = [0,45,90,135,180,225,270,315]; instance.setOption({ title: { show: false }, tooltip: { trigger: 'axis' }, legend: { type: 'scroll', top: 34 }, grid: { left: 52, right: 20, top: 72, bottom: 42 }, xAxis: { type: 'value', name: '圈數' }, yAxis: { type: 'value', name: '%' }, series: angles.map(angle => ({ name: `${angle}°`, type: 'line', showSymbol: false, data: rows.map((row, index) => [index + 1, row[`bin_${Math.floor(angle / (360 / data.bins))}`]]) })) }, true); }));
+      addMuscles('angle-cycle-muscle', (muscle) => ['L', 'R'].forEach(side => { const instance = chart(`angle-cycle-${side === 'L' ? 'left' : 'right'}`); if (!instance) return; const entry = summary.find(row => row.muscle === muscle && row.side === side); const rows = entry ? cycles.filter(row => row.channel === entry.channel).sort((a, b) => a.cycle - b.cycle) : []; const angles = [0, 45, 90, 135, 180, 225, 270, 315]; instance.setOption({ title: { show: false }, tooltip: { trigger: 'axis' }, legend: { type: 'scroll', top: 34 }, grid: { left: 52, right: 20, top: 72, bottom: 42 }, xAxis: { type: 'value', name: '圈數' }, yAxis: { type: 'value', name: '%' }, series: angles.map(angle => ({ name: `${angle}°`, type: 'line', showSymbol: false, data: rows.map((row, index) => [index + 1, row[`bin_${Math.floor(angle / (360 / data.bins))}`]]) })) }, true); }));
       [['angle-rms-change', 'rms_change_percent', 'RMS 變化（%）'], ['angle-mdf-change', 'mdf_change_hz', 'MDF 變化（Hz）']].forEach(([id, field, title]) => { const instance = chart(id); if (!instance) return; instance.setOption({ title: { show: false }, tooltip: { trigger: 'axis' }, grid: { left: 54, right: 20, top: 56, bottom: 95 }, xAxis: { type: 'category', data: summary.map(label), axisLabel: { rotate: 35 } }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: summary.map(row => row[field]), itemStyle: { color: '#5470c6' } }] }); });
     },
   };

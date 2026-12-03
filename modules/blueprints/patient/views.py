@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import math
+import re
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 
@@ -161,6 +164,13 @@ def sessions():
                                                  for field in ("name", "patient_id", "session_id", "started_at"))]
     for row in records:
         row["duration_label"] = _duration_label(row.get("duration_seconds"))
+        row["patient_id_suffix"] = re.sub(r"[^A-Za-z0-9]", "", str(row.get("patient_id") or ""))[-5:]
+        if row.get("started_at"):
+            try:
+                value = datetime.fromisoformat(row["started_at"].replace("Z", "+00:00"))
+                row["started_at"] = (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds")
+            except ValueError:
+                row["started_at"] = ""
     return render_template(
         "sessions.html",
         patients=_list_patients(),
