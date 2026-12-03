@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
 
 from modules.services import auth
 
@@ -55,7 +55,16 @@ def logout():
 @auth.admin_required
 def users():
     issued = session.pop("issued_token", None)
-    return render_template("users.html", users=auth.list_users(), issued_token=issued)
+    return render_template("users.html", users=auth.list_users(), issued_token=issued,
+                           selected_username=request.args.get("selected", ""))
+
+
+@auth_bp.get("/admin/users/<username>/api-activity")
+@auth.admin_required
+def user_api_activity(username: str):
+    if not any(item["username"] == username for item in auth.list_users()):
+        abort(404)
+    return jsonify({"events": auth.list_api_activity(username, request.args.get("q", ""))})
 
 
 @auth_bp.post("/admin/users")
@@ -70,7 +79,7 @@ def create_user():
         flash("已建立使用者。", "success")
     except ValueError as exc:
         flash(str(exc), "danger")
-    return redirect(url_for("auth.users"))
+    return redirect(url_for("auth.users", selected=request.form.get("username", "").strip()))
 
 
 @auth_bp.post("/admin/users/<username>")
@@ -80,7 +89,7 @@ def update_user(username: str):
     actor = auth.current_user() or {}
     if username == actor.get("username") and role != "admin":
         flash("不可降級目前登入的管理員。", "danger")
-        return redirect(url_for("auth.users"))
+        return redirect(url_for("auth.users", selected=username))
     try:
         if not auth.update_user(username, role=role):
             abort(404)
@@ -88,7 +97,7 @@ def update_user(username: str):
         flash("使用者設定已更新。", "success")
     except ValueError as exc:
         flash(str(exc), "danger")
-    return redirect(url_for("auth.users"))
+    return redirect(url_for("auth.users", selected=username))
 
 
 @auth_bp.post("/admin/users/<username>/token")
@@ -101,7 +110,7 @@ def reset_token(username: str):
         flash(f"已為 {username} 產生新的 API 金鑰，請立即複製（僅顯示這一次）。", "success")
     except ValueError as exc:
         flash(str(exc), "danger")
-    return redirect(url_for("auth.users"))
+    return redirect(url_for("auth.users", selected=username))
 
 
 @auth_bp.post("/admin/users/<username>/token/revoke")
@@ -112,4 +121,4 @@ def revoke_token(username: str):
         flash(f"已撤銷 {username} 的 API 金鑰。", "success")
     else:
         flash("找不到該帳號或尚無金鑰。", "danger")
-    return redirect(url_for("auth.users"))
+    return redirect(url_for("auth.users", selected=username))

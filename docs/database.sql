@@ -55,7 +55,7 @@ CREATE INDEX IF NOT EXISTS ix_session_state ON session(state);
 -- EMG 通道與肌肉對照
 CREATE TABLE IF NOT EXISTS session_channel (
     session_id BIGINT NOT NULL REFERENCES session(session_id) ON DELETE CASCADE,
-    channel_no SMALLINT NOT NULL CHECK (channel_no BETWEEN 0 AND 7),
+    channel_no SMALLINT NOT NULL CHECK (channel_no BETWEEN 0 AND 15),
     muscle_label TEXT NOT NULL,
     sensor_serial TEXT,
     PRIMARY KEY (session_id, channel_no)
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS session_channel (
 CREATE TABLE IF NOT EXISTS session_baseline (
     baseline_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     session_id BIGINT NOT NULL REFERENCES session(session_id) ON DELETE CASCADE,
-    channel_no SMALLINT NOT NULL CHECK (channel_no BETWEEN 0 AND 7),
+    channel_no SMALLINT NOT NULL CHECK (channel_no BETWEEN 0 AND 15),
     action_type TEXT NOT NULL,
     base_rms_mv DOUBLE PRECISION,
     yellow_dev_pct NUMERIC(8,2),

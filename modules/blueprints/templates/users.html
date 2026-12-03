@@ -1,95 +1,65 @@
 {% extends 'base.html' %}
 {% block title %}使用者管理{% endblock %}
 {% block content %}
-<section class="surface form-panel mb-4">
-  <h2 class="h5"><i class="bi bi-person-arms-up section-title-icon section-title-icon--person" aria-hidden="true"></i>建立使用者</h2>
-  <form method="post" class="row g-3 align-items-end">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <div class="col-md-6 col-xl-3"><label class="form-label" for="new-username">帳號</label><input class="form-control form-control-lg" id="new-username" name="username" required></div>
-    <div class="col-md-6 col-xl-3"><label class="form-label" for="new-name">顯示名稱</label><input class="form-control form-control-lg" id="new-name" name="display_name"></div>
-    <div class="col-md-6 col-xl-3"><label class="form-label" for="new-password">密碼</label><input class="form-control form-control-lg" id="new-password" name="password" type="password" minlength="8" required></div>
-    <div class="col-md-6 col-xl-2"><label class="form-label" for="new-role">角色</label><select class="form-select form-select-lg" id="new-role" name="role"><option value="user">一般使用者</option><option value="admin">管理員</option></select></div>
-    <div class="col-12 col-xl-1"><button class="btn btn-dark w-100 d-inline-flex align-items-center justify-content-center" type="submit">建立</button></div>
-  </form>
-</section>
+<div class="user-management" data-selected-user="{{ selected_username or (issued_token.username if issued_token else '') }}">
+  <header class="user-management-header">
+    <h1 class="user-management-title">使用者管理</h1>
+    <details class="user-create-disclosure" id="create-user">
+      <summary class="btn btn-dark user-create-trigger"><i class="bi bi-person-plus" aria-hidden="true"></i>新增使用者</summary>
+      <div class="user-create-panel">
+        <h2>建立使用者</h2>
+        <form method="post" action="{{ url_for('auth.create_user') }}" class="user-create-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <div><label class="form-label" for="new-username">帳號</label><input class="form-control" id="new-username" name="username" required autocomplete="off"></div>
+          <div><label class="form-label" for="new-name">顯示名稱</label><input class="form-control" id="new-name" name="display_name" autocomplete="off"></div>
+          <div><label class="form-label" for="new-password">密碼</label><input class="form-control" id="new-password" name="password" type="password" minlength="8" required autocomplete="new-password"></div>
+          <div><label class="form-label" for="new-role">角色</label><select class="form-select" id="new-role" name="role"><option value="user">一般使用者</option><option value="admin">管理員</option></select></div>
+          <button class="btn btn-dark user-create-submit" type="submit">建立使用者</button>
+        </form>
+      </div>
+    </details>
+  </header>
 
-{% if issued_token %}
-<div class="surface user-token-banner" role="status">
-  <div class="user-token-banner-head">
-    <strong>已為 {{ issued_token.username }} 產生新的 API 金鑰</strong>
-    <span>請立即複製，離開本頁後將無法再顯示完整金鑰。</span>
-  </div>
-  <div class="user-key-field">
-    <code class="user-key-value">{{ issued_token.token }}</code>
-    <button type="button" class="user-key-btn js-copy-key" data-key="{{ issued_token.token }}" aria-label="複製完整金鑰"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+  <div class="user-management-layout">
+    <aside class="user-directory" aria-label="所有使用者">
+      <div class="user-directory-toolbar">
+        <label class="visually-hidden" for="user-directory-query">搜尋使用者</label><div class="user-directory-search"><i class="bi bi-search" aria-hidden="true"></i><input class="form-control" id="user-directory-query" type="search" placeholder="搜尋名稱或帳號" autocomplete="off"></div>
+        <span id="user-directory-count" role="status">{{ users|length }} 位使用者</span>
+      </div>
+      <div class="user-directory-list">
+        {% for item in users %}
+        <button class="user-directory-item" type="button" data-user-select="{{ item.username }}" data-user-search="{{ (item.display_name or '') ~ ' ' ~ item.username }}" aria-pressed="false">
+          <span class="user-avatar" aria-hidden="true">{{ (item.display_name or item.username)[:1] }}</span>
+          <span class="user-directory-identity"><strong>{{ item.display_name or item.username }}</strong><small>{{ item.username }}</small></span>
+          <span class="user-directory-indicators"><span>{{ '管理員' if item.role == 'admin' else '使用者' }}</span>{% if item.token_active %}<i class="bi bi-key-fill" aria-label="已有 API 金鑰"></i>{% endif %}</span>
+        </button>
+        {% else %}
+        <div class="user-directory-empty"><i class="bi bi-people" aria-hidden="true"></i><strong>尚無使用者</strong></div>
+        {% endfor %}
+        <p class="user-directory-empty" id="user-directory-no-match" hidden><strong>Not found</strong><span>找不到符合的使用者。</span></p>
+      </div>
+    </aside>
+
+    <section class="user-detail-area" aria-label="使用者與 API 紀錄">
+      <div class="user-detail-placeholder" id="user-detail-placeholder"><i class="bi bi-person-vcard" aria-hidden="true"></i><strong>選擇使用者以查看資料</strong><p>左側選擇帳號後，可查看金鑰狀態與 API 使用紀錄。</p></div>
+      {% for item in users %}
+      <article class="user-detail-panel" data-user-panel="{{ item.username }}" hidden>
+        <header class="user-detail-header"><div><h2>{{ item.display_name or item.username }}</h2><p>{{ item.username }} · {{ '管理員' if item.role == 'admin' else '一般使用者' }}</p></div><span class="user-key-status{{ ' user-key-status--on' if item.token_active else '' }}">{{ 'API 金鑰使用中' if item.token_active else '尚無有效金鑰' }}</span></header>
+
+        {% if issued_token and issued_token.username == item.username %}
+        <div class="surface user-token-banner" role="status"><strong>新的 API 金鑰僅顯示這一次，請立即複製保存。</strong><div class="user-key-field"><code class="user-key-value">{{ issued_token.token }}</code><button type="button" class="btn btn-outline-dark js-copy-key" data-key="{{ issued_token.token }}" aria-label="複製完整金鑰"><i class="bi bi-copy" aria-hidden="true"></i>複製</button></div></div>
+        {% endif %}
+
+        <div class="user-detail-summary">
+          <section class="user-detail-card"><h3><i class="bi bi-person" aria-hidden="true"></i>帳號資料</h3><dl><div><dt>建立時間</dt><dd>{{ item.created_at|datetime_tw('—') }}</dd></div><div><dt>最後登入</dt><dd>{{ item.last_login_at|datetime_tw('從未') }}</dd></div></dl><form method="post" action="{{ url_for('auth.update_user', username=item.username) }}" class="user-role-form"><input type="hidden" name="csrf" value="{{ csrf_token }}"><label class="form-label" for="role-{{ loop.index }}">使用者角色</label><div class="user-role-row"><select class="form-select" id="role-{{ loop.index }}" name="role"><option value="admin" {{ 'selected' if item.role == 'admin' }}>管理員</option><option value="user" {{ 'selected' if item.role == 'user' }}>一般使用者</option></select><button class="btn btn-dark" type="submit">儲存</button></div></form></section>
+          <section class="user-detail-card"><h3><i class="bi bi-key" aria-hidden="true"></i>API 金鑰</h3><dl><div><dt>最近建立／重發</dt><dd>{{ item.token_created_at|datetime_tw('尚未申請') }}</dd></div><div><dt>最後使用</dt><dd>{{ item.token_last_used_at|datetime_tw('未使用') }}</dd></div></dl><div class="user-key-actions"><form method="post" action="{{ url_for('auth.reset_token', username=item.username) }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-dark" type="submit">{{ '重發金鑰' if item.token_active else '建立金鑰' }}</button></form>{% if item.token_active %}<form method="post" action="{{ url_for('auth.revoke_token', username=item.username) }}" data-confirm-message="確定撤銷 {{ item.username }} 的 API 金鑰？該帳號的裝置將無法再上傳。" data-confirm-title="確認撤銷金鑰" data-confirm-button="撤銷金鑰"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-danger" type="submit">撤銷金鑰</button></form>{% endif %}</div></section>
+        </div>
+
+        <section class="user-activity" data-activity-url="{{ url_for('auth.user_api_activity', username=item.username) }}"><div class="user-activity-head"><div><h3><i class="bi bi-clock-history" aria-hidden="true"></i>API 使用紀錄</h3><p>顯示金鑰操作、資料上傳及 API 讀取；連線檢查僅計入最後使用時間。</p></div><label class="user-activity-search" for="activity-query-{{ loop.index }}"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">搜尋 {{ item.username }} 的 API 紀錄</span><input class="form-control" id="activity-query-{{ loop.index }}" type="search" placeholder="搜尋操作、測試或路徑" data-activity-query autocomplete="off"></label></div><div class="user-activity-list" data-activity-list role="status">載入紀錄中…</div></section>
+      </article>
+      {% endfor %}
+    </section>
   </div>
 </div>
-{% endif %}
-
-<section class="user-row-list" aria-label="使用者資料">
-  {% for item in users %}
-  <article class="surface user-row">
-    <div class="user-row-main">
-      <div class="user-identity">
-        <span class="user-avatar" aria-hidden="true">{{ (item.display_name or item.username)[:1] }}</span>
-        <div class="user-identity-who">
-          <strong>{{ item.display_name or item.username }}</strong>
-          <small>{{ item.username }}</small>
-        </div>
-        <span class="user-role-badge user-role-badge--{{ item.role }}">{{ '管理員' if item.role == 'admin' else '一般使用者' }}</span>
-      </div>
-
-      <div class="user-key">
-        <span class="user-key-label">API 金鑰</span>
-        {% if item.token_created_at %}
-        <span class="user-key-status user-key-status--on">已建立</span>
-        {% else %}
-        <span class="user-key-status">尚未申請</span>
-        {% endif %}
-      </div>
-
-      <dl class="user-row-meta">
-        <div><dt>最後登入</dt><dd>{{ item.last_login_at|datetime_tw('從未') }}</dd></div>
-        <div><dt>金鑰最後使用</dt><dd>{{ item.token_last_used_at|datetime_tw('未使用') }}</dd></div>
-      </dl>
-
-      <div class="user-row-actions">
-        <form method="post" action="{{ url_for('auth.reset_token', username=item.username) }}">
-          <input type="hidden" name="csrf" value="{{ csrf_token }}">
-          <button class="btn btn-primary d-inline-flex align-items-center justify-content-center" type="submit">{{ '重發 API' if item.token_created_at else '申請 API' }}</button>
-        </form>
-        <button type="button" class="btn btn-dark d-inline-flex align-items-center justify-content-center js-toggle-detail" aria-expanded="false" aria-controls="detail-{{ loop.index }}">查看詳情</button>
-      </div>
-    </div>
-
-    <div class="user-row-detail" id="detail-{{ loop.index }}" hidden>
-      <dl class="user-detail-grid">
-        <div><dt>建立時間</dt><dd>{{ item.created_at|datetime_tw('—') }}</dd></div>
-        <div><dt>最後登入</dt><dd>{{ item.last_login_at|datetime_tw('從未') }}</dd></div>
-        <div><dt>金鑰建立</dt><dd>{{ item.token_created_at|datetime_tw('未建立') }}</dd></div>
-        <div><dt>金鑰最後使用</dt><dd>{{ item.token_last_used_at|datetime_tw('未使用') }}</dd></div>
-      </dl>
-      <div class="user-detail-controls">
-        <form method="post" action="{{ url_for('auth.update_user', username=item.username) }}" class="user-role-form">
-          <input type="hidden" name="csrf" value="{{ csrf_token }}">
-          <label class="form-label" for="role-{{ loop.index }}">角色</label>
-          <div class="user-role-row">
-            <select class="form-select" id="role-{{ loop.index }}" name="role"><option value="admin" {{ 'selected' if item.role == 'admin' }}>管理員</option><option value="user" {{ 'selected' if item.role == 'user' }}>一般使用者</option></select>
-            <button class="btn btn-dark d-inline-flex align-items-center justify-content-center" type="submit">儲存角色</button>
-          </div>
-        </form>
-        {% if item.token_created_at %}
-        <form method="post" action="{{ url_for('auth.revoke_token', username=item.username) }}" class="user-revoke-form" onsubmit="return confirm('確定撤銷 {{ item.username }} 的 API 金鑰？該帳號的裝置將無法再上傳。');">
-          <input type="hidden" name="csrf" value="{{ csrf_token }}">
-          <button class="btn btn-danger d-inline-flex align-items-center justify-content-center" type="submit">撤銷金鑰</button>
-        </form>
-        {% endif %}
-      </div>
-    </div>
-  </article>
-  {% else %}
-  <div class="surface empty">尚無使用者。</div>
-  {% endfor %}
-</section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/users.js') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/users.js', v='20261203-search-empty') }}" defer></script>{% endblock %}

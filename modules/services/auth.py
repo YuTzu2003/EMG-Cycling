@@ -85,11 +85,39 @@ def update_user(username: str, *, role: str) -> bool:
 def list_users() -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("""SELECT username, display_name, role, created_at,
-                              last_login_at, token_created_at, token_last_used_at
+                              last_login_at, token_created_at, token_last_used_at,
+                              (api_token IS NOT NULL) AS token_active
                        FROM app_user ORDER BY role DESC, username""")
         columns = ("username", "display_name", "role", "created_at",
-                   "last_login_at", "token_created_at", "token_last_used_at")
+                   "last_login_at", "token_created_at", "token_last_used_at", "token_active")
         return [dict(zip(columns, row)) for row in cur.fetchall()]
+
+
+def list_api_activity(username: str, query: str = "", limit: int = 100) -> list[dict]:
+    """Return recorded API access and token lifecycle events for one user."""
+    needle = query.strip()[:100]
+    search = f"%{needle}%"
+    with pg.connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """SELECT at, action, target, detail
+               FROM audit_log
+               WHERE ((actor = %s AND action IN ('api_access', 'upload', 'upload_failed'))
+                   OR (target = %s AND action IN ('token_rotated', 'token_revoked')))
+                 AND (%s = '' OR action ILIKE %s OR COALESCE(target, '') ILIKE %s
+                      OR COALESCE(detail, '') ILIKE %s
+                      OR CASE action
+                           WHEN 'api_access' THEN 'API 讀取'
+                           WHEN 'upload' THEN 'API 上傳'
+                           WHEN 'upload_failed' THEN '上傳失敗'
+                           WHEN 'token_rotated' THEN '建立 重發金鑰'
+                           WHEN 'token_revoked' THEN '撤銷金鑰'
+                         END ILIKE %s)
+               ORDER BY at DESC, audit_id DESC LIMIT %s""",
+            (f"token:{username}", username, needle, search, search, search, search,
+             min(max(limit, 1), 200)),
+        )
+        return [{"at": row[0].isoformat(), "action": row[1],
+                 "target": row[2], "detail": row[3]} for row in cur.fetchall()]
 
 
 def authenticate(username: str, password: str) -> dict | None:
@@ -250,5 +278,7 @@ def token_required(view):
             audit("api_auth_failed", detail="invalid or missing bearer token", actor="unknown")
             abort(401, "需要有效的裝置 token。")
         g.api_actor = actor
+        if request.endpoint not in {"api.ping", "api.upload"}:
+            audit("api_access", target=request.path, detail=f"method={request.method}")
         return view(*args, **kwargs)
     return wrapped

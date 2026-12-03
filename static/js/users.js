@@ -1,68 +1,136 @@
-// 使用者管理：API 金鑰顯示/隱藏、複製，以及詳情展開。
-(function () {
-  "use strict";
+(() => {
+  const shell = document.querySelector('.user-management');
+  if (!shell) return;
 
-  function flash(btn, text) {
-    const original = btn.getAttribute("data-label") || btn.getAttribute("aria-label") || "";
-    if (!btn.hasAttribute("data-label")) btn.setAttribute("data-label", original);
-    btn.classList.add("is-done");
-    btn.setAttribute("aria-label", text);
-    window.clearTimeout(btn._resetTimer);
-    btn._resetTimer = window.setTimeout(function () {
-      btn.classList.remove("is-done");
-      btn.setAttribute("aria-label", original);
-    }, 1600);
-  }
+  const buttons = [...shell.querySelectorAll('[data-user-select]')];
+  const panels = [...shell.querySelectorAll('[data-user-panel]')];
+  const placeholder = document.getElementById('user-detail-placeholder');
+  const directoryQuery = document.getElementById('user-directory-query');
+  const directoryCount = document.getElementById('user-directory-count');
+  const noMatch = document.getElementById('user-directory-no-match');
+  let selectedUser = '';
 
-  async function copyText(value) {
-    if (navigator.clipboard && window.isSecureContext) {
-      try { await navigator.clipboard.writeText(value); return true; } catch (e) { /* fall through */ }
-    }
+  const activityLabels = {
+    api_access: 'API 讀取',
+    upload: 'API 上傳',
+    upload_failed: '上傳失敗',
+    token_rotated: '建立／重發金鑰',
+    token_revoked: '撤銷金鑰',
+  };
+  const timeFormat = new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+
+  const activityRow = event => {
+    const row = document.createElement('div');
+    row.className = 'user-activity-row';
+    const main = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = activityLabels[event.action] || event.action;
+    const detail = document.createElement('small');
+    detail.textContent = [event.target, event.detail].filter(Boolean).join(' · ') || '—';
+    const time = document.createElement('time');
+    time.dateTime = event.at;
+    const parsed = new Date(event.at);
+    time.textContent = Number.isNaN(parsed.valueOf()) ? event.at : timeFormat.format(parsed);
+    main.append(title, detail);
+    row.append(main, time);
+    return row;
+  };
+
+  const loadActivity = async panel => {
+    const area = panel.querySelector('[data-activity-url]');
+    if (!area) return;
+    const list = area.querySelector('[data-activity-list]');
+    const query = area.querySelector('[data-activity-query]').value.trim();
+    area._request?.abort();
+    const controller = new AbortController();
+    area._request = controller;
+    list.textContent = '載入紀錄中…';
     try {
-      const ta = document.createElement("textarea");
-      ta.value = value;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "absolute";
-      ta.style.left = "-9999px";
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(ta);
-      return ok;
-    } catch (e) {
-      return false;
+      const url = new URL(area.dataset.activityUrl, window.location.href);
+      if (query) url.searchParams.set('q', query);
+      const response = await fetch(url, { credentials: 'same-origin', signal: controller.signal });
+      if (!response.ok) throw new Error('無法取得紀錄');
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      list.replaceChildren();
+      if (!data.events.length) {
+        const empty = document.createElement('p');
+        empty.className = 'user-activity-empty';
+        empty.textContent = query ? 'Not found · 找不到符合搜尋條件的 API 紀錄。' : '目前沒有 API 使用紀錄。';
+        list.append(empty);
+      } else {
+        data.events.forEach(event => list.append(activityRow(event)));
+      }
+      area.dataset.loaded = 'true';
+    } catch (error) {
+      if (error.name !== 'AbortError') list.textContent = '讀取紀錄失敗，請稍後重新搜尋。';
     }
-  }
+  };
 
-  document.addEventListener("click", function (event) {
-    const copyBtn = event.target.closest(".js-copy-key");
-    if (copyBtn) {
-      copyText(copyBtn.getAttribute("data-key") || "").then(function (ok) {
-        flash(copyBtn, ok ? "已複製" : "複製失敗");
-      });
-      return;
-    }
+  const selectUser = username => {
+    selectedUser = username;
+    buttons.forEach(button => {
+      const active = button.dataset.userSelect === username;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    panels.forEach(panel => {
+      const active = panel.dataset.userPanel === username;
+      panel.hidden = !active;
+      if (active && panel.querySelector('[data-activity-url]')?.dataset.loaded !== 'true') loadActivity(panel);
+    });
+    placeholder.hidden = Boolean(username);
+  };
 
-    const revealBtn = event.target.closest(".js-reveal-key");
-    if (revealBtn) {
-      const field = revealBtn.closest(".user-key-field");
-      const value = field && field.querySelector(".js-key-value");
-      if (!value) return;
-      const showing = revealBtn.getAttribute("aria-pressed") === "true";
-      value.textContent = showing ? value.getAttribute("data-mask") : value.getAttribute("data-full");
-      value.classList.toggle("is-revealed", !showing);
-      revealBtn.setAttribute("aria-pressed", showing ? "false" : "true");
-      return;
-    }
-
-    const toggleBtn = event.target.closest(".js-toggle-detail");
-    if (toggleBtn) {
-      const panel = document.getElementById(toggleBtn.getAttribute("aria-controls"));
-      if (!panel) return;
-      const open = panel.hasAttribute("hidden");
-      if (open) panel.removeAttribute("hidden"); else panel.setAttribute("hidden", "");
-      toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      toggleBtn.textContent = open ? "收合詳情" : "查看詳情";
+  buttons.forEach(button => button.addEventListener('click', () => selectUser(button.dataset.userSelect)));
+  directoryQuery.addEventListener('input', () => {
+    const query = directoryQuery.value.trim().toLocaleLowerCase();
+    const visible = buttons.filter(button => {
+      const matches = button.dataset.userSearch.toLocaleLowerCase().includes(query);
+      button.hidden = !matches;
+      return matches;
+    });
+    directoryCount.textContent = `${visible.length} 位使用者`;
+    noMatch.hidden = visible.length !== 0 || buttons.length === 0;
+    if (!visible.some(button => button.dataset.userSelect === selectedUser)) {
+      selectUser(visible[0]?.dataset.userSelect || '');
     }
   });
+
+  shell.querySelectorAll('[data-activity-query]').forEach(input => {
+    let timer;
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => loadActivity(input.closest('[data-user-panel]')), 280);
+    });
+  });
+
+  shell.querySelectorAll('.js-copy-key').forEach(button => button.addEventListener('click', async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(button.dataset.key);
+      } else {
+        const field = document.createElement('textarea');
+        field.value = button.dataset.key;
+        field.setAttribute('readonly', '');
+        field.style.position = 'fixed';
+        field.style.opacity = '0';
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand('copy');
+        field.remove();
+        if (!copied) throw new Error('copy failed');
+      }
+      button.textContent = '已複製';
+    } catch {
+      window.AppAlerts?.notify('無法自動複製，請手動選取金鑰。', 'warning');
+    }
+  }));
+
+  const initial = shell.dataset.selectedUser;
+  selectUser(buttons.find(button => button.dataset.userSelect === initial)?.dataset.userSelect
+    || buttons[0]?.dataset.userSelect || '');
 })();

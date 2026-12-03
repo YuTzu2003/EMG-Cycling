@@ -168,8 +168,8 @@ def _get_patient(patient_id):
 def _list_sessions(patient_id=None):
     return _normalized_list_sessions(patient_id)
 
-def _save_recording(session, files, *, source="upload"):
-    return _normalized_save(session, files, source=source)
+def _save_recording(session, files, *, source="upload", action_type=None):
+    return _normalized_save(session, files, source=source, action_type=action_type)
 
 def _get_session(session_id):
     return _cached_session(session_id)
@@ -236,7 +236,10 @@ def _pedal_chart_series(performance: dict | None) -> tuple[list[dict], list[dict
     """Format the same pedal time series used by the Qt summary workspace."""
     rows = (performance or {}).get("series", [])
     def series(field: str, name: str) -> list[dict]:
-        points = [[row["elapsed_s"], row[field]] for row in rows if row.get(field) is not None]
+        # Keep missing samples as gaps, matching Qt's NaN line segments.
+        points = [[row["elapsed_s"], row.get(field)] for row in rows]
+        if not any(value is not None for _, value in points):
+            return []
         return [{"name": name, "data": points}] if points else []
     balance_left = [[row["elapsed_s"], row["left_balance_percent"]]
                     for row in rows if row.get("left_balance_percent") is not None]
@@ -423,21 +426,28 @@ def _pedal_performance_lines(performance: dict) -> list[str]:
 
 @analysis_bp.route("/upload", methods=["GET", "POST"])
 def upload():
+    if request.method == "GET":
+        return redirect(url_for("patients.sessions", upload=1, test_id=request.args.get("test_id", "").strip()))
+    target_test_id = request.form.get("test_id", "").strip()
+    test_item = request.form.get("test_item", "").strip()
+    retry_url = url_for("patients.sessions", upload=1, test_id=target_test_id)
     if request.method == "POST":
-        target_test_id = request.form.get("test_id", "").strip()
+        if len(test_item) > 100:
+            flash("測試項目最多 100 字。", "danger")
+            return redirect(retry_url)
         target = _get_session(target_test_id) if target_test_id else None
         if target_test_id and target is None:
             flash("找不到指定的測試紀錄。", "danger")
-            return redirect(url_for("analysis.upload"))
+            return redirect(retry_url)
         patient = _get_patient(target[0]["patient_id"]) if target else _get_patient(request.form.get("patient_id", ""))
         if patient is None:
             flash("請先選擇已建立的病人。", "danger")
-            return redirect(url_for("analysis.upload"))
+            return redirect(retry_url)
         uploads = {kind: request.files.get(kind) for kind in ("emg", "pedal", "trainer", "angle")}
         uploads = {kind: file for kind, file in uploads.items() if file and file.filename}
         if not uploads or any(Path(file.filename).suffix.lower() != ".csv" for file in uploads.values()):
             flash("請至少上傳一個 CSV 檔案。", "danger")
-            return redirect(url_for("analysis.upload"))
+            return redirect(retry_url)
         try:
             with temporary_files() as temp_path:
                 paths = {}
@@ -461,16 +471,16 @@ def upload():
                             add_point(recording, "trainer", {"time_s": point.pop("time_seconds"), **point})
                 recording["raw_files"] = {kind: uploads[kind].filename for kind in uploads}
                 files = {kind: (uploads[kind].filename, path.read_bytes()) for kind, path in paths.items()}
-                identifier = (_normalized_replace(target_test_id, recording, files)
-                              if target else _save_recording(recording, files, source="upload"))
+                identifier = (_normalized_replace(target_test_id, recording, files,
+                                                  action_type=target[0].get("test_item"))
+                              if target else _save_recording(recording, files, source="upload",
+                                                             action_type=test_item))
                 _clear_session_cache(identifier)
             flash("CSV 已匯入並建立分析測試。", "success")
             return redirect(url_for("analysis.session_detail", session_id=identifier))
         except (ValueError, OSError, TypeError, OverflowError) as exc:
             flash(f"匯入失敗：{exc}", "danger")
-    selected_test_id = request.args.get("test_id", "").strip()
-    return render_template("upload.html", patients=_list_patients(), tests=_list_sessions(),
-                           selected_test_id=selected_test_id)
+    return redirect(retry_url)
 
 
 @analysis_bp.get("/sessions/<session_id>")
@@ -626,6 +636,26 @@ def delete_session(session_id: str):
     else:
         flash("測試分析與來源資料已刪除。", "success")
     return redirect(url_for("patients.sessions", patient_id=patient_id))
+
+
+@analysis_bp.post("/sessions/<session_id>/edit")
+def edit_session(session_id: str):
+    """Update the visible test item without replacing measurement samples."""
+    test_item = request.form.get("test_item", "").strip()
+    if not test_item or len(test_item) > 100:
+        flash("測試項目不可空白，且最多 100 字。", "warning")
+        return redirect(url_for("patients.sessions"))
+    with _connection() as db:
+        with db.cursor() as cur:
+            cur.execute("UPDATE session SET action_type = %s WHERE capture_id = %s RETURNING patient_id",
+                        (test_item, session_id))
+            row = cur.fetchone()
+        if row is None:
+            abort(404)
+        db.commit()
+    _clear_session_cache(session_id)
+    flash("測試項目已更新。", "success")
+    return redirect(url_for("patients.sessions", patient_id=row[0]))
 
 
 @analysis_bp.get("/sessions/<session_id>/report.pdf")

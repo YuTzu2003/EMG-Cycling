@@ -152,6 +152,8 @@ def sessions():
         search_query=search_query,
         source_filter=source_filter,
         patient_record_count=patient_record_count,
+        upload_tests=_list_analysis_sessions(),
+        upload_test_id=request.args.get("test_id", "").strip(),
         sessions=records,
     )
 

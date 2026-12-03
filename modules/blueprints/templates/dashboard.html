@@ -8,13 +8,21 @@
     <div class="landing-hero-actions"><a class="btn btn-light" href="{{ url_for('patients.patients') }}">管理受測者</a><a class="btn btn-outline-light" href="{{ url_for('patients.sessions') }}">查看測試</a></div>
   </div>
   <div class="landing-hero-visual" aria-label="目前系統資料概況">
-    <div class="landing-icon-orbit" aria-hidden="true">
-      <span class="landing-orbit-icon landing-orbit-icon--bike"><i class="bi bi-bicycle"></i></span>
-      <span class="landing-orbit-icon landing-orbit-icon--emg"><i class="bi bi-activity"></i></span>
-      <span class="landing-orbit-icon landing-orbit-icon--person"><i class="bi bi-person-arms-up"></i></span>
-      <span class="landing-orbit-icon landing-orbit-icon--trend"><i class="bi bi-graph-up-arrow"></i></span>
-      <span class="landing-orbit-icon landing-orbit-icon--sensor"><i class="bi bi-broadcast-pin"></i></span>
-      <span class="landing-orbit-icon landing-orbit-icon--report"><i class="bi bi-clipboard2-pulse"></i></span>
+    <div class="landing-icon-field" aria-hidden="true">
+      <span class="landing-element-tile landing-element-tile--bike"><i class="bi bi-bicycle"></i></span>
+      <span class="landing-element-tile landing-element-tile--emg"><i class="bi bi-activity"></i></span>
+      <span class="landing-element-tile landing-element-tile--person"><i class="bi bi-person-arms-up"></i></span>
+      <span class="landing-element-tile landing-element-tile--heart"><i class="bi bi-heart-pulse"></i></span>
+      <span class="landing-element-tile landing-element-tile--sensor"><i class="bi bi-broadcast-pin"></i></span>
+      <span class="landing-element-tile landing-element-tile--chart"><i class="bi bi-bar-chart-line"></i></span>
+      <span class="landing-element-tile landing-element-tile--report"><i class="bi bi-clipboard2-pulse"></i></span>
+      <span class="landing-element-tile landing-element-tile--speed"><i class="bi bi-speedometer2"></i></span>
+      <span class="landing-element-tile landing-element-tile--time"><i class="bi bi-stopwatch"></i></span>
+      <span class="landing-element-tile landing-element-tile--trend"><i class="bi bi-graph-up-arrow"></i></span>
+      <span class="landing-element-tile landing-element-tile--target"><i class="bi bi-bullseye"></i></span>
+      <span class="landing-element-tile landing-element-tile--signal"><i class="bi bi-soundwave"></i></span>
+      <span class="landing-element-tile landing-element-tile--pedal"><i class="bi bi-gear-wide-connected"></i></span>
+      <span class="landing-element-tile landing-element-tile--data"><i class="bi bi-database"></i></span>
     </div>
     <div class="landing-hero-facts">
       <div><span>受測者</span><strong>{{ patients|length }}</strong></div>
@@ -55,17 +63,23 @@
   <div class="dashboard-record-list" id="recent-record-list">
     {% for row in sessions %}
     <article class="surface dashboard-record-card" data-source="{{ 'qt' if row.source == 'qt' else 'csv' }}" data-search="{{ (row.name or row.patient_id) ~ ' ' ~ row.patient_id ~ ' ' ~ (row.started_at or '') }}">
+      <span class="dashboard-record-icon" aria-hidden="true"><i class="bi bi-bicycle"></i></span>
       <div class="dashboard-record-field dashboard-record-person"><span>測試者</span><strong>{{ row.name or row.patient_id }}</strong><small>病歷號 {{ row.patient_id }}</small></div>
       <div class="dashboard-record-field"><span>建立時間</span><time class="dashboard-record-date" datetime="{{ row.started_at }}"><span>{{ row.started_at[:10]|replace('-', '/') }}</span><small>{{ row.started_at[11:19] }}</small></time></div>
       <div class="dashboard-record-field"><span>測試時長</span><strong>{{ row.duration_label }}</strong></div>
       <div class="dashboard-record-field dashboard-record-items"><span>測試項目</span><strong>{{ row.test_item }}</strong></div>
-      <a class="btn btn-dark dashboard-record-open" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析</a>
+      <a class="btn btn-dark dashboard-record-open" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析 <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
     </article>
     {% else %}
-    <div class="surface empty dashboard-record-empty">目前沒有測試資料，請由收集程式儲存資料或匯入資料</div>
+    <div class="surface dashboard-record-empty">
+      <span class="dashboard-record-empty-icon" aria-hidden="true"><i class="bi bi-clipboard2-pulse"></i></span>
+      <strong>尚無最近測試</strong>
+      <p>完成測試或匯入資料後，紀錄會顯示在這裡。</p>
+      <a class="btn btn-dark" href="{{ url_for('patients.sessions') }}">前往測試紀錄 <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+    </div>
     {% endfor %}
   </div>
-  <p class="surface dashboard-filter-empty" id="recent-filter-empty" hidden>最近 5 筆測試沒有符合條件的紀錄。<a href="{{ url_for('patients.sessions') }}">搜尋全部測試</a></p>
+  <p class="surface dashboard-filter-empty" id="recent-filter-empty" hidden><strong>Not found</strong> 最近測試沒有符合條件的紀錄。<a href="{{ url_for('patients.sessions') }}">搜尋全部測試</a></p>
 </section>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>{% endblock %}

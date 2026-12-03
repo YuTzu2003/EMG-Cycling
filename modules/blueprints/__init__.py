@@ -84,7 +84,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.add_template_filter(_format_datetime, "datetime_tw")
     app.config.update(
         SECRET_KEY=os.environ.get("WEB_SECRET_KEY") or secrets.token_hex(32),
-        MAX_CONTENT_LENGTH=128 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=256 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         REQUIRE_HTTPS=os.environ.get("WEB_BEHIND_HTTPS_PROXY") == "1",
@@ -129,7 +129,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.errorhandler(RequestEntityTooLarge)
     def too_large(_error):
-        return render_template("error.html", message="上傳檔案不可超過 128 MB。"), 413
+        return render_template("error.html", message="上傳檔案不可超過 256 MB。"), 413
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(general_bp)

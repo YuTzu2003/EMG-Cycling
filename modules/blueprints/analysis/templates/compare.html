@@ -1,91 +1,138 @@
 {% extends 'base.html' %}
 {% block title %}測試比較{% endblock %}
-{% block content %}
-<section class="surface compare-workspace" aria-labelledby="compare-select-heading">
-  <form method="get" class="compare-patient-form">
-    <div><label class="form-label" for="compare-patient">受測者</label><select class="form-select" name="patient_id"
-        id="compare-patient" required>
-        <option value="">選擇受測者</option>{% for person in patients %}<option value="{{ person.patient_id }}" {% if person.patient_id==patient_id %}selected{% endif %}>{{ person.name }} · {{ person.patient_id }}</option>{% endfor %}
-      </select></div>
-    <button class="btn btn-outline-primary" type="submit">載入測試</button>
-  </form>
 
+{% macro ab_card(key, tag, title, mod, selected) %}
+<div class="compare-ab compare-ab--{{ mod }}">
+  <div class="compare-ab-head"><span class="compare-ab-tag" aria-hidden="true">{{ tag }}</span>
+    <h3>{{ title }}</h3>
+  </div>
+  <label class="form-label" for="{{ key }}">測試紀錄</label>
+  <select class="form-select compare-ab-select" name="{{ key }}" id="{{ key }}"
+    data-preview="compare-preview-{{ mod }}" required>
+    {% for c in choices %}<option value="{{ c.session_id }}"
+      data-date="{{ c.started_at[:19]|replace('T', ' ') }}"
+      data-status="{{ c.status }}"
+      data-dur="{{ c.duration_seconds if c.duration_seconds is not none else '' }}"
+      data-source="{{ 'Qt 收集' if c.source == 'qt' else 'CSV 匯入' }}"
+      data-item="{{ c.test_item or '' }}"
+      data-emg="{{ c.emg_count }}"
+      {% if c.session_id == selected %}selected{% endif %}>{{ c.started_at[:19]|replace('T', ' ') }} · {{ c.status }}</option>{% endfor %}
+  </select>
+</div>
+{% endmacro %}
+
+{% macro preview_card(mod, title, item) %}
+<article class="compare-preview-card">
+  <div class="compare-preview-card-head"><span>{{ mod|upper }}</span><strong>{{ title }}</strong></div>
+  <dl class="compare-ab-preview" id="compare-preview-{{ mod }}" aria-live="polite">
+    <div><dt>測試時間</dt><dd data-field="date">{{ item.started_at[:19]|replace('T', ' ') }}</dd></div>
+    <div><dt>狀態</dt><dd data-field="status">{{ item.status }}</dd></div>
+    <div><dt>收集時間</dt><dd data-field="dur">{% set _s = item.duration_seconds %}{% if _s is not none %}{% set _s = _s|int %}{% if _s >= 60 %}{{ _s // 60 }} 分 {{ _s % 60 }} 秒{% else %}{{ _s }} 秒{% endif %}{% else %}—{% endif %}</dd></div>
+    <div><dt>資料來源</dt><dd data-field="source">{{ 'Qt 收集' if item.source == 'qt' else 'CSV 匯入' }}</dd></div>
+    <div><dt>測試項目</dt><dd data-field="item">{{ item.test_item or '—' }}</dd></div>
+    <div><dt>肌肉通道</dt><dd data-field="emg">{{ item.emg_count }}</dd></div>
+  </dl>
+</article>
+{% endmacro %}
+
+{% block content %}
+<div class="compare-page">
+  <section class="surface compare-filter" aria-label="選擇比較受測者">
+    <form method="get" class="compare-filter-form">
+      <div class="compare-field">
+        <label class="form-label" for="compare-patient">選擇要比較的受測者</label>
+        <select class="form-select" name="patient_id" id="compare-patient" required>
+          <option value="">選擇受測者</option>{% for person in patients %}<option value="{{ person.patient_id }}" {% if person.patient_id == patient_id %}selected{% endif %}>{{ person.name }} · {{ person.patient_id }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="compare-filter-actions">
+        <button class="btn btn-dark" type="submit">顯示測試</button>
+        <a class="btn btn-secondary" href="{{ url_for('analysis.compare') }}">清除條件</a>
+      </div>
+    </form>
+  </section>
+
+  <div class="compare-workspace">
+  <div class="compare-workspace-sidebar">
   {% if patient_id %}
   {% if choices|length >= 2 %}
   {% set selected_first = request.form.get('first') or choices[0].session_id %}
   {% set selected_second = request.form.get('second') or choices[1].session_id %}
-  <form method="post" class="compare-form">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <input type="hidden" name="patient_id" value="{{ patient_id }}">
-    <div class="compare-test-grid">
-      <div class="compare-test-card compare-test-card--first">
-        <div class="compare-test-card-head"><span class="compare-test-letter">A</span>
-          <div>
-            <h3><i class="bi bi-activity section-title-icon section-title-icon--emg" aria-hidden="true"></i>第一次測試</h3>
-          </div>
-        </div>
-        <label class="form-label" for="first">測試 A</label>
-        <select class="form-select" name="first" id="first" required>{% for item in choices %}<option
-            value="{{ item.session_id }}" {% if item.session_id==selected_first %}selected{% endif %}>{{ item.started_at[:19]|replace('T',' ') }} · {{ item.status }}</option>{% endfor %}</select>
+  {% set first_item = (choices | selectattr('session_id', 'equalto', selected_first) | list | first) or choices[0] %}
+  {% set second_item = (choices | selectattr('session_id', 'equalto', selected_second) | list | first) or choices[1] %}
+  <section class="surface compare-choose" aria-labelledby="compare-choose-heading">
+    <header class="compare-choose-head"><div><h2 id="compare-choose-heading"><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i>選擇兩次測試</h2><p>A 為基準，B 為比較；差異以 B 減 A 計算。</p></div><span>第 2 步</span></header>
+    <form method="post" class="compare-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="patient_id" value="{{ patient_id }}">
+      <div class="compare-ab-grid">
+        {{ ab_card('first', 'A', '基準測試 A', 'a', selected_first) }}
+        {{ ab_card('second', 'B', '比較測試 B', 'b', selected_second) }}
       </div>
-      <div class="compare-test-card compare-test-card--second">
-        <div class="compare-test-card-head"><span class="compare-test-letter">B</span>
-          <div>
-            <h3><i class="bi bi-activity section-title-icon section-title-icon--emg" aria-hidden="true"></i>第二次測試</h3>
+      <p class="compare-selection-feedback" id="compare-selection-feedback" role="status" hidden>請選擇兩筆不同的測試紀錄。</p>
+      <div class="compare-window">
+        <fieldset class="compare-window-fields">
+          <legend>前後段分析範圍</legend>
+          <div class="compare-field"><label class="form-label" for="early_s">前段秒數</label>
+            <div class="input-group"><input class="form-control" type="number" name="early_s" id="early_s" min="1" max="600" value="{{ early_s }}" required><span class="input-group-text">秒</span></div>
           </div>
-        </div>
-        <label class="form-label" for="second">測試 B</label>
-        <select class="form-select" name="second" id="second" required>{% for item in choices %}<option
-            value="{{ item.session_id }}" {% if item.session_id==selected_second %}selected{% endif %}>{{ item.started_at[:19]|replace('T',' ') }} · {{ item.status }}</option>{% endfor %}</select>
+          <div class="compare-field"><label class="form-label" for="late_s">後段秒數</label>
+            <div class="input-group"><input class="form-control" type="number" name="late_s" id="late_s" min="1" max="600" value="{{ late_s }}" required><span class="input-group-text">秒</span></div>
+          </div>
+        </fieldset>
+        <button class="btn btn-dark compare-submit" type="submit"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i>開始比較</button>
       </div>
-    </div>
-    <div class="compare-form-footer">
-      <fieldset class="compare-window-fields">
-        <legend>前後段分析範圍</legend>
-        <div><label class="form-label" for="early_s">前段秒數</label>
-          <div class="input-group"><input class="form-control" type="number" name="early_s" id="early_s" min="1"
-              max="600" value="{{ early_s }}" required><span class="input-group-text">秒</span></div>
-        </div>
-        <div><label class="form-label" for="late_s">後段秒數</label>
-          <div class="input-group"><input class="form-control" type="number" name="late_s" id="late_s" min="1" max="600"
-              value="{{ late_s }}" required><span class="input-group-text">秒</span></div>
-        </div>
-      </fieldset>
-      <button class="btn btn-primary compare-submit" type="submit">開始比較 <span aria-hidden="true">→</span></button>
-    </div>
-  </form>
+    </form>
+  </section>
   {% else %}
-  <div class="compare-selection-empty"><strong>目前無法建立兩次測試比較</strong>
-    <p>這位受測者需要至少兩筆測試紀錄。</p><a class="btn btn-outline-secondary"
-      href="{{ url_for('patients.sessions', patient_id=patient_id) }}">查看測試紀錄</a>
-  </div>
+  <section class="surface compare-empty">
+    <i class="bi bi-clipboard2-x" aria-hidden="true"></i><strong>目前無法建立兩次測試比較</strong>
+    <p>這位受測者需要至少兩筆測試紀錄。</p>
+    <a class="btn btn-outline-primary" href="{{ url_for('patients.sessions', patient_id=patient_id) }}">查看測試紀錄</a>
+  </section>
   {% endif %}
   {% else %}
-  <div class="compare-selection-empty"><strong>從受測者開始</strong>
-    <p>選擇受測者後，這裡會列出可比較的測試紀錄。</p>
-  </div>
+  <section class="surface compare-empty">
+    <i class="bi bi-arrow-up-circle" aria-hidden="true"></i><strong>先選擇受測者</strong>
+    <p>上方篩選後，這裡會顯示可選的兩次測試。</p>
+  </section>
   {% endif %}
-</section>
+  </div>
+
+  <section class="surface compare-preview-area" aria-labelledby="compare-preview-heading">
+    <header class="compare-preview-head"><h2 id="compare-preview-heading"><i class="bi bi-bar-chart-line" aria-hidden="true"></i>比較預覽</h2><span>{{ '分析結果' if result else '預留顯示區' }}</span></header>
+    <div class="compare-preview-body">
+      <section class="compare-chart-stage" aria-labelledby="compare-chart-heading">
+        <h3 id="compare-chart-heading">各肌肉 RMS 中位數</h3>
+        {% if comparison_chart_rows %}
+        <div id="comparison-rms-chart" class="compare-rms-chart" role="img" aria-label="兩次測試各肌肉 RMS 中位數比較圖"></div>
+        {% else %}
+        <div class="compare-chart-placeholder"><div class="compare-chart-placeholder-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div><p>{{ '目前沒有可繪製的 RMS 資料。' if result else '完成兩次測試比較後，圖表會顯示在這裡。' }}</p></div>
+        {% endif %}
+      </section>
+      <div class="compare-preview-cards">
+        {% if patient_id and choices|length >= 2 %}
+        {{ preview_card('a', '基準測試 A', first_item) }}
+        {{ preview_card('b', '比較測試 B', second_item) }}
+        {% else %}
+        <article class="compare-preview-card compare-preview-card--empty"><div class="compare-preview-card-head"><span>A</span><strong>基準測試</strong></div><p>選擇受測者後，這裡會顯示第一筆測試的資料。</p></article>
+        <article class="compare-preview-card compare-preview-card--empty"><div class="compare-preview-card-head"><span>B</span><strong>比較測試</strong></div><p>選擇第二筆測試後，這裡會顯示對照資料。</p></article>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  </div>
+</div>
 
 {% if result %}
 <div class="compare-results">
   <header class="compare-results-head">
-    <div><span class="compare-step">02 / 查看結果</span>
-      <h2><i class="bi bi-graph-up-arrow section-title-icon section-title-icon--trend" aria-hidden="true"></i>兩次測試結果</h2>
+    <div>
+      <h2>兩次測試結果</h2>
       <p>差異與變化以 B 減 A 計算；請同時查看可比性與資料品質。</p>
     </div>
     <div class="compare-results-count"><strong>{{ result.channels|selectattr('quality', 'equalto', '可比較')|list|length }}</strong><span>個可比較通道</span></div>
   </header>
-
-  {% if comparison_chart_rows %}<section class="surface compare-chart-card" aria-labelledby="compare-chart-heading">
-    <div class="compare-section-heading">
-      <div>
-        <h3 id="compare-chart-heading">各肌肉 RMS 中位數</h3>
-        <p>量測 A 與 B 並排呈現，單位 mV。</p>
-      </div>
-    </div>
-    <div id="comparison-rms-chart" class="compare-rms-chart" role="img" aria-label="兩次測試各肌肉 RMS 中位數比較圖"></div>
-  </section>{% endif %}
 
   <section class="surface compare-metrics" aria-labelledby="compare-metrics-heading">
     <div class="compare-section-heading">
@@ -117,7 +164,7 @@
             <td>{{ '%+.1f%%'|format(row.median_change_percent) if row.median_change_percent is not none else '—' }}</td>
             <td>{{ '%.3f'|format(row.first.p90_mv) if row.first.p90_mv is not none else '—' }} / {{ '%.3f'|format(row.second.p90_mv) if row.second.p90_mv is not none else '—' }}</td>
             <td>{{ '%.2f'|format(row.first.variation) if row.first.variation is not none else '—' }} / {{ '%.2f'|format(row.second.variation) if row.second.variation is not none else '—' }}</td>
-            <td>{{ '%.2f'|format(row.first.normalized) if row.first.normalized is not none else '—' }} / {{ '%.2f'|format(row.second.normalized) if row.second.normalized is not none else '—' }}</td>
+            <td>{{ '%.2f'|format(row.first.normalized) if row.first.normalized is not none else '—' }}</td>
             <td><span
                 class="compare-quality {{ 'compare-quality--ok' if row.quality == '可比較' else 'compare-quality--review' }}">{{ row.quality }}</span></td>
           </tr>{% endfor %}</tbody>
@@ -146,4 +193,5 @@
 {% if comparison_chart_rows %}
 <script id="comparison-chart-data" type="application/json">{{ comparison_chart_rows|tojson }}</script>
 {% endif %}
+<script src="{{ url_for('static', filename='js/compare.js', v='20261203-compare-flow') }}" defer></script>
 {% endblock %}

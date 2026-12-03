@@ -326,8 +326,9 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
         raise
 
 
-def replace(test_id: str, session: dict, files: dict[str, tuple[str, bytes]]) -> str:
-    return save(session, files, source="upload", test_id=test_id)
+def replace(test_id: str, session: dict, files: dict[str, tuple[str, bytes]],
+            *, action_type: str | None = None) -> str:
+    return save(session, files, source="upload", test_id=test_id, action_type=action_type)
 
 
 # --------------------------------------------------------------------------- #
@@ -403,7 +404,7 @@ def load_session(test_id: str):
         cur.execute(
             """SELECT s.session_id, s.capture_id, p.patient_id, p.name, p.sex,
                       s.started_at, s.state, s.test_time_sec,
-                      s.sample_rate_hz, s.filter_version, s.patient_id, s.created_at
+                      s.sample_rate_hz, s.filter_version, s.patient_id, s.created_at, s.action_type
                FROM session s JOIN patient p ON p.patient_id = s.patient_id
                WHERE s.capture_id = %s""",
             (test_id,),
@@ -412,7 +413,7 @@ def load_session(test_id: str):
         if not row:
             return None
         (session_id, capture_id, patient_code, name, sex, started_at, state, test_time,
-         sample_rate_hz, filter_version, patient_pk, created_at) = row
+         sample_rate_hz, filter_version, patient_pk, created_at, action_type) = row
 
         # 取樣率與濾波設定要還原，否則 session_compare 會判定「取樣率缺失／濾波不同」
         document = new_session({"patientId": patient_code, "name": name, "gender": sex}, {},
@@ -547,6 +548,7 @@ def load_session(test_id: str):
                 "quality": str(quality or "UNKNOWN")})
 
     meta = {"session_id": capture_id, "patient_id": patient_code, "patient_name": name,
+            "test_item": action_type or "",
             "started_at": document["started_at"],
             "source": "upload" if list_files(test_id) else "qt",
             "status": state or "completed", "duration_seconds": _number(test_time)}
