@@ -6,7 +6,7 @@
   const panels = [...shell.querySelectorAll('[data-user-panel]')];
   const placeholder = document.getElementById('user-detail-placeholder');
   const directoryQuery = document.getElementById('user-directory-query');
-  const directoryCount = document.getElementById('user-directory-count');
+  const roleFilter = document.getElementById('user-role-filter');
   const noMatch = document.getElementById('user-directory-no-match');
   let selectedUser = '';
 
@@ -86,19 +86,20 @@
   };
 
   buttons.forEach(button => button.addEventListener('click', () => selectUser(button.dataset.userSelect)));
-  directoryQuery.addEventListener('input', () => {
+  const updateDirectory = () => {
     const query = directoryQuery.value.trim().toLocaleLowerCase();
     const visible = buttons.filter(button => {
-      const matches = button.dataset.userSearch.toLocaleLowerCase().includes(query);
-      button.hidden = !matches;
+      const matches = button.dataset.userSearch.toLocaleLowerCase().includes(query) && (!roleFilter.value || button.dataset.userRole === roleFilter.value);
+      button.closest('.user-directory-row').hidden = !matches;
       return matches;
     });
-    directoryCount.textContent = `${visible.length} 位使用者`;
     noMatch.hidden = visible.length !== 0 || buttons.length === 0;
     if (!visible.some(button => button.dataset.userSelect === selectedUser)) {
       selectUser(visible[0]?.dataset.userSelect || '');
     }
-  });
+  };
+  directoryQuery.addEventListener('input', updateDirectory);
+  roleFilter.addEventListener('change', updateDirectory);
 
   shell.querySelectorAll('[data-activity-query]').forEach(input => {
     let timer;
@@ -133,4 +134,19 @@
   const initial = shell.dataset.selectedUser;
   selectUser(buttons.find(button => button.dataset.userSelect === initial)?.dataset.userSelect
     || buttons[0]?.dataset.userSelect || '');
+
+  const issued = shell.querySelector('[data-issued-key]');
+  if (issued && window.Swal) {
+    const content = issued.querySelector('.user-key-field');
+    const container = document.createElement('div');
+    const notice = document.createElement('p');
+    notice.textContent = '完整金鑰僅顯示這一次，請立即複製保存。';
+    container.append(notice, content);
+    Swal.fire({
+      title: 'API 金鑰已建立',
+      html: container,
+      confirmButtonText: '完成',
+      didOpen: () => { issued.hidden = true; },
+    });
+  }
 })();

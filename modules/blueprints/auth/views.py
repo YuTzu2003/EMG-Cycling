@@ -100,6 +100,41 @@ def update_user(username: str):
     return redirect(url_for("auth.users", selected=username))
 
 
+@auth_bp.post("/admin/users/<username>/profile")
+@auth.admin_required
+def update_user_profile(username: str):
+    role = request.form.get("role", "")
+    if username == (auth.current_user() or {}).get("username") and role != "admin":
+        flash("不可降級目前登入的管理員。", "danger")
+        return redirect(url_for("auth.users", selected=username))
+    try:
+        if not auth.update_user_profile(
+            username, display_name=request.form.get("display_name", ""),
+            role=role, password=request.form.get("password", ""),
+        ):
+            abort(404)
+        auth.audit("user_profile_updated", target=username)
+        flash("使用者資料已更新。", "success")
+    except ValueError as exc:
+        flash(str(exc), "danger")
+    return redirect(url_for("auth.users", selected=username))
+
+
+@auth_bp.post("/admin/users/<username>/delete")
+@auth.admin_required
+def delete_user(username: str):
+    actor = auth.current_user() or {}
+    if username == actor.get("username"):
+        flash("不可刪除目前登入的管理員帳號。", "danger")
+        return redirect(url_for("auth.users", selected=username))
+    if auth.delete_user(username):
+        auth.audit("user_deleted", target=username)
+        flash(f"已刪除使用者 {username}。", "success")
+    else:
+        abort(404)
+    return redirect(url_for("auth.users"))
+
+
 @auth_bp.post("/admin/users/<username>/token")
 @auth.admin_required
 def reset_token(username: str):
@@ -107,7 +142,6 @@ def reset_token(username: str):
         token = auth.create_token(username)
         auth.audit("token_rotated", target=username)
         session["issued_token"] = {"username": username, "token": token}
-        flash(f"已為 {username} 產生新的 API 金鑰，請立即複製（僅顯示這一次）。", "success")
     except ValueError as exc:
         flash(str(exc), "danger")
     return redirect(url_for("auth.users", selected=username))

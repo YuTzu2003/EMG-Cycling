@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS app_user (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_login_at TIMESTAMPTZ,
     api_token TEXT UNIQUE,
+    api_token_suffix VARCHAR(5),
     token_created_at TIMESTAMPTZ,
     token_last_used_at TIMESTAMPTZ
 );

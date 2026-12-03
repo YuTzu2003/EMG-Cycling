@@ -82,14 +82,39 @@ def update_user(username: str, *, role: str) -> bool:
         return cur.rowcount > 0
 
 
+def update_user_profile(username: str, *, display_name: str, role: str, password: str = "") -> bool:
+    display_name = (display_name or "").strip()
+    if not display_name:
+        raise ValueError("顯示名稱不可空白。")
+    if role not in ROLES:
+        raise ValueError("角色必須是 admin 或 user。")
+    password = password or ""
+    if password and len(password) < 8:
+        raise ValueError("新密碼至少 8 個字元。")
+    with pg.transaction() as conn, conn.cursor() as cur:
+        if password:
+            cur.execute("UPDATE app_user SET display_name=%s, role=%s, password_hash=%s WHERE username=%s",
+                        (display_name, role, generate_password_hash(password), username.strip()))
+        else:
+            cur.execute("UPDATE app_user SET display_name=%s, role=%s WHERE username=%s",
+                        (display_name, role, username.strip()))
+        return cur.rowcount > 0
+
+
+def delete_user(username: str) -> bool:
+    with pg.transaction() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM app_user WHERE username=%s", (username.strip(),))
+        return cur.rowcount > 0
+
+
 def list_users() -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("""SELECT username, display_name, role, created_at,
                               last_login_at, token_created_at, token_last_used_at,
-                              (api_token IS NOT NULL) AS token_active
+                              (api_token IS NOT NULL) AS token_active, api_token_suffix
                        FROM app_user ORDER BY role DESC, username""")
         columns = ("username", "display_name", "role", "created_at",
-                   "last_login_at", "token_created_at", "token_last_used_at", "token_active")
+                   "last_login_at", "token_created_at", "token_last_used_at", "token_active", "token_suffix")
         return [dict(zip(columns, row)) for row in cur.fetchall()]
 
 
@@ -155,12 +180,12 @@ def create_token(username: str) -> str:
     """替指定帳號建立單一 token；舊 token 隨更新失效。"""
     if not (username or "").strip():
         raise ValueError("請指定 token 所屬帳號。")
-    token = secrets.token_urlsafe(32)
+    token = secrets.token_urlsafe(32) + secrets.token_hex(3)[-5:]
     with pg.transaction() as conn, conn.cursor() as cur:
         cur.execute(
-            """UPDATE app_user SET api_token=%s,
+            """UPDATE app_user SET api_token=%s, api_token_suffix=%s,
                       token_created_at=now(), token_last_used_at=NULL WHERE username=%s""",
-            (_token_hash(token), username.strip()),
+            (_token_hash(token), token[-5:], username.strip()),
         )
         if not cur.rowcount:
             raise ValueError("找不到該帳號。")
@@ -169,7 +194,7 @@ def create_token(username: str) -> str:
 
 def revoke_token(username: str) -> bool:
     with pg.transaction() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE app_user SET api_token = NULL WHERE username = %s", ((username or "").strip(),))
+        cur.execute("UPDATE app_user SET api_token = NULL, api_token_suffix = NULL WHERE username = %s", ((username or "").strip(),))
         return cur.rowcount > 0
 
 

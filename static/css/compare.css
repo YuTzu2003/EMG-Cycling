@@ -18,7 +18,7 @@
 
 .compare-workspace {
   display: grid;
-  grid-template-columns: minmax(320px, 34%) minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 27%) minmax(0, 1fr);
   min-height: 400px;
   overflow: hidden;
   border: 0;

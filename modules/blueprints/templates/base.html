@@ -12,7 +12,7 @@
   <link href="{{ url_for('static', filename='css/analysis.css') }}" rel="stylesheet">{% endif %}
   <link href="{{ url_for('static', filename='css/workspace.css', v='20261203-ui-refresh-2') }}" rel="stylesheet">
   {% if request.endpoint == 'analysis.compare' %}
-  <link href="{{ url_for('static', filename='css/compare.css', v='20261203-compare-label') }}" rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/compare.css', v='20261203-compare-width') }}" rel="stylesheet">{% endif %}
 </head>
 
 <body{% if request.endpoint == 'auth.users' %} class="users-page"{% elif request.endpoint == 'general.dashboard' %} class="home-page"{% endif %}>
