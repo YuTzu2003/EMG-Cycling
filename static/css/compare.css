@@ -67,7 +67,7 @@
   font-weight: 700;
 }
 
-.compare-preview-head > span {
+.compare-preview-head>span {
   font-size: .9rem;
   font-weight: 650;
 }
@@ -122,10 +122,21 @@
 }
 
 .compare-chart-placeholder-bars span:nth-child(2),
-.compare-chart-placeholder-bars span:nth-child(5) { height: 74%; }
-.compare-chart-placeholder-bars span:nth-child(3) { height: 56%; }
-.compare-chart-placeholder-bars span:nth-child(4) { height: 91%; }
-.compare-chart-placeholder-bars span:nth-child(6) { height: 64%; }
+.compare-chart-placeholder-bars span:nth-child(5) {
+  height: 74%;
+}
+
+.compare-chart-placeholder-bars span:nth-child(3) {
+  height: 56%;
+}
+
+.compare-chart-placeholder-bars span:nth-child(4) {
+  height: 91%;
+}
+
+.compare-chart-placeholder-bars span:nth-child(6) {
+  height: 64%;
+}
 
 .compare-chart-placeholder p {
   margin: 0;
@@ -226,8 +237,8 @@
   font-weight: 700;
 }
 
-.compare-filter-head > span,
-.compare-choose-head > span {
+.compare-filter-head>span,
+.compare-choose-head>span {
   font-size: .9rem;
   font-weight: 650;
   white-space: nowrap;
@@ -355,7 +366,7 @@
   background: var(--brand-rule);
 }
 
-.compare-ab-preview > div {
+.compare-ab-preview>div {
   display: grid;
   gap: 4px;
   padding: 12px 14px;
@@ -446,7 +457,7 @@
   text-align: center;
 }
 
-.compare-empty > .bi {
+.compare-empty>.bi {
   margin-bottom: 10px;
   color: var(--brand-mint-deep);
   font-size: 2rem;
@@ -711,7 +722,7 @@
   font-weight: 720;
 }
 
-.compare-insight > p {
+.compare-insight>p {
   margin: 6px 0 16px;
   color: var(--brand-mint);
   font-size: .85rem;
@@ -722,7 +733,7 @@
   gap: 0;
 }
 
-.compare-bilateral-list > div {
+.compare-bilateral-list>div {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -733,7 +744,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.compare-bilateral-list > div:first-child {
+.compare-bilateral-list>div:first-child {
   border-top: 0;
 }
 
@@ -769,6 +780,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .compare-page *,
   .compare-results * {
     animation-duration: .01ms !important;

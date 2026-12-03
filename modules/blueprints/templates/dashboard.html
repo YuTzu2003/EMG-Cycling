@@ -5,7 +5,8 @@
   <div class="landing-hero-copy">
     <h1 id="landing-title">復健騎乘肌電分析</h1>
     <p>整合受測者、量測紀錄與肌電分析，讓每次騎乘的變化都有脈絡可循。</p>
-    <div class="landing-hero-actions"><a class="btn btn-light" href="{{ url_for('patients.patients') }}">管理受測者</a><a class="btn btn-outline-light" href="{{ url_for('patients.sessions') }}">查看測試</a></div>
+    <div class="landing-hero-actions"><a class="btn btn-light" href="{{ url_for('patients.patients') }}">管理受測者</a><a
+        class="btn btn-outline-light" href="{{ url_for('patients.sessions') }}">查看測試</a></div>
   </div>
   <div class="landing-hero-visual" aria-label="目前系統資料概況">
     <div class="landing-icon-field" aria-hidden="true">
@@ -34,17 +35,29 @@
 <section class="landing-features" aria-labelledby="features-title">
   <div class="landing-actions">
     <a href="{{ url_for('patients.patients') }}" class="landing-action-card">
-      <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9.5" cy="8" r="3.4"/><path d="M3.5 19.2a6 6 0 0 1 12 0"/><path d="M19 7.5v5M21.5 10h-5"/></svg></span>
+      <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <circle cx="9.5" cy="8" r="3.4" />
+          <path d="M3.5 19.2a6 6 0 0 1 12 0" />
+          <path d="M19 7.5v5M21.5 10h-5" />
+        </svg></span>
       <strong>建立受測者</strong>
       <small>維護受測者基本資料</small>
     </a>
     <a href="{{ url_for('patients.sessions') }}" class="landing-action-card">
-      <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h3.2l2.1-5.6L12 17.4l2.4-6.4 1.5 3.1H21"/></svg></span>
+      <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M3 12h3.2l2.1-5.6L12 17.4l2.4-6.4 1.5 3.1H21" />
+        </svg></span>
       <strong>測試紀錄</strong>
       <small>檢視量測與分析資料</small>
     </a>
     <a href="{{ url_for('analysis.compare') }}" class="landing-action-card">
-      <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5v14h16"/><path d="M7.5 14.5l3.5-4 3 2.4 4.5-6.4"/></svg></span>
+      <span class="landing-action-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M4 5v14h16" />
+          <path d="M7.5 14.5l3.5-4 3 2.4 4.5-6.4" />
+        </svg></span>
       <strong>比較分析</strong>
       <small>對照同一受測者的變化</small>
     </a>
@@ -52,34 +65,51 @@
 </section>
 
 <section class="landing-records" aria-labelledby="recent-tests-title">
-  <header class="landing-section-head"><h2 id="recent-tests-title">最近測試</h2><a href="{{ url_for('patients.sessions') }}" class="text-link">查看全部</a></header>
+  <header class="landing-section-head">
+    <h2 id="recent-tests-title">最近測試</h2><a href="{{ url_for('patients.sessions') }}" class="text-link">查看全部</a>
+  </header>
   {% if sessions %}
   <div class="dashboard-record-filters" role="search" aria-label="篩選最近測試">
-    <div><label class="form-label" for="recent-search">搜尋最近測試</label><input class="form-control" id="recent-search" type="search" placeholder="受測者姓名、編號或測試時間" autocomplete="off"></div>
-    <div><label class="form-label" for="recent-source">資料來源</label><select class="form-select" id="recent-source"><option value="">全部來源</option><option value="qt">Qt 收集</option><option value="csv">CSV 匯入</option></select></div>
+    <div><label class="form-label" for="recent-search">搜尋最近測試</label><input class="form-control" id="recent-search"
+        type="search" placeholder="受測者姓名、編號或測試時間" autocomplete="off"></div>
+    <div><label class="form-label" for="recent-source">資料來源</label><select class="form-select" id="recent-source">
+        <option value="">全部來源</option>
+        <option value="qt">Qt 收集</option>
+        <option value="csv">CSV 匯入</option>
+      </select></div>
     <span class="dashboard-filter-count" id="recent-count" aria-live="polite">顯示 {{ sessions|length }} 筆</span>
   </div>
   {% endif %}
   <div class="dashboard-record-list" id="recent-record-list">
     {% for row in sessions %}
-    <article class="surface dashboard-record-card" data-source="{{ 'qt' if row.source == 'qt' else 'csv' }}" data-search="{{ (row.name or row.patient_id) ~ ' ' ~ row.patient_id ~ ' ' ~ (row.started_at or '') }}">
+    <article class="surface dashboard-record-card" data-source="{{ 'qt' if row.source == 'qt' else 'csv' }}"
+      data-search="{{ (row.name or row.patient_id) ~ ' ' ~ row.patient_id ~ ' ' ~ (row.started_at or '') }}">
       <span class="dashboard-record-icon" aria-hidden="true"><i class="bi bi-bicycle"></i></span>
-      <div class="dashboard-record-field dashboard-record-person"><span>測試者</span><strong>{{ row.name or row.patient_id }}</strong><small>病歷號 {{ row.patient_id }}</small></div>
-      <div class="dashboard-record-field"><span>建立時間</span><time class="dashboard-record-date" datetime="{{ row.started_at }}"><span>{{ row.started_at[:10]|replace('-', '/') }}</span><small>{{ row.started_at[11:19] }}</small></time></div>
+      <div class="dashboard-record-field dashboard-record-person"><span>測試者</span><strong>{{ row.name or row.patient_id
+          }}</strong><small>病歷號 {{ row.patient_id }}</small></div>
+      <div class="dashboard-record-field"><span>建立時間</span><time class="dashboard-record-date"
+          datetime="{{ row.started_at }}"><span>{{ row.started_at[:10]|replace('-', '/') }}</span><small>{{
+            row.started_at[11:19] }}</small></time></div>
       <div class="dashboard-record-field"><span>測試時長</span><strong>{{ row.duration_label }}</strong></div>
-      <div class="dashboard-record-field dashboard-record-items"><span>測試項目</span><strong>{{ row.test_item }}</strong></div>
-      <a class="btn btn-dark dashboard-record-open" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析 <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+      <div class="dashboard-record-field dashboard-record-items"><span>測試項目</span><strong>{{ row.test_item }}</strong>
+      </div>
+      <a class="btn btn-dark dashboard-record-open"
+        href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析 <i class="bi bi-arrow-up-right"
+          aria-hidden="true"></i></a>
     </article>
     {% else %}
     <div class="surface dashboard-record-empty">
       <span class="dashboard-record-empty-icon" aria-hidden="true"><i class="bi bi-clipboard2-pulse"></i></span>
       <strong>尚無最近測試</strong>
       <p>完成測試或匯入資料後，紀錄會顯示在這裡。</p>
-      <a class="btn btn-dark" href="{{ url_for('patients.sessions') }}">前往測試紀錄 <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+      <a class="btn btn-dark" href="{{ url_for('patients.sessions') }}">前往測試紀錄 <i class="bi bi-arrow-right"
+          aria-hidden="true"></i></a>
     </div>
     {% endfor %}
   </div>
-  <p class="surface dashboard-filter-empty" id="recent-filter-empty" hidden><strong>Not found</strong> 最近測試沒有符合條件的紀錄。<a href="{{ url_for('patients.sessions') }}">搜尋全部測試</a></p>
+  <p class="surface dashboard-filter-empty" id="recent-filter-empty" hidden><strong>Not found</strong> 最近測試沒有符合條件的紀錄。<a
+      href="{{ url_for('patients.sessions') }}">搜尋全部測試</a></p>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>{% endblock %}

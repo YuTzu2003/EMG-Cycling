@@ -1,10 +1,11 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}後續分析{% endblock %}
 {% block content %}
 <div class="session-workspace">
   <aside class="surface session-sidebar" aria-labelledby="session-filter-title">
     <div class="session-sidebar-heading">
-      <h2 id="session-filter-title"><i class="bi bi-broadcast-pin section-title-icon section-title-icon--sensor" aria-hidden="true"></i>篩選紀錄</h2>
+      <h2 id="session-filter-title"><i class="bi bi-broadcast-pin section-title-icon section-title-icon--sensor"
+          aria-hidden="true"></i>篩選紀錄</h2>
     </div>
     <form method="get" class="session-filter-form" id="patient-filter" role="search">
       <div class="session-filter-field"><label class="form-label" for="session-search">搜尋測試</label><input
@@ -33,8 +34,14 @@
       <div class="session-heading-actions">
         {% if selected_patient and patient_record_count >= 2 %}<a class="btn btn-outline-primary"
           href="{{ url_for('analysis.compare', patient_id=selected_patient) }}">比較此受測者</a>{% endif %}
-        <button class="btn btn-dark" type="button" id="open-upload-dialog"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>新增／匯入資料</button>
-        <details class="subject-help"><summary class="btn btn-outline-dark"><i class="bi bi-book" aria-hidden="true"></i>使用說明</summary><div class="subject-help-content"><strong>後續分析使用說明</strong><p>先在左側篩選測試紀錄，再從右側查看分析。選定受測者且有至少兩筆紀錄時，可進行測試比較。</p></div></details>
+        <button class="btn btn-dark" type="button" id="open-upload-dialog"><i class="bi bi-file-earmark-arrow-up"
+            aria-hidden="true"></i>新增／匯入資料</button>
+        <details class="subject-help">
+          <summary class="btn btn-outline-dark"><i class="bi bi-book" aria-hidden="true"></i>使用說明</summary>
+          <div class="subject-help-content"><strong>後續分析使用說明</strong>
+            <p>先在左側篩選測試紀錄，再從右側查看分析。選定受測者且有至少兩筆紀錄時，可進行測試比較。</p>
+          </div>
+        </details>
       </div>
     </header>
     <div class="session-record-list">
@@ -55,33 +62,83 @@
           <div class="session-record-subject"><span class="session-record-id">病歷編號 {{ row.patient_id }}</span>
             <h4>{{ row.name or row.patient_id }}</h4>
           </div>
-          {% if row.emg_count == 0 and row.baseline_count > 0 %}<small class="text-secondary">基準測試：已儲存 {{ row.baseline_count }} 個肌肉基準值。</small>
-          {% elif row.source == 'qt' and row.emg_count == 0 %}<small class="session-record-note">此筆尚無 EMG 時間序列或基準值資料。</small>{% endif %}
+          {% if row.emg_count == 0 and row.baseline_count > 0 %}<small class="text-secondary">基準測試：已儲存 {{
+            row.baseline_count }} 個肌肉基準值。</small>
+          {% elif row.source == 'qt' and row.emg_count == 0 %}<small class="session-record-note">此筆尚無 EMG
+            時間序列或基準值資料。</small>{% endif %}
           <div class="session-record-duration"><span>收集時間</span><strong>{{ row.duration_label }}</strong></div>
         </div>
         <div class="session-record-badges"><span class="status-pill">完成</span></div>
         <div class="session-record-actions"><a class="btn btn-dark session-record-open"
-          href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析 <span
-            aria-hidden="true">↗</span></a><button class="btn btn-info" type="button" data-bs-toggle="modal" data-bs-target="#edit-session-modal" data-edit-url="{{ url_for('analysis.session_detail', session_id=row.session_id) }}/edit" data-test-item="{{ row.test_item or '' }}" data-session-name="{{ row.name or row.patient_id }}">編輯</button><form method="post" action="{{ url_for('analysis.delete_session', session_id=row.session_id) }}" data-confirm-message="確定永久刪除 {{ row.name or row.patient_id }} 的這次測試及原始資料？" data-confirm-title="確認刪除測試" data-confirm-button="永久刪除"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-danger" type="submit">刪除</button></form></div>
+            href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}">查看分析 <span
+              aria-hidden="true">↗</span></a><button class="btn btn-info" type="button" data-bs-toggle="modal"
+            data-bs-target="#edit-session-modal"
+            data-edit-url="{{ url_for('analysis.session_detail', session_id=row.session_id) }}/edit"
+            data-test-item="{{ row.test_item or '' }}" data-session-name="{{ row.name or row.patient_id }}">編輯</button>
+          <form method="post" action="{{ url_for('analysis.delete_session', session_id=row.session_id) }}"
+            data-confirm-message="確定永久刪除 {{ row.name or row.patient_id }} 的這次測試及原始資料？" data-confirm-delete
+            data-confirm-title="確認刪除測試" data-confirm-button="永久刪除"><input type="hidden" name="csrf"
+              value="{{ csrf_token }}"><button class="btn btn-danger" type="submit">刪除</button></form>
+        </div>
       </article>
       {% else %}
-      <div class="session-record-empty"><span class="subject-empty-icon" aria-hidden="true"><i class="bi bi-clipboard2-pulse"></i></span><strong>{{ 'Not found' if selected_patient or search_query or source_filter else '尚無測試紀錄' }}</strong><p>{{ '請調整左側篩選條件後再試。' if selected_patient or search_query or source_filter else '新增或匯入資料後，測試紀錄會顯示在這裡。' }}</p></div>
+      <div class="session-record-empty"><span class="subject-empty-icon" aria-hidden="true"><i
+            class="bi bi-clipboard2-pulse"></i></span><strong>{{ 'Not found' if selected_patient or search_query or
+          source_filter else '尚無測試紀錄' }}</strong>
+        <p>{{ '請調整左側篩選條件後再試。' if selected_patient or search_query or source_filter else '新增或匯入資料後，測試紀錄會顯示在這裡。' }}</p>
+      </div>
       {% endfor %}
     </div>
   </section>
 </div>
-<div class="modal fade" id="edit-session-modal" tabindex="-1" aria-labelledby="edit-session-title" aria-hidden="true"><div class="modal-dialog"><form method="post" class="modal-content" id="edit-session-form"><input type="hidden" name="csrf" value="{{ csrf_token }}"><div class="modal-header"><h2 class="modal-title fs-5" id="edit-session-title">編輯測試</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="關閉"></button></div><div class="modal-body"><p id="edit-session-name"></p><label class="form-label" for="edit-test-item">測試項目</label><input class="form-control" id="edit-test-item" name="test_item" maxlength="100" required></div><div class="modal-footer"><button class="btn btn-secondary" type="button" data-bs-dismiss="modal">取消</button><button class="btn btn-dark" type="submit">儲存</button></div></form></div></div>
+<div class="modal fade" id="edit-session-modal" tabindex="-1" aria-labelledby="edit-session-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content" id="edit-session-form"><input type="hidden" name="csrf"
+        value="{{ csrf_token }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-session-title">編輯測試</h2><button class="btn-close" type="button"
+          data-bs-dismiss="modal" aria-label="關閉"></button>
+      </div>
+      <div class="modal-body">
+        <p id="edit-session-name"></p><label class="form-label" for="edit-test-item">測試項目</label><input
+          class="form-control" id="edit-test-item" name="test_item" maxlength="100" required>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" type="button"
+          data-bs-dismiss="modal">取消</button><button class="btn btn-dark" type="submit">儲存</button></div>
+    </form>
+  </div>
+</div>
 <template id="session-upload-template">
   <form method="post" action="{{ url_for('analysis.upload') }}" enctype="multipart/form-data" id="session-upload-form">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <div class="session-upload-fields">
-      <div><label class="form-label" for="upload-test-id">既有測試（選填）</label><select class="form-select" name="test_id" id="upload-test-id"><option value="">建立新的測試</option>{% for test in upload_tests %}<option value="{{ test.session_id }}" {% if upload_test_id == test.session_id %}selected{% endif %}>{{ test.started_at[:16]|replace('T', ' ')|replace('-', '/') }} · {{ test.name or test.patient_id }}</option>{% endfor %}</select></div>
-      <div id="upload-new-patient"><label class="form-label" for="upload-patient-id">新測試的受測者</label><select class="form-select" name="patient_id" id="upload-patient-id"><option value="">請選擇受測者</option>{% for person in patients %}<option value="{{ person.patient_id }}" {% if selected_patient == person.patient_id %}selected{% endif %}>{{ person.name }} · {{ person.patient_id }}</option>{% endfor %}</select></div>
-      <div id="upload-new-test-item"><label class="form-label" for="upload-test-item">測試項目（選填）</label><input class="form-control" id="upload-test-item" name="test_item" maxlength="100" placeholder="例如：固定阻力騎乘"></div>
+      <div><label class="form-label" for="upload-test-id">既有測試（選填）</label><select class="form-select" name="test_id"
+          id="upload-test-id">
+          <option value="">建立新的測試</option>{% for test in upload_tests %}<option value="{{ test.session_id }}" {% if
+            upload_test_id==test.session_id %}selected{% endif %}>{{ test.started_at[:16]|replace('T', ' ')|replace('-',
+            '/') }} · {{ test.name or test.patient_id }}</option>{% endfor %}
+        </select></div>
+      <div id="upload-new-patient"><label class="form-label" for="upload-patient-id">新測試的受測者</label><select
+          class="form-select" name="patient_id" id="upload-patient-id">
+          <option value="">請選擇受測者</option>{% for person in patients %}<option value="{{ person.patient_id }}" {% if
+            selected_patient==person.patient_id %}selected{% endif %}>{{ person.name }} · {{ person.patient_id }}
+          </option>{% endfor %}
+        </select></div>
+      <div id="upload-new-test-item"><label class="form-label" for="upload-test-item">測試項目（選填）</label><input
+          class="form-control" id="upload-test-item" name="test_item" maxlength="100" placeholder="例如：固定阻力騎乘"></div>
       <p class="session-upload-note" id="upload-existing-note" hidden>選擇既有測試會覆蓋該測試的原始資料並重新分析。</p>
-      <fieldset class="session-upload-files"><legend>原始 CSV 檔案</legend><p>至少選擇一個 CSV；EMG 與踏板同時提供可進行完整分析。</p><div class="session-upload-file-grid">{% for kind, label in [('emg','EMG 原始 CSV'), ('pedal','踏板 CSV'), ('trainer','訓練器 CSV'), ('angle','踏板角度 CSV')] %}<div><label class="form-label" for="upload-{{ kind }}">{{ label }}</label><input class="form-control" type="file" id="upload-{{ kind }}" name="{{ kind }}" accept=".csv,text/csv"></div>{% endfor %}</div></fieldset>
+      <fieldset class="session-upload-files">
+        <legend>原始 CSV 檔案</legend>
+        <p>至少選擇一個 CSV；EMG 與踏板同時提供可進行完整分析。</p>
+        <div class="session-upload-file-grid">{% for kind, label in [('emg','EMG 原始 CSV'), ('pedal','踏板 CSV'),
+          ('trainer','訓練器 CSV'), ('angle','踏板角度 CSV')] %}<div><label class="form-label" for="upload-{{ kind }}">{{ label
+              }}</label><input class="form-control" type="file" id="upload-{{ kind }}" name="{{ kind }}"
+              accept=".csv,text/csv"></div>{% endfor %}</div>
+      </fieldset>
     </div>
   </form>
 </template>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/session-upload.js', v='20261203-test-item') }}" defer></script>{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/session-upload.js', v='20261203-test-item') }}" defer></script>{%
+endblock %}

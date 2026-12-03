@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from urllib.parse import urlparse
+import psycopg
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
 
@@ -49,6 +50,65 @@ def logout():
     auth.logout_user()
     flash("已登出。", "success")
     return redirect(url_for("auth.login"))
+
+
+@auth_bp.get("/account")
+@auth.login_required
+def account():
+    user = auth.get_account(auth.current_user()["user_id"])
+    if not user:
+        auth.logout_user()
+        return redirect(url_for("auth.login"))
+    return render_template("account.html", account=user, issued_key=None)
+
+
+@auth_bp.post("/account/password")
+@auth.login_required
+def account_password():
+    user = auth.current_user()
+    new_password = request.form.get("new_password", "")
+    if new_password != request.form.get("confirm_password", ""):
+        flash("兩次輸入的新密碼不一致。", "danger")
+    else:
+        try:
+            if auth.change_own_password(user["user_id"], request.form.get("current_password", ""), new_password):
+                auth.audit("password_changed", target=user["username"])
+                flash("密碼已更新。", "success")
+            else:
+                flash("目前密碼不正確。", "danger")
+        except ValueError as exc:
+            flash(str(exc), "danger")
+    return redirect(url_for("auth.account"))
+
+
+@auth_bp.post("/account/token")
+@auth.login_required
+def account_token():
+    account = auth.get_account(auth.current_user()["user_id"])
+    if not account:
+        abort(404)
+    try:
+        token = auth.create_token(account["username"])
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("auth.account"))
+    auth.audit("token_rotated", target=account["username"])
+    account = auth.get_account(auth.current_user()["user_id"])
+    response = render_template("account.html", account=account, issued_key=token)
+    return response, 200, {"Cache-Control": "no-store"}
+
+
+@auth_bp.post("/account/token/copy")
+@auth.login_required
+def account_token_copy():
+    try:
+        token = auth.get_own_token(auth.current_user()["user_id"])
+    except (ValueError, psycopg.Error):
+        return jsonify({"error": "無法解密金鑰，請確認伺服器加密設定。"}), 503, {"Cache-Control": "no-store"}
+    if not token:
+        return jsonify({"error": "此金鑰無法還原，請重發金鑰。"}), 404, {"Cache-Control": "no-store"}
+    auth.audit("token_copied", target=auth.current_user()["username"])
+    return jsonify({"token": token}), 200, {"Cache-Control": "no-store"}
 
 
 @auth_bp.get("/admin/users")

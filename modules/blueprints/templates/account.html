@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block title %}個人帳號{% endblock %}
+{% block content %}
+<div class="account-settings">
+  <header class="account-settings-head">
+    <div class="account-identity-icon"><i class="bi bi-person" aria-hidden="true"></i></div>
+    <div class="account-identity-text">
+      <h1>{{ account.display_name or account.username }}</h1>
+      <p>權限：{{ '管理員' if account.role == 'admin' else '一般使用者' }}</p>
+      <p>帳號：{{ account.username }}</p>
+    </div>
+  </header>
+  <div class="account-settings-grid">
+    <section class="surface account-settings-card" aria-labelledby="password-heading">
+      <div class="account-section-heading">
+        <div class="account-section-symbol"><i class="bi bi-shield-lock" aria-hidden="true"></i></div>
+        <div>
+          <h2 id="password-heading" tabindex="-1">修改密碼</h2>
+          <p>輸入目前密碼以設定新密碼。</p>
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('auth.account_password') }}" class="account-password-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <div><label class="form-label" for="current-password">目前密碼</label><input class="form-control"
+            id="current-password" name="current_password" type="password" autocomplete="current-password" required>
+        </div>
+        <div><label class="form-label" for="new-password">新密碼</label><input class="form-control" id="new-password"
+            name="new_password" type="password" autocomplete="new-password" minlength="8" required></div>
+        <div><label class="form-label" for="confirm-password">確認新密碼</label><input class="form-control"
+            id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8"
+            required></div>
+        <button class="btn btn-dark" type="submit">儲存密碼</button>
+      </form>
+    </section>
+    <section class="surface account-settings-card" aria-labelledby="key-heading">
+      <div class="account-section-heading">
+        <div class="account-section-symbol"><i class="bi bi-key" aria-hidden="true"></i></div>
+        <div>
+          <h2 id="key-heading" tabindex="-1">API 金鑰</h2>
+          <p>管理帳號的 API 金鑰。</p>
+        </div>
+      </div>
+      <div class="account-key-content">
+        {% if account.token_active %}
+        <div class="account-key-summary">
+          <div class="account-key-cell"><strong>{{ '••••••••' ~ account.token_suffix if account.token_suffix else '已建立'
+              }}</strong>{% if account.token_recoverable %}<form method="post"
+              action="{{ url_for('auth.account_token_copy') }}" id="account-copy-form"><input type="hidden" name="csrf"
+                value="{{ csrf_token }}"><button type="submit" class="btn btn-light btn-sm" aria-label="複製完整金鑰"
+                title="複製完整金鑰"><i class="bi bi-copy" aria-hidden="true"></i> 複製金鑰</button></form>{% endif %}</div>
+        </div>
+        {% else %}<p class="account-key-empty">尚未建立 API 金鑰。</p>{% endif %}
+        <form method="post" action="{{ url_for('auth.account_token') }}" {% if account.token_active %}
+          data-confirm-title="重發 API 金鑰" data-confirm-message="重發後原本金鑰會立即失效，使用該金鑰的裝置需要更新。確定繼續？"
+          data-confirm-button="重發金鑰" {% endif %}>
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="btn btn-dark" type="submit">{{ '重發金鑰' if account.token_active else '建立金鑰' }}</button>
+        </form>
+      </div>
+      <p class="account-key-hint">{{ '之後登入此頁面，仍可複製相同的完整金鑰。' if account.token_recoverable else ('重發金鑰後即可隨時複製。' if
+        account.token_active else '建立金鑰後即可複製。') }}</p>
+      {% if issued_key %}<div class="account-issued-key" id="account-issued-key"><strong>金鑰已建立，可複製保存。</strong>
+        <div class="user-key-field"><input class="form-control" id="issued-account-key" type="text"
+            value="{{ issued_key }}" readonly aria-label="完整 API 金鑰"><button type="button" class="btn btn-dark"
+            id="copy-account-key">複製完整金鑰</button></div>
+        <p id="account-copy-status" role="status"></p>
+      </div>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/account.js', v='20261203-key-dialog') }}" defer></script>{% endblock %}

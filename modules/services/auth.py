@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import secrets
 from functools import wraps
 
@@ -71,6 +72,26 @@ def set_password(username: str, password: str) -> bool:
         cur.execute("UPDATE app_user SET password_hash=%s WHERE username=%s",
                     (generate_password_hash(password), (username or "").strip()))
         return cur.rowcount > 0
+
+
+def change_own_password(user_id: int, current_password: str, new_password: str) -> bool:
+    if len(new_password or "") < 8:
+        raise ValueError("新密碼至少 8 個字元。")
+    with pg.transaction() as conn, conn.cursor() as cur:
+        cur.execute("SELECT password_hash FROM app_user WHERE user_id=%s FOR UPDATE", (user_id,))
+        row = cur.fetchone()
+        if not row or not check_password_hash(row[0], current_password or ""):
+            return False
+        cur.execute("UPDATE app_user SET password_hash=%s WHERE user_id=%s",
+                    (generate_password_hash(new_password), user_id))
+        return True
+
+
+def get_account(user_id: int) -> dict | None:
+    with pg.connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT username, display_name, role, api_token IS NOT NULL, api_token_suffix, api_token_encrypted IS NOT NULL FROM app_user WHERE user_id=%s", (user_id,))
+        row = cur.fetchone()
+        return dict(zip(("username", "display_name", "role", "token_active", "token_suffix", "token_recoverable"), row)) if row else None
 
 
 def update_user(username: str, *, role: str) -> bool:
@@ -176,6 +197,20 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
 
 
+def _token_encryption_key() -> str:
+    key = os.environ.get("API_TOKEN_ENCRYPTION_KEY") or os.environ.get("WEB_SECRET_KEY")
+    if not key:
+        raise ValueError("伺服器尚未設定金鑰加密密碼，請聯絡管理員。")
+    return key
+
+
+def get_own_token(user_id: int) -> str | None:
+    with pg.connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT pgp_sym_decrypt(api_token_encrypted, %s) FROM app_user WHERE user_id=%s AND api_token IS NOT NULL AND api_token_encrypted IS NOT NULL", (_token_encryption_key(), user_id))
+        row = cur.fetchone()
+        return row[0] if row else None
+
+
 def create_token(username: str) -> str:
     """替指定帳號建立單一 token；舊 token 隨更新失效。"""
     if not (username or "").strip():
@@ -183,9 +218,9 @@ def create_token(username: str) -> str:
     token = secrets.token_urlsafe(32) + secrets.token_hex(3)[-5:]
     with pg.transaction() as conn, conn.cursor() as cur:
         cur.execute(
-            """UPDATE app_user SET api_token=%s, api_token_suffix=%s,
+            """UPDATE app_user SET api_token=%s, api_token_suffix=%s, api_token_encrypted=pgp_sym_encrypt(%s, %s),
                       token_created_at=now(), token_last_used_at=NULL WHERE username=%s""",
-            (_token_hash(token), token[-5:], username.strip()),
+            (_token_hash(token), token[-5:], token, _token_encryption_key(), username.strip()),
         )
         if not cur.rowcount:
             raise ValueError("找不到該帳號。")
@@ -194,7 +229,7 @@ def create_token(username: str) -> str:
 
 def revoke_token(username: str) -> bool:
     with pg.transaction() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE app_user SET api_token = NULL, api_token_suffix = NULL WHERE username = %s", ((username or "").strip(),))
+        cur.execute("UPDATE app_user SET api_token = NULL, api_token_suffix = NULL, api_token_encrypted = NULL WHERE username = %s", ((username or "").strip(),))
         return cur.rowcount > 0
 
 

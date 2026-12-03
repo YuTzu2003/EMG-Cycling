@@ -14,14 +14,15 @@ DO $$ BEGIN
     CREATE TYPE alert_status AS ENUM ('green', 'yellow', 'red', 'unknown');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- 病人基本資料
+-- 受測者基本資料（身高：cm；體重：kg；可為 NULL）
 CREATE TABLE IF NOT EXISTS patient (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     patient_id TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     sex TEXT NOT NULL DEFAULT '未指定',
     notes TEXT NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    height_cm NUMERIC(5,2) CHECK (height_cm > 0),
+    weight_kg NUMERIC(5,2) CHECK (weight_kg > 0)
 );
 
 -- 每次量測與騎乘紀錄
@@ -199,7 +200,9 @@ ALTER TABLE emg_sample SET (
 );
 SELECT add_compression_policy('emg_sample', INTERVAL '7 days', if_not_exists => TRUE);
 
--- 網頁使用者與角色
+-- 網頁使用者、角色及 API 金鑰
+-- api_token 為驗證用 SHA-256 雜湊；api_token_encrypted 保存可複製的加密金鑰。
+-- 加密密碼來自 API_TOKEN_ENCRYPTION_KEY，未設定時使用 WEB_SECRET_KEY。
 CREATE TABLE IF NOT EXISTS app_user (
     user_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
@@ -208,11 +211,13 @@ CREATE TABLE IF NOT EXISTS app_user (
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_login_at TIMESTAMPTZ,
-    api_token TEXT UNIQUE,
-    api_token_suffix VARCHAR(5),
     token_created_at TIMESTAMPTZ,
-    token_last_used_at TIMESTAMPTZ
+    token_last_used_at TIMESTAMPTZ,
+    api_token TEXT,
+    api_token_suffix VARCHAR(5),
+    api_token_encrypted BYTEA
 );
+CREATE UNIQUE INDEX IF NOT EXISTS ux_app_user_api_token ON app_user(api_token);
 
 -- 系統操作稽核紀錄
 CREATE TABLE IF NOT EXISTS audit_log (

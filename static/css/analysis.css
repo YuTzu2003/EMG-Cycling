@@ -242,6 +242,7 @@
 }
 
 @media(max-width:680px) {
+
     .analysis-page-actions,
     .workspace-actions {
         align-items: stretch;

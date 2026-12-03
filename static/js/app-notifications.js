@@ -42,8 +42,8 @@
       return;
     }
     const result = await Swal.fire({
-      title: form.dataset.confirmTitle || '確認刪除', text: form.dataset.confirmMessage, icon: 'warning',
-      showCancelButton: true, confirmButtonText: form.dataset.confirmButton || '永久刪除', cancelButtonText: '取消',
+      title: form.hasAttribute('data-confirm-delete') ? '是否要刪除？' : (form.dataset.confirmTitle || '確認操作'), text: form.dataset.confirmMessage, icon: 'warning',
+      showCancelButton: true, confirmButtonText: form.hasAttribute('data-confirm-delete') ? '確認' : (form.dataset.confirmButton || '確認'), cancelButtonText: '取消',
       confirmButtonColor: '#dc3545', cancelButtonColor: '#6c757d',
       focusCancel: true,
     });

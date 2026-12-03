@@ -2,7 +2,20 @@
 {% block title %}登入{% endblock %}
 {% block content %}
 <section class="login-shell" aria-labelledby="login-title">
-  <div class="login-brand-panel" aria-hidden="true"><img src="{{ url_for('static', filename='images/brand/active/emg-cycling-app-icon.svg') }}" alt=""><div><strong>復健騎乘肌電分析</strong><span>肌電量測與騎乘分析系統</span></div></div>
-  <div class="login-form-panel"><h1 id="login-title">登入</h1><p>使用您的帳號進入量測與分析工作區。</p><form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="next" value="{{ next }}"><label class="form-label" for="username">帳號</label><input class="form-control form-control-lg" id="username" name="username" type="text" autocomplete="username" required autofocus><label class="form-label mt-3" for="password">密碼</label><input class="form-control form-control-lg" id="password" name="password" type="password" autocomplete="current-password" required><button class="btn btn-dark btn-lg w-100 mt-4 d-inline-flex align-items-center justify-content-center" type="submit">登入系統</button></form></div>
+  <div class="login-brand-panel" aria-hidden="true"><img
+      src="{{ url_for('static', filename='images/brand/active/emg-cycling-app-icon.svg') }}" alt="">
+    <div><strong>復健騎乘肌電分析</strong></div>
+  </div>
+  <div class="login-form-panel">
+    <h1 id="login-title">登入</h1>
+    <p>使用您的帳號進入量測與分析工作區。</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="next"
+        value="{{ next }}"><label class="form-label" for="username">帳號</label><input
+        class="form-control form-control-lg" id="username" name="username" type="text" autocomplete="username" required
+        autofocus><label class="form-label mt-3" for="password">密碼</label><input class="form-control form-control-lg"
+        id="password" name="password" type="password" autocomplete="current-password" required><button
+        class="btn btn-dark btn-lg w-100 mt-4 d-inline-flex align-items-center justify-content-center"
+        type="submit">登入</button></form>
+  </div>
 </section>
 {% endblock %}
