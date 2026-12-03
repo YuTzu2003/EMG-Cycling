@@ -103,7 +103,7 @@ class DatabaseMixin:
         self.activeDatabaseConfig = config
         self.persistDatabaseCredentials()  # 連線成功才記住，避免存到打錯的 token
         device = str(info.get("device") or "此裝置")
-        self.databaseStatusLabel.setText(f"已連線伺服器；裝置：{device}（已記住此裝置設定，下次開啟免再輸入）")
+        self.databaseStatusLabel.setText(f"已連線伺服器；裝置：{device}")
         self.setDatabaseConnectionState(True)
         self.saveDatabaseButton.setEnabled(self.databasePendingSave is not None)
         self.loadDatabasePatients()

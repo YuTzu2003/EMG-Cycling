@@ -840,7 +840,7 @@ def compare():
                     "second": row["second"]["median_mv"]} for row in result["channels"]
                    if row["first"]["median_mv"] is not None and row["second"]["median_mv"] is not None]
                   if result else [])
-    return render_template("analysis/compare.html", patients=all_patients, patient_id=patient_id, choices=choices, result=result,
+    return render_template("compare.html", patients=all_patients, patient_id=patient_id, choices=choices, result=result,
                            window_rows=window_rows, charts=charts, early_s=early_s, late_s=late_s,
                            comparison_chart_rows=chart_rows)
 
