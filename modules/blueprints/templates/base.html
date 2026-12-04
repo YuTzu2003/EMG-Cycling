@@ -7,11 +7,11 @@
   <title>{% block title %}復健騎乘肌電分析{% endblock %}{% if self.title()|trim != '復健騎乘肌電分析' %}｜復健騎乘肌電分析{% endif %}</title>
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css', v='20261204-fixed-footer-sidebar') }}" rel="stylesheet">
   {% if request.blueprint == 'analysis' %}
-  <link href="{{ url_for('static', filename='css/analysis.css', v='20261204-patient-identity-left') }}"
+  <link href="{{ url_for('static', filename='css/analysis.css', v='20261204-angle-input-width') }}"
     rel="stylesheet">{% endif %}
-  <link href="{{ url_for('static', filename='css/workspace.css', v='20261204-bootstrap-default-btn') }}"
+  <link href="{{ url_for('static', filename='css/workspace.css', v='20261204-fixed-footer') }}"
     rel="stylesheet">
   {% if request.endpoint == 'analysis.compare' %}
   <link href="{{ url_for('static', filename='css/compare.css', v='20261203-compare-width') }}" rel="stylesheet">{% endif
@@ -80,7 +80,7 @@
   <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app-notifications.js', v='20261203-delete-confirm') }}"></script>
-  <script src="{{ url_for('static', filename='js/analysis-charts.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261204-chart-titles-2') }}"></script>
   {% if request.blueprint == 'analysis' %}
   <script src="{{ url_for('static', filename='js/analysis-page.js') }}"></script>{% endif %}
   {% block scripts %}{% endblock %}

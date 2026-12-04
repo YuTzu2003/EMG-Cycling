@@ -80,6 +80,7 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.selectedScannedDevice: tuple[str, str] | None = None
         self.settings = QSettings("Delsys", "EMG Cycling Monitor")
         self.goproWorker: GoProCommandWorker | None = None
+        self.gopro2Worker: GoProCommandWorker | None = None
         self.goproDownloadWorker: GoProDownloadWorker | None = None
         self.goproMediaListWorker: GoProMediaListWorker | None = None
         self.goproWifiWorker: GoProWifiConnectWorker | None = None
@@ -88,8 +89,18 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.goproWifiNextAction: str | None = None
         self.goproDownloadStartedAt = 0.0
         self.goproDownloadName = "影片"
+        self.goproDownloadCameraNumber = 1
         self.goproAddress = str(self.settings.value("gopro/address", ""))
         self.goproIdentifier = str(self.settings.value("gopro/identifier", ""))
+        self.gopro2Address = str(self.settings.value("gopro2/address", ""))
+        self.gopro2Identifier = str(self.settings.value("gopro2/identifier", ""))
+        self.gopro2WifiSsid: str | None = None
+        self.gopro2WifiPassword: str | None = None
+        self.gopro2IsConnected = False
+        self.gopro2RecordingStarted = False
+        self.gopro2StartConfirmed = False
+        self.gopro2AwaitingStartConfirmation = False
+        self.gopro2StopRequested = False
         # BLE commands are short-lived; this records the latest verified
         # camera-control state rather than a permanently open OS connection.
         self.goproIsConnected = False
@@ -207,6 +218,7 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.setTrainerConnectionState(False)
         self.setPedalConnectionState(False)
         self.setGoProConnectionState(False)
+        self.setSecondGoProConnectionState(False)
         self.setEmgConnectionState(False)
         self.setDatabaseConnectionState(False)
 

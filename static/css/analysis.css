@@ -34,6 +34,10 @@
     --analysis-sidebar-gender-other-surface: var(--brand-mint-soft);
     --analysis-sidebar-gender-other-ink: var(--brand-mint-deep);
     --analysis-sidebar-shadow: 10px 0 20px color-mix(in srgb, var(--brand-charcoal) 12%, transparent);
+    --analysis-download-emg-surface: color-mix(in srgb, var(--analysis-sidebar-emg-surface) 9%, var(--analysis-workbench-panel));
+    --analysis-download-pedal-surface: var(--analysis-sidebar-accent-surface);
+    --analysis-download-trainer-surface: color-mix(in srgb, var(--analysis-sidebar-gender-male-surface) 46%, var(--analysis-workbench-panel));
+    --analysis-download-baseline-surface: color-mix(in srgb, var(--analysis-sidebar-gender-female-surface) 46%, var(--analysis-workbench-panel));
 }
 
 .analysis-page-actions {
@@ -178,7 +182,7 @@
 .angle-settings-form,
 .angle-view-content {
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 0;
     background: var(--surface);
     box-shadow: var(--shadow-card)
 }
@@ -277,6 +281,140 @@
     gap: 16px
 }
 
+.analysis-workbench-main .pedal-ftp-controls {
+    gap: 10px;
+    min-height: 32px;
+    font-size: .875rem;
+}
+
+.analysis-workbench-main .pedal-ftp-controls #pedal-ftp {
+    width: 72px;
+    flex-basis: 72px;
+    height: 32px;
+    min-height: 32px;
+    padding: .3rem .5rem;
+    font-size: .875rem;
+}
+
+.analysis-workbench-main .pedal-ftp-controls .btn {
+    min-height: 30px;
+    padding: .3rem .55rem;
+    font-size: .75rem;
+}
+
+#detail-angle-settings .modal-dialog {
+    width: calc(100% - 2rem);
+    max-width: 760px;
+}
+
+#detail-angle-settings .modal-content {
+    overflow: hidden;
+    border: 1px solid var(--analysis-workbench-line);
+    border-radius: 0;
+    background: var(--analysis-workbench-panel);
+    box-shadow: 0 18px 48px color-mix(in srgb, var(--brand-charcoal) 20%, transparent);
+}
+
+#detail-angle-settings .modal-header,
+#detail-angle-settings .modal-footer {
+    padding: 16px 20px;
+    border-color: var(--analysis-workbench-line);
+    background: var(--analysis-workbench-panel-strong);
+}
+
+#detail-angle-settings .modal-header > div {
+    min-width: 0;
+}
+
+#detail-angle-settings .modal-title {
+    color: var(--analysis-workbench-ink);
+    font-weight: 750;
+}
+
+#detail-angle-settings .modal-header .text-secondary {
+    color: var(--analysis-workbench-muted) !important;
+}
+
+#detail-angle-settings .modal-body {
+    padding: 20px;
+}
+
+#detail-angle-settings .qt-angle-settings {
+    display: grid;
+    gap: 18px;
+}
+
+#detail-angle-settings .qt-angle-settings > .form-check,
+#detail-angle-settings .qt-angle-settings > .row > .col-md-6 > .form-check {
+    min-width: 0;
+    min-height: 100%;
+    margin: 0 !important;
+    padding: 14px 16px 14px 42px;
+    border: 1px solid var(--analysis-workbench-line);
+    background: var(--analysis-workbench-panel-strong);
+}
+
+#detail-angle-settings .qt-angle-settings > .row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0 !important;
+}
+
+#detail-angle-settings .qt-angle-settings > .row > [class*="col-"] {
+    width: auto;
+    min-width: 0;
+    padding: 0;
+}
+
+#detail-angle-settings .qt-angle-settings .form-label {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--analysis-workbench-ink);
+    font-weight: 650;
+}
+
+#detail-angle-settings .qt-angle-settings .form-text {
+    margin-top: 6px;
+    color: var(--analysis-workbench-muted);
+    font-size: .8125rem;
+    line-height: 1.45;
+}
+
+#detail-angle-settings .qt-angle-settings .input-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+}
+
+#detail-angle-settings .qt-angle-settings .input-group .form-control {
+    width: 100%;
+    flex: none;
+    min-width: 0;
+}
+
+#detail-angle-settings .qt-angle-settings .input-group .input-group-text {
+    display: grid;
+    min-width: 42px;
+    place-items: center;
+}
+
+@media (max-width: 680px) {
+    #detail-angle-settings .modal-dialog {
+        width: calc(100% - 1rem);
+        margin: .5rem auto;
+    }
+
+    #detail-angle-settings .modal-body {
+        padding: 16px;
+    }
+
+    #detail-angle-settings .qt-angle-settings > .row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 @media(max-width:680px) {
 
     .analysis-page-actions,
@@ -303,13 +441,15 @@
     max-width: none;
     min-height: calc(100dvh - 72px);
     margin: 0;
-    padding: 0;
+    padding: 0 !important;
+    box-sizing: border-box;
 }
 
 .analysis-workbench {
     display: grid;
     grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
     width: 100%;
+    max-width: none;
     min-height: calc(100dvh - 72px);
     border-top: 1px solid var(--analysis-workbench-line);
     border-bottom: 1px solid var(--analysis-workbench-line);
@@ -319,10 +459,13 @@
 
 .analysis-workbench-sidebar {
     position: sticky;
-    top: 0;
+    top: 68px;
     align-self: start;
+    height: calc(100dvh - 68px - 44px);
+    max-height: calc(100dvh - 68px - 44px);
     min-width: 0;
-    min-height: calc(100dvh - 72px);
+    min-height: calc(100dvh - 68px - 44px);
+    overflow-y: auto;
     border-right: 1px solid var(--analysis-sidebar-line);
     background: var(--analysis-sidebar-surface);
     font-family: var(--bs-body-font-family);
@@ -337,11 +480,13 @@
 
 .analysis-sidebar-section--patient {
     background: var(--analysis-sidebar-identity-surface);
+    border-bottom: 0;
 }
 
 .analysis-patient-identity {
     display: grid;
     grid-template-columns: 56px minmax(0, 1fr);
+    width: auto;
     justify-content: start;
     gap: 12px;
     align-items: center;
@@ -405,8 +550,10 @@
 }
 
 .analysis-sidebar-section--patient .analysis-fact--record {
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: 8px;
+    width: auto;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
     min-height: 36px;
     padding: 0;
     border: 0;
@@ -593,6 +740,7 @@
 }
 
 .analysis-workbench-main {
+    width: 100%;
     min-width: 0;
     padding: 12px 20px 20px;
 }
@@ -681,6 +829,7 @@
 }
 
 .analysis-workbench-main .analysis-content {
+    width: 100%;
     min-width: 0;
     padding-top: 20px;
 }
@@ -725,7 +874,11 @@
 
     .analysis-workbench-sidebar {
         position: static;
+        top: auto;
+        height: auto;
+        max-height: none;
         min-height: 0;
+        overflow: visible;
         border-right: 0;
         border-bottom: 1px solid var(--analysis-workbench-line);
     }
@@ -772,11 +925,13 @@
 .analysis-workbench-main .data-download-page {
     display: grid;
     gap: 20px;
-    max-width: 1120px;
+    width: 100%;
+    max-width: none;
 }
 
 .analysis-workbench-main .data-download-page .download-section {
     border: 1px solid var(--analysis-workbench-line);
+    border-radius: 0;
     background: var(--analysis-workbench-panel);
 }
 
@@ -787,6 +942,7 @@
     justify-content: space-between;
     padding: 20px;
     border-bottom: 1px solid var(--analysis-workbench-line);
+    border-radius: 0;
     background: var(--analysis-workbench-panel-strong);
 }
 
@@ -835,18 +991,22 @@
 
 .analysis-workbench-main .download-file-card--emg {
     border-top: 3px solid var(--analysis-sidebar-emg-surface);
+    background: var(--analysis-download-emg-surface);
 }
 
 .analysis-workbench-main .download-file-card--pedal {
     border-top: 3px solid var(--analysis-workbench-accent);
+    background: var(--analysis-download-pedal-surface);
 }
 
 .analysis-workbench-main .download-file-card--trainer {
     border-top: 3px solid var(--analysis-sidebar-gender-male-ink);
+    background: var(--analysis-download-trainer-surface);
 }
 
 .analysis-workbench-main .download-file-card--baseline {
     border-top: 3px solid var(--analysis-sidebar-gender-female-ink);
+    background: var(--analysis-download-baseline-surface);
 }
 
 .analysis-workbench-main .download-file-card--raw {
@@ -857,6 +1017,19 @@
     display: grid;
     gap: 8px;
     min-width: 0;
+}
+
+.analysis-workbench-main .download-section--processed .download-file-type {
+    font-size: 1.05rem;
+}
+
+.analysis-workbench-main .download-section--processed .download-file-card p {
+    font-size: .95rem;
+    line-height: 1.55;
+}
+
+.analysis-workbench-main .download-section--raw .download-file-type {
+    font-size: 1.05rem;
 }
 
 .analysis-workbench-main .download-file-type {

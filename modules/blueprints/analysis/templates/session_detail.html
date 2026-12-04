@@ -334,8 +334,7 @@
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='angle', angle_section=key) }}{{ angle_query_suffix }}">{{
             title }}</a>{% endfor %}
         </nav>
-        <section class="surface form-panel angle-view-content">
-          <h3 class="small-title">{{ dict(angle_sections)[angle_section] }}</h3>
+        <section class="surface form-panel angle-view-content" data-section-title="{{ dict(angle_sections)[angle_section] }}">
           {% if not angle_result %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
             <p class="fw-semibold mb-2">等待原始資料以完成分析</p>
@@ -348,31 +347,31 @@
           {% elif angle_section == 'muscle' %}
           <div class="angle-chart-controls"><label for="angle-detail-muscle">查看肌肉</label><select
               id="angle-detail-muscle" class="form-select"></select></div>
-          <p id="angle-detail-label" class="text-secondary"></p>
           <div id="angle-detail-chart" class="qt-chart qt-chart-large"></div>
+          <p id="angle-detail-label" class="text-secondary mt-3"></p>
           <p class="text-secondary small mb-0">藍線＝前段，紅線＝後段；垂直虛線＝各段峰值相位。肌電訊號強度不等於施力大小。</p>
           {% elif angle_section == 'fatigue' %}
-          <p class="text-secondary">每個肌肉一組直向長條；藍色為左腳、橘色為右腳。</p>
           <div class="angle-chart-scroll mb-4">
             <div id="angle-rms-change" class="qt-chart qt-chart-large"></div>
           </div>
           <div class="angle-chart-scroll">
             <div id="angle-mdf-change" class="qt-chart qt-chart-large"></div>
           </div>
+          <p class="text-secondary small mt-3 mb-0">每個肌肉一組直向長條；藍色為左腳、橘色為右腳。</p>
           {% elif angle_section == 'fatigue_trend' %}
           <div class="angle-chart-controls"><label for="angle-fatigue-muscle">肌肉</label><select
               id="angle-fatigue-muscle" class="form-select form-select-sm"></select></div>
-          <p class="text-secondary">每條線為一側肌肉，以 9 圈移動平均顯示逐圈變化。</p>
           <div id="angle-fatigue-rms" class="qt-chart qt-chart-large"></div>
           <div id="angle-fatigue-mdf" class="qt-chart qt-chart-large"></div>
+          <p class="text-secondary small mt-3 mb-0">每條線為一側肌肉，以 9 圈移動平均顯示逐圈變化。</p>
           {% elif angle_section == 'phase' %}
           <div class="angle-chart-controls"><label for="angle-phase-input">查看踩踏相位</label><input id="angle-phase-input"
               class="form-control angle-phase-input" type="number" min="0" max="359" step="15" value="0"><span>°</span>
           </div>
-          <p id="angle-phase-description" class="text-secondary"></p>
           <div class="angle-chart-scroll">
             <div id="angle-phase-chart" class="qt-chart qt-chart-large"></div>
           </div>
+          <p id="angle-phase-description" class="text-secondary mt-3"></p>
           <p class="text-secondary small mb-0">每條肌肉各自正規化；百分比用於比較該肌肉在不同相位的訊號，不代表實際出力或跨肌肉力量。</p>
           {% elif angle_section == 'heatmap' %}
           <div class="angle-chart-scroll">
@@ -381,7 +380,6 @@
           {% elif angle_section == 'profiles' %}
           <div class="angle-chart-controls"><label for="angle-profile-muscle">肌肉</label><select
               id="angle-profile-muscle" class="form-select"></select></div>
-          <p class="text-secondary">每個肌肉的左、右腳並排；藍線為前段、紅線為後段。</p>
           <div class="row g-3">
             <div class="col-lg-6">
               <div id="angle-profile-left" class="qt-chart qt-chart-large"></div>
@@ -390,11 +388,12 @@
               <div id="angle-profile-right" class="qt-chart qt-chart-large"></div>
             </div>
           </div>
+          <p class="text-secondary small mt-3 mb-0">每個肌肉的左、右腳並排；藍線為前段、紅線為後段。</p>
           {% elif angle_section == 'polar' %}
           <div class="angle-chart-controls"><label for="angle-polar-muscle">肌肉</label><select id="angle-polar-muscle"
               class="form-select"></select></div>
-          <p class="text-secondary">0° 位於正上方，角度順時針增加；半徑是各肌肉自身相對活化（%）。藍線為前段，紅線為後段。</p>
           <div id="angle-polar-grid" class="angle-polar-grid"></div>
+          <p class="text-secondary small mt-3 mb-0">0° 位於正上方，角度順時針增加；半徑是各肌肉自身相對活化（%）。藍線為前段，紅線為後段。</p>
           {% elif angle_section == 'cycle8' %}
           <div class="angle-chart-controls"><label for="angle-cycle-muscle">肌肉</label><select id="angle-cycle-muscle"
               class="form-select"></select><label for="angle-cycle-angle">踩踏角度</label><select id="angle-cycle-angle"
@@ -403,7 +402,6 @@
                 }}°
               </option>{% endfor %}
             </select></div>
-          <p class="text-secondary">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5 圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
           <div class="row g-3">
             <div class="col-lg-6">
               <div id="angle-cycle-left" class="qt-chart qt-chart-large"></div>
@@ -412,6 +410,7 @@
               <div id="angle-cycle-right" class="qt-chart qt-chart-large"></div>
             </div>
           </div>
+          <p class="text-secondary small mt-3 mb-0">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5 圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
           {% elif angle_section == 'comparison' %}
           <h4 class="angle-report-heading">前後段數值比較</h4>
           <div class="table-responsive angle-table">
@@ -497,7 +496,7 @@
                       value="{{ request.args.get('angle_end_b', '300') }}" step="0.1"></div>
                 </div>
               </div>
-              <div class="row g-3 align-items-center mb-3">
+              <div class="row g-3 align-items-stretch mb-3">
                 <div class="col-md-6">
                   <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch"
                       id="detail-auto-scale" name="angle_auto_scale" {% if request.args.get('angle_settings') !='1' or
@@ -506,15 +505,21 @@
                     <div class="form-text">使用 EMG 與踏板 CSV 的時間戳，不需要額外校正角度資料。</div>
                   </div>
                 </div>
-                <div class="col-md-6"><label class="form-label mb-1">手動時間比例</label><input class="form-control"
-                    type="number" name="angle_scale" min="0.8" max="1.2" step="0.00001"
-                    value="{{ request.args.get('angle_scale', '1') }}"></div>
-              </div>
-              <div class="row g-3 align-items-center">
-                <div class="col-md-6"><label class="form-label mb-1">起點偏移 / 秒</label><input class="form-control"
-                    type="number" name="angle_offset_s" min="-30" max="30" step="0.001"
-                    value="{{ request.args.get('angle_offset_s', '0') }}">
-                  <div class="form-text">只有已量測偏移時才需要填寫，否則維持 0。</div>
+                <div class="col-md-6"><label class="form-label mb-1" for="detail-angle-scale">手動時間比例</label><input
+                    id="detail-angle-scale" class="form-control" type="number" name="angle_scale" min="0.8" max="1.2"
+                    step="0.00001" value="{{ request.args.get('angle_scale', '1') }}"></div>
+                <div class="col-md-6">
+                  <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch"
+                      id="detail-auto-offset" name="angle_auto_offset" {% if request.args.get('angle_settings') !='1' or
+                      request.args.get('angle_auto_offset')=='on' %}checked{% endif %}><label class="form-check-label"
+                      for="detail-auto-offset">自動估算起點偏移</label>
+                    <div class="form-text">依角度資料估計 EMG 與踏板時間起點差異。</div>
+                  </div>
+                </div>
+                <div class="col-md-6"><label class="form-label mb-1" for="detail-angle-offset">手動起點偏移 / 秒</label><input
+                    id="detail-angle-offset" class="form-control" type="number" name="angle_offset_s" min="-30" max="30"
+                    step="0.001" value="{{ request.args.get('angle_offset_s', '0') }}">
+                  <div class="form-text">關閉自動估算後，可輸入已量測的偏移值。</div>
                 </div>
               </div>
             </div>
@@ -530,15 +535,15 @@
             <div>
               <h2>處理後資料</h2>
               <p>由資料庫整理後的 CSV，可直接用於後續統計與判讀。</p>
-            </div><span class="download-count">4 份資料表</span>
+            </div>
           </div>
           <div class="download-card-grid">
-            {% for kind, name, filename, description in [('emg','EMG','EMGData.csv','RMS、最大值、基準參考、偏差與資料品質'),
-            ('pedal','Pedal','PedalData.csv','總功率、左右功率、平衡、踏頻與角度'),
-            ('trainer','Trainer','TrainerData.csv','阻力、目標功率、速度與訓練器狀態'),
-            ('baseline','Baseline','TestBaselines.csv','各肌肉基準 RMS、測量時間與判讀門檻')] %}
+            {% for kind, name, description in [('emg','EMG','RMS、最大值、基準參考、偏差與資料品質'),
+            ('pedal','Pedal','總功率、左右功率、平衡、踏頻與角度'),
+            ('trainer','Trainer','阻力、目標功率、速度與訓練器狀態'),
+            ('baseline','Baseline','各肌肉基準 RMS、測量時間與判讀門檻')] %}
             <article class="download-file-card download-file-card--{{ kind }}">
-              <div><span class="download-file-type">{{ name }}</span><strong>{{ filename }}</strong>
+              <div><span class="download-file-type">{{ name }}</span>
                 <p>{{ description }}</p>
               </div>
               <a class="btn btn-outline-dark btn-sm"
@@ -553,14 +558,12 @@
             <div>
               <h2>原始匯入檔案</h2>
               <p>保留當時上傳的 CSV，可重新匯入或另行檢查。</p>
-            </div><span class="download-count">{{ files|length }} 個檔案</span>
+            </div>
           </div>
           {% if files %}<div class="download-card-grid">
             {% for file in files %}<article class="download-file-card download-file-card--raw">
               <div><span class="download-file-type">{{ {'emg':'EMG 原始資料', 'pedal':'踏板原始資料', 'trainer':'訓練器／阻力原始資料',
-                  'angle':'踏板角度原始資料'}.get(file.kind, file.kind|upper ~ ' 原始資料') }}</span><strong>{{ file.filename
-                  }}</strong>
-                <p>{{ (file.size / 1024)|round(1) }} KB</p>
+                  'angle':'踏板角度原始資料'}.get(file.kind, file.kind|upper ~ ' 原始資料') }}</span>
               </div>
               <a class="btn btn-outline-dark btn-sm"
                 href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}"><i
@@ -577,7 +580,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/qt-angle-report.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qt-angle-report.js', v='20261204-chart-titles-2') }}"></script>
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
 {% if angle_chart_payload %}
 <script id="angle-chart-data" type="application/json">{{ angle_chart_payload|tojson }}</script>{% endif %}

@@ -87,7 +87,7 @@ class SessionMixin:
         if self.calibrationOnly:
             self.startCalibrationStream()
             return
-        if self.useGoProCheck.isChecked() and not self.goproAddress:
+        if self.useGoProCheck.isChecked() and not (self.goproAddress or self.gopro2Address):
             # GoPro is optional. Do not prevent EMG/trainer/pedal collection
             # just because the camera was left checked without configuration.
             self.useGoProCheck.setChecked(False)
@@ -97,7 +97,7 @@ class SessionMixin:
             QMessageBox.warning(self, "尚未選擇設備", "請在第一頁至少勾選一個本次要測試的設備。")
             self.tabs.setCurrentWidget(self.settingsTab)
             return
-        if self.useGoProCheck.isChecked() and not self.goproAddress:
+        if self.useGoProCheck.isChecked() and not (self.goproAddress or self.gopro2Address):
             QMessageBox.warning(self, "攝影機 尚未選擇", "請先在設定頁掃描 攝影機、點選它，並按「設定為 攝影機」。")
             self.tabs.setCurrentWidget(self.settingsTab)
             return
@@ -442,6 +442,13 @@ class SessionMixin:
             self.goproWorker.request_disconnect()
             if not self.goproWorker.wait(5000):
                 self.appendLog("攝影機 Bluetooth session is still stopping; close delayed")
+                event.ignore()
+                QTimer.singleShot(150, self.close)
+                return
+        if self.gopro2Worker and self.gopro2Worker.isRunning():
+            self.gopro2Worker.request_disconnect()
+            if not self.gopro2Worker.wait(5000):
+                self.appendLog("攝影機 2 Bluetooth session is still stopping; close delayed")
                 event.ignore()
                 QTimer.singleShot(150, self.close)
                 return

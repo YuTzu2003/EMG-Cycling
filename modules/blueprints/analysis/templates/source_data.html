@@ -36,7 +36,7 @@
     <div>
       <h2>原始 CSV 檔案</h2>
       <p>保留匯入當下的原始內容；下載後可用 Qt 或其他工具重新檢查。</p>
-    </div><span class="download-count">可下載</span>
+    </div>
   </div>
   <div class="file-list">
     {% for file in files %}
@@ -44,8 +44,6 @@
       <div class="raw-file-meta">
         <span class="raw-file-kind">{{ {'emg':'EMG 原始資料', 'pedal':'踏板原始資料', 'trainer':'訓練器／阻力原始資料',
           'angle':'踏板角度原始資料'}.get(file.kind, file.kind|upper ~ ' 原始資料') }}</span>
-        <strong title="{{ file.filename }}">{{ file.filename }}</strong>
-        <small>{{ (file.size / 1024)|round(1) }} KB</small>
       </div>
       <a class="btn btn-outline-dark btn-sm"
         href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}">下載 CSV</a>

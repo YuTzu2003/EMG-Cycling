@@ -419,9 +419,20 @@ class DevicesMixin:
         else:
             state, severity = "未連線", "danger"
             tooltip = "尚未建立可用的攝影機藍牙控制連線。"
-        self.goproConnectionLabel.setText(f"● 攝影機：{state}")
+        self.goproConnectionLabel.setText(f"● 攝影機 1：{state}")
         self.goproConnectionLabel.setToolTip(tooltip)
         FluentThemeManager.set_property(self.goproConnectionLabel, "fluentSeverity", severity)
+
+    def setSecondGoProConnectionState(self, connected: bool, recording: bool = False) -> None:
+        self.gopro2IsConnected = connected
+        if recording:
+            state, severity = "錄影指令已送出（未確認）", "warning"
+        elif connected:
+            state, severity = "已連線（待命）", "success"
+        else:
+            state, severity = "未連線", "danger"
+        self.gopro2ConnectionLabel.setText(f"● 攝影機 2：{state}")
+        FluentThemeManager.set_property(self.gopro2ConnectionLabel, "fluentSeverity", severity)
 
     def setDatabaseConnectionState(self, connected: bool) -> None:
         self.setConnectionIndicator(self.databaseConnectionLabel, "資料庫", connected)
@@ -450,6 +461,12 @@ class DevicesMixin:
 
     def testGoProConnection(self) -> None:
         """Discover and connect to the camera without changing its recording state."""
+        if self.goproAddress and self.goproAddress == self.gopro2Address:
+            QMessageBox.warning(self, "攝影機 1", "兩個攝影機位置不能使用相同的藍牙位址。")
+            return
+        if self.gopro2Address and not self.goproAddress:
+            QMessageBox.warning(self, "攝影機 1", "請先掃描並指定攝影機 1，避免連到攝影機 2。")
+            return
         if self.goproWorker and self.goproWorker.isRunning():
             QMessageBox.information(self, "攝影機連線", "攝影機指令正在執行，請稍候。")
             return
@@ -482,6 +499,40 @@ class DevicesMixin:
         self.goproDisconnectButton.setEnabled(False)
         self.goproStatusLabel.setText("攝影機已中斷")
 
+    def testSecondGoProConnection(self) -> None:
+        if not self.gopro2Address:
+            QMessageBox.warning(self, "攝影機 2", "請先掃描並設定第二台攝影機。")
+            return
+        if self.gopro2Address == self.goproAddress:
+            QMessageBox.warning(self, "攝影機 2", "兩個攝影機位置不能使用相同的藍牙位址。")
+            return
+        if self.gopro2Worker and self.gopro2Worker.isRunning():
+            QMessageBox.information(self, "攝影機 2", "攝影機 2 的指令正在執行。")
+            return
+        self.gopro2TestButton.setEnabled(False)
+        self.gopro2DisconnectButton.setEnabled(True)
+        self.gopro2StatusLabel.setText("正在配對並測試攝影機 2…")
+        self.gopro2ConnectionLabel.setText("● 攝影機 2：連線中")
+        FluentThemeManager.set_property(self.gopro2ConnectionLabel, "fluentSeverity", "warning")
+        worker = GoProCommandWorker("connect", self.gopro2Address, self.gopro2Identifier or None)
+        self.gopro2Worker = worker
+        worker.completed.connect(self.secondGoProCommandCompleted)
+        worker.failed.connect(lambda message: self.secondGoProCommandFailed("verify", message))
+        worker.diagnostic.connect(self.secondGoProDiagnostic)
+        worker.finished.connect(self.secondGoProCommandFinished)
+        worker.start()
+
+    def disconnectSecondGoPro(self) -> None:
+        worker = self.gopro2Worker
+        if worker and worker.isRunning() and worker.action == "connect":
+            self.gopro2StatusLabel.setText("正在中斷攝影機 2…")
+            self.gopro2DisconnectButton.setEnabled(False)
+            worker.request_disconnect()
+            return
+        self.setSecondGoProConnectionState(False)
+        self.gopro2DisconnectButton.setEnabled(False)
+        self.gopro2StatusLabel.setText("攝影機 2 已中斷")
+
     def downloadLatestGoProVideo(self) -> None:
         """Automatically join the 攝影機 AP, then download its latest MP4."""
         self.connectGoProWifiThen("latest")
@@ -499,15 +550,31 @@ class DevicesMixin:
             self.goproWifiWorker and self.goproWifiWorker.isRunning()
         ):
             return
-        if not self.goproWifiSsid or not self.goproWifiPassword:
-            QMessageBox.warning(self, "攝影機 Wi-Fi", "請先按「配對並測試攝影機」，讓程式讀取相機的 Wi-Fi 資訊。")
+        choices = []
+        if self.goproWifiSsid and self.goproWifiPassword:
+            choices.append((1, "攝影機 1"))
+        if self.gopro2WifiSsid and self.gopro2WifiPassword:
+            choices.append((2, "攝影機 2"))
+        if not choices:
+            QMessageBox.warning(self, "攝影機 Wi-Fi", "請先配對並測試攝影機，讓程式讀取 Wi-Fi 資訊。")
             return
+        if len(choices) > 1:
+            label, accepted = QInputDialog.getItem(
+                self, "選擇下載來源", "從哪台攝影機下載影片？", [item[1] for item in choices], 0, False)
+            if not accepted:
+                return
+            self.goproDownloadCameraNumber = next(number for number, name in choices if name == label)
+        else:
+            self.goproDownloadCameraNumber = choices[0][0]
+        ssid, password = ((self.goproWifiSsid, self.goproWifiPassword)
+                          if self.goproDownloadCameraNumber == 1 else
+                          (self.gopro2WifiSsid, self.gopro2WifiPassword))
         self.goproDownloadButton.setEnabled(False)
         self.goproChooseVideoButton.setEnabled(False)
         self.goproWifiNextAction = action
         self.goproDownloadStatusLabel.setText("正在自動連線至攝影機 Wi-Fi…")
-        self.appendLog(f"攝影機 | 正在連線至攝影機 Wi-Fi：{self.goproWifiSsid}")
-        worker = GoProWifiConnectWorker(self.goproWifiSsid, self.goproWifiPassword)
+        self.appendLog(f"攝影機 {self.goproDownloadCameraNumber} | 正在連線至 Wi-Fi：{ssid}")
+        worker = GoProWifiConnectWorker(ssid, password)
         self.goproWifiWorker = worker
         worker.connected.connect(self.goProWifiConnected)
         worker.failed.connect(self.goProWifiFailed)
@@ -642,11 +709,12 @@ class DevicesMixin:
 
     def goProDownloadCompleted(self, path: object) -> None:
         video_path = Path(str(path))
-        self.goproDownloadStatusLabel.setText(f"已下載：{video_path.name}")
+        self.goproDownloadStatusLabel.setText(f"攝影機 {self.goproDownloadCameraNumber} 已下載：{video_path.name}")
         self.appendLog(f"攝影機 | 已下載影片：{video_path}")
         session = self.rideSession or self.latestRideSession
         if session is not None:
-            session.setdefault("gopro", {})["downloaded_video"] = str(video_path)
+            key = "gopro" if self.goproDownloadCameraNumber == 1 else "gopro2"
+            session.setdefault(key, {})["downloaded_video"] = str(video_path)
             # A collection that has already ended has had its analysis JSON
             # written. Update that metadata after a later download as well.
             if self.rideSession is None and self.collectionOutput:
@@ -693,9 +761,15 @@ class DevicesMixin:
         self.recordingIndicator.setVisible(streaming)
         if hasattr(self, "goproTestButton"):
             self.goproTestButton.setEnabled(not streaming and not (self.goproWorker and self.goproWorker.isRunning()))
+        if hasattr(self, "gopro2TestButton"):
+            self.gopro2TestButton.setEnabled(not streaming and not (self.gopro2Worker and self.gopro2Worker.isRunning()))
         if hasattr(self, "goproDisconnectButton"):
             self.goproDisconnectButton.setEnabled(
                 not streaming and bool(self.goproWorker and self.goproWorker.isRunning())
+            )
+        if hasattr(self, "gopro2DisconnectButton"):
+            self.gopro2DisconnectButton.setEnabled(
+                not streaming and bool(self.gopro2Worker and self.gopro2Worker.isRunning())
             )
         for check in (self.useEmgCheck, self.useTrainerCheck, self.usePedalCheck, self.useGoProCheck):
             check.setEnabled(not streaming)
@@ -762,6 +836,9 @@ class DevicesMixin:
         """Start 攝影機 asynchronously once the data collection is live."""
         if not self.useGoProCheck.isChecked():
             return
+        self.beginSecondGoProRecording()
+        if not self.goproAddress:
+            return
         if self.goproRecordingStarted:
             self.appendLog("攝影機 | start skipped: app already marked the camera as recording")
             return
@@ -781,6 +858,7 @@ class DevicesMixin:
 
     def stopGoProRecording(self) -> None:
         """Request camera stop without blocking the EMG/CSV shutdown path."""
+        self.stopSecondGoProRecording()
         # A start worker now owns one persistent BLE session.  Do not open a
         # competing second connection: ask that same worker to send Stop.
         if self.goproWorker and self.goproWorker.isRunning() and self.goproWorker.action == "connect":
@@ -832,20 +910,27 @@ class DevicesMixin:
         if result.action == "verify" and hasattr(self, "goproStatusLabel"):
             self.goproStatusLabel.setText(f"已連線：{result.name}（{result.address}）；未開始錄影")
             self.goproDisconnectButton.setEnabled(True)
-        elif result.action == "start" and hasattr(self, "goproStatusLabel"):
+        elif result.action == "start" and not self.goproStartConfirmed and hasattr(self, "goproStatusLabel"):
             self.goproStatusLabel.setText("錄影指令已送出；請確認 攝影機 螢幕上的紅點／計時器")
         elif result.action == "stop" and hasattr(self, "goproStatusLabel"):
             self.goproStatusLabel.setText("已連線；攝影機 已停止錄影")
-        if self.rideSession is not None:
-            video = self.rideSession.setdefault("gopro", {})
-            video[f"{result.action}_timestamp"] = timestamp
-            video["camera_name"] = result.name
-            video["bluetooth_address"] = result.address
-            for detail in result.details:
-                if detail.startswith("Camera model: "):
-                    video["camera_model"] = detail.removeprefix("Camera model: ")
-                elif detail.startswith("Firmware revision: "):
-                    video["firmware_revision"] = detail.removeprefix("Firmware revision: ")
+        if result.action in {"start", "stop"}:
+            session = self.rideSession or self.latestRideSession
+            if session is not None:
+                video = session.setdefault("gopro", {})
+                video[f"{result.action}_timestamp"] = timestamp
+                video["camera_name"] = result.name
+                video["bluetooth_address"] = result.address
+                for detail in result.details:
+                    if detail.startswith("Camera model: "):
+                        video["camera_model"] = detail.removeprefix("Camera model: ")
+                    elif detail.startswith("Firmware revision: "):
+                        video["firmware_revision"] = detail.removeprefix("Firmware revision: ")
+                if self.rideSession is None and self.collectionOutput:
+                    try:
+                        save_session(analysisOutputPath(self.collectionOutput), session)
+                    except (OSError, ValueError) as exc:
+                        self.appendLog(f"攝影機 1 | 無法保存錄影時間：{exc}")
         self.appendLog(f"攝影機 | {result.action} 成功：{result.name}，時間 {timestamp}")
         for detail in result.details:
             self.appendLog(f"攝影機 | {detail}")
@@ -895,6 +980,119 @@ class DevicesMixin:
         if self.goproStopPending:
             self.goproStopPending = False
             QTimer.singleShot(0, self.stopGoProRecording)
+
+    def beginSecondGoProRecording(self) -> None:
+        if not self.gopro2Address:
+            return
+        if self.gopro2RecordingStarted:
+            return
+        worker = self.gopro2Worker
+        if worker and worker.isRunning() and worker.action == "connect":
+            self.gopro2StartConfirmed = False
+            self.gopro2AwaitingStartConfirmation = True
+            self.gopro2ConnectionLabel.setText("● 攝影機 2：正在啟動錄影")
+            FluentThemeManager.set_property(self.gopro2ConnectionLabel, "fluentSeverity", "warning")
+            worker.request_start()
+            self.appendLog("攝影機 2 | 已送出開始錄影指令")
+            return
+        self.gopro2StatusLabel.setText("攝影機 2 尚未配對；本次未啟動錄影")
+        self.appendLog("攝影機 2 | 尚未配對，未啟動錄影")
+
+    def stopSecondGoProRecording(self) -> None:
+        worker = self.gopro2Worker
+        if worker and worker.isRunning() and worker.action == "connect":
+            if (not self.gopro2RecordingStarted and not self.gopro2AwaitingStartConfirmation) or self.gopro2StopRequested:
+                return
+            self.gopro2StopRequested = True
+            self.gopro2AwaitingStartConfirmation = False
+            self.gopro2RecordingStarted = False
+            self.gopro2ConnectionLabel.setText("● 攝影機 2：正在停止錄影")
+            FluentThemeManager.set_property(self.gopro2ConnectionLabel, "fluentSeverity", "warning")
+            worker.request_stop()
+            self.appendLog("攝影機 2 | 已送出停止錄影指令")
+            return
+        if not self.gopro2RecordingStarted:
+            return
+        self.gopro2RecordingStarted = False
+        worker = GoProCommandWorker("stop", self.gopro2Address or None, self.gopro2Identifier or None)
+        self.gopro2Worker = worker
+        worker.completed.connect(self.secondGoProCommandCompleted)
+        worker.failed.connect(lambda message: self.secondGoProCommandFailed("stop", message))
+        worker.finished.connect(self.secondGoProCommandFinished)
+        worker.start()
+
+    def secondGoProCommandCompleted(self, result: GoProResult) -> None:
+        self.gopro2Address = result.address
+        self.settings.setValue("gopro2/address", result.address)
+        if result.wifi_ssid and result.wifi_password:
+            self.gopro2WifiSsid = result.wifi_ssid
+            self.gopro2WifiPassword = result.wifi_password
+        timestamp = result.timestamp.isoformat(timespec="milliseconds")
+        if result.action == "start":
+            self.gopro2RecordingStarted = True
+            self.setSecondGoProConnectionState(True, recording=True)
+            self.gopro2StatusLabel.setText("攝影機 2 已收到錄影指令；請確認螢幕上的紅點")
+            if self.gopro2StartConfirmed:
+                self.setSecondGoProRecordingConfirmed()
+        elif result.action == "stop":
+            self.gopro2RecordingStarted = False
+            self.gopro2AwaitingStartConfirmation = False
+            self.gopro2StopRequested = False
+            self.setSecondGoProConnectionState(True)
+            self.gopro2StatusLabel.setText("攝影機 2 已停止錄影")
+        else:
+            self.setSecondGoProConnectionState(True)
+            self.gopro2StatusLabel.setText(f"已連線：{result.name}（{result.address}）")
+            self.gopro2DisconnectButton.setEnabled(True)
+        if result.action in {"start", "stop"}:
+            session = self.rideSession or self.latestRideSession
+            if session is not None:
+                video = session.setdefault("gopro2", {})
+                video[f"{result.action}_timestamp"] = timestamp
+                video["camera_name"] = result.name
+                video["bluetooth_address"] = result.address
+                for detail in result.details:
+                    if detail.startswith("Camera model: "):
+                        video["camera_model"] = detail.removeprefix("Camera model: ")
+                    elif detail.startswith("Firmware revision: "):
+                        video["firmware_revision"] = detail.removeprefix("Firmware revision: ")
+                if self.rideSession is None and self.collectionOutput:
+                    try:
+                        save_session(analysisOutputPath(self.collectionOutput), session)
+                    except (OSError, ValueError) as exc:
+                        self.appendLog(f"攝影機 2 | 無法保存錄影時間：{exc}")
+        self.appendLog(f"攝影機 2 | {result.action} 成功：{result.name}，時間 {timestamp}")
+
+    def secondGoProDiagnostic(self, message: str) -> None:
+        self.appendLog(f"攝影機 2 | {message}")
+        if message.strip().endswith("02 01 00") and self.gopro2AwaitingStartConfirmation:
+            self.gopro2StartConfirmed = True
+            if self.gopro2RecordingStarted:
+                self.setSecondGoProRecordingConfirmed()
+
+    def setSecondGoProRecordingConfirmed(self) -> None:
+        self.gopro2ConnectionLabel.setText("● 攝影機 2：錄影中（已確認）")
+        FluentThemeManager.set_property(self.gopro2ConnectionLabel, "fluentSeverity", "success")
+        self.gopro2StatusLabel.setText("攝影機 2 錄影中；已收到快門成功回覆")
+
+    def secondGoProCommandFailed(self, action: str, message: str) -> None:
+        self.gopro2RecordingStarted = False
+        self.gopro2AwaitingStartConfirmation = False
+        self.gopro2StopRequested = False
+        self.setSecondGoProConnectionState(False)
+        self.gopro2DisconnectButton.setEnabled(False)
+        self.gopro2StatusLabel.setText(f"攝影機 2 {action} 失敗：{message}")
+        self.appendLog(f"攝影機 2 | {action} 失敗，其他資料收集持續進行：{message}")
+
+    def secondGoProCommandFinished(self) -> None:
+        worker, self.gopro2Worker = self.gopro2Worker, None
+        self.gopro2StopRequested = False
+        if worker:
+            worker.deleteLater()
+            if worker.action == "connect" and not self.gopro2RecordingStarted:
+                self.setSecondGoProConnectionState(False)
+                self.gopro2DisconnectButton.setEnabled(False)
+        self.gopro2TestButton.setEnabled(not self.streamWorker and not self.bikeOnlySession and not self.gopro2RecordingStarted)
 
     def beginTrainerRecording(self) -> None:
         self.beginCollectionDistance()
@@ -1042,6 +1240,7 @@ class DevicesMixin:
         self.assignTrainerButton.setEnabled(True)
         self.assignPedalButton.setEnabled(True)
         self.assignGoProButton.setEnabled(True)
+        self.assignGoPro2Button.setEnabled(True)
         self.appendLog(f"Device selected | {label}")
 
     def assignSelectedScannedDevice(self, role: str) -> None:
@@ -1061,11 +1260,35 @@ class DevicesMixin:
             self.pedalDevices.addItem(label, address)
             self.pedalDevices.setCurrentIndex(0)
         elif role == "攝影機":
+            if address == self.gopro2Address:
+                QMessageBox.warning(self, "攝影機", "這台已設定為攝影機 2。")
+                return
+            if self.goproWorker and self.goproWorker.isRunning():
+                QMessageBox.warning(self, "攝影機", "請先中斷攝影機 1，再更換裝置。")
+                return
             self.goproAddress = address
+            self.goproWifiSsid = None
+            self.goproWifiPassword = None
             suffix = name.rsplit(" ", 1)[-1]
             self.goproIdentifier = suffix if suffix.isdigit() else ""
             self.settings.setValue("gopro/address", address)
             self.settings.setValue("gopro/identifier", self.goproIdentifier)
             self.setGoProConnectionState(False)
             self.goproStatusLabel.setText(f"已選擇：{label}；可按「測試攝影機連線」")
+        elif role == "攝影機 2":
+            if address == self.goproAddress:
+                QMessageBox.warning(self, "攝影機 2", "這台已設定為攝影機 1。")
+                return
+            if self.gopro2Worker and self.gopro2Worker.isRunning():
+                QMessageBox.warning(self, "攝影機 2", "請先中斷攝影機 2，再更換裝置。")
+                return
+            self.gopro2Address = address
+            self.gopro2WifiSsid = None
+            self.gopro2WifiPassword = None
+            suffix = name.rsplit(" ", 1)[-1]
+            self.gopro2Identifier = suffix if suffix.isdigit() else ""
+            self.settings.setValue("gopro2/address", address)
+            self.settings.setValue("gopro2/identifier", self.gopro2Identifier)
+            self.setSecondGoProConnectionState(False)
+            self.gopro2StatusLabel.setText(f"已選擇：{label}；可按「配對並測試攝影機 2」")
         self.appendLog(f"Device assignment | {role}: {label}")

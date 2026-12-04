@@ -1126,14 +1126,18 @@ body {
   }
 }
 
-/* Keep the dashboard footer after its content, including the empty state. */
+/* Keep the shared footer fixed across the dashboard as well as inner pages. */
 body.home-page {
-  padding-bottom: 0;
+  padding-bottom: 44px;
 }
 
 body.home-page .site-footer {
-  position: static;
-  margin-top: auto;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1020;
+  margin-top: 0;
 }
 
 .dashboard-record-list .dashboard-record-empty {

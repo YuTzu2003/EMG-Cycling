@@ -2650,9 +2650,10 @@ details summary {
 .angle-chart-controls {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 12px;
     max-width: 560px;
-    margin: -4px 0 16px;
+    margin: -4px 0 16px auto;
 }
 
 .angle-chart-controls label {
@@ -4063,6 +4064,8 @@ body {
 .session-sidebar {
     position: sticky;
     top: 88px;
+    max-height: calc(100dvh - 88px - 44px);
+    overflow-y: auto;
     padding: 21px
 }
 
@@ -4313,7 +4316,9 @@ body {
     }
 
     .session-sidebar {
-        position: static
+        position: static;
+        max-height: none;
+        overflow: visible
     }
 
     .session-filter-form {
@@ -4486,6 +4491,7 @@ body {
     flex: none;
     width: 100%;
     max-width: none;
+    height: 44px;
     min-height: 40px;
     margin: 0;
     padding-top: 11px;

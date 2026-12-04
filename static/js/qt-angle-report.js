@@ -45,7 +45,7 @@
   };
   const toolbox = (instance, title) => window.EmgCharts.toolbox(instance, title);
   const line = (title, series, instance, yName = '%', max = 105) => ({
-    title: { show: false },
+    title: { text: title, left: 'center' },
     toolbox: toolbox(instance, title),
     tooltip: { trigger: 'axis' }, legend: { type: 'scroll', top: 62 },
     grid: { left: 75, right: 28, top: 105, bottom: 65, containLabel: true },
@@ -80,6 +80,7 @@
       const profiles = data.profiles || [];
       const cycles = data.cycles || [];
       if (!summary.length) return;
+      const sectionTitle = document.querySelector('.angle-view-content')?.dataset.sectionTitle || '';
       const byChannel = (channel, phase) => rowsBy(profiles, channel, phase);
       const phaseKey = `angle-phase:${location.pathname}`;
       const selectedPhase = () => Number(sessionStorage.getItem(phaseKey) || 0);
@@ -97,7 +98,7 @@
         for (const [instance, field, title, unit] of [[rmsChart, 'rms_change_percent', 'RMS 變化（後段比前段）', '%'], [mdfChart, 'mdf_change_hz', 'MDF 變化（後段減前段）', 'Hz']]) {
           if (!instance) continue;
           instance.setOption({
-            title: { show: false },
+            title: { text: `${sectionTitle}（${field === 'rms_change_percent' ? 'RMS' : 'MDF'}）`, left: 'center' },
             toolbox: toolbox(instance, title), tooltip: { trigger: 'axis' },
             legend: { top: 42 }, grid: { left: 65, right: 25, top: 78, bottom: 76, containLabel: true },
             xAxis: { type: 'category', data: labels, axisLabel: { interval: 0, formatter: value => value.replace('\n', '\n') } },
@@ -124,7 +125,7 @@
           });
           const title = `${muscle}：逐圈 ${field === 'rms_uv' ? 'RMS' : 'MDF'} 趨勢`;
           instance.setOption({
-            title: { show: false },
+            title: { text: `${sectionTitle}（${field === 'rms_uv' ? 'RMS' : 'MDF'}）`, left: 'center' },
             toolbox: toolbox(instance, title),
             tooltip: { trigger: 'axis' }, legend: { top: 58 }, grid: { left: 65, right: 24, top: 94, bottom: 60, containLabel: true },
             xAxis: { type: 'value', name: '踩踏圈數', min: 1, nameLocation: 'middle', nameGap: 32 },
@@ -135,7 +136,7 @@
 
       const detailSelect = document.getElementById('angle-detail-muscle');
       if (detailSelect) {
-        summary.forEach(row => detailSelect.add(new Option(`${row.location_zh} (${row.muscle}) · ${row.channel_label}`, row.channel)));
+        summary.forEach(row => detailSelect.add(new Option(`${row.location_zh} (${row.muscle})`, row.channel)));
         const saved = sessionStorage.getItem(`angle-muscle:${location.pathname}`);
         if (saved && summary.some(row => row.channel === saved)) detailSelect.value = saved;
         const draw = () => {
@@ -149,7 +150,7 @@
           }));
           series[0].markLine.data.push({ xAxis: selectedPhase(), lineStyle: { type: 'dotted', color: '#555555' } });
           const detailChart = chart('angle-detail-chart');
-          detailChart?.setOption(line(`${entry.location_zh}｜RMS ${signed(entry.rms_change_percent)}%｜峰值相位 ${entry.peak_angle_start.toFixed(0)}° → ${entry.peak_angle_end.toFixed(0)}°（${signed(entry.peak_angle_shift, 0)}°）`, series, detailChart), true);
+          detailChart?.setOption(line(sectionTitle, series, detailChart), true);
         };
         detailSelect.addEventListener('change', draw); draw();
       }
@@ -167,7 +168,7 @@
           document.getElementById('angle-phase-description').textContent = `${data.angle_label} ${degree}°｜後段相對活化最高：${highestEnd.location_zh}（${highestEnd.channel_label}）${Math.round(highestEnd.end)}%；前段相對活化最高：${highestStart.location_zh}（${highestStart.channel_label}）${Math.round(highestStart.start)}%。藍色為前段、紅色為後段。此為各肌肉內的相對 EMG 活化，不代表哪條肌肉實際最費力。`;
           const phaseChart = chart('angle-phase-chart');
           phaseChart?.setOption({
-            title: { show: false },
+            title: { text: sectionTitle, left: 'center' },
             toolbox: toolbox(phaseChart, `${degree}° 肌肉相對 EMG 活化`),
             tooltip: { trigger: 'axis' }, legend: { top: 42 }, grid: { left: 260, right: 28, top: 80, bottom: 56, containLabel: true },
             xAxis: { type: 'value', min: 0, max: 105, name: '相對自身參考值（%）', nameLocation: 'middle', nameGap: 32 },
@@ -188,7 +189,7 @@
         const matrix = profiles.filter(row => row.phase === 'all').map(row => [binIndex.get(row.angle_bin_center), channelIndex.get(row.channel), finite(row.mean_percent)])
           .filter(row => row[0] != null && row[1] != null && row[2] != null);
         heatmap.setOption({
-          title: { show: false },
+          title: { text: sectionTitle, left: 'center' },
           toolbox: toolbox(heatmap, '全肌肉角度熱圖'),
           tooltip: { formatter: item => `${name(summary[item.value[1]])}<br>${bins[item.value[0]]}°：${item.value[2].toFixed(1)}%` },
           grid: { left: 260, right: 35, top: 66, bottom: 82, containLabel: true },
@@ -214,7 +215,7 @@
         for (const [side, id] of [['L', 'angle-profile-left'], ['R', 'angle-profile-right']]) {
           const instance = chart(id); if (!instance) continue;
           const entry = summary.find(row => row.muscle === muscle && row.side === side);
-          instance.setOption(entry ? line(`${entry.location_zh} ${entry.channel_label}  |  RMS ${signed(entry.rms_change_percent)}%`,
+          instance.setOption(entry ? line(`${sectionTitle}（${side === 'L' ? '左' : '右'}）`,
             [chartSeries(byChannel(entry.channel, 'start'), 'start', '前段'), chartSeries(byChannel(entry.channel, 'end'), 'end', '後段')], instance, '相對活化（%）') : {
             title: { show: false }, series: [], xAxis: {}, yAxis: {},
           }, true);
@@ -235,7 +236,7 @@
             polarTools.top = 88;
             polarTools.right = 10;
             polarChart?.setOption({
-              title: { show: false },
+              title: { text: name(row), left: 'center' },
               toolbox: polarTools,
               legend: { top: 58, left: 'center', itemGap: 24 }, tooltip: { trigger: 'item' },
               polar: { center: ['50%', '63%'], radius: '48%' },
@@ -283,7 +284,7 @@
             ]
           };
           instance.setOption({
-            title: { show: false },
+            title: { text: `${sectionTitle}（${side === 'L' ? '左' : '右'}）`, left: 'center' },
             toolbox: toolbox(instance, entry ? `${entry.location_zh}逐圈角度活化` : `${side}逐圈角度活化`),
             tooltip: { trigger: 'axis' }, legend: { type: 'scroll', top: 62 }, grid: { left: 55, right: 25, top: 103, bottom: 65, containLabel: true },
             xAxis: { type: 'value', min: 1, name: '踩踏圈數', nameLocation: 'middle', nameGap: 32 },
