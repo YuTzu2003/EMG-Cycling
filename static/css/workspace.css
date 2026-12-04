@@ -11,7 +11,6 @@
   --subject-primary-hover: #0b5ed7;
   --subject-primary-hover-border: #0a58ca;
   --subject-primary-active-border: #0a53be;
-  --record-label-color: #3c5a73;
   --brand-muted: #000000;
   --brand-ink-inverse: #ffffff;
   --brand-nav-surface: rgba(255, 255, 255, .96);
@@ -36,6 +35,12 @@
   --control-padding-block: .625rem;
   --control-padding-inline: 1rem;
   --font-body: var(--bs-body-font-family);
+  --session-source-import-surface: #e5e7eb;
+  --session-source-import-border: #cbd0d6;
+  --session-source-import-ink: #000000;
+  --session-source-qt-surface: #1d7a50;
+  --session-source-qt-border: #1d7a50;
+  --session-source-qt-ink: #ffffff;
 }
 
 html {
@@ -4363,7 +4368,6 @@ body.users-page {
   overflow-wrap: anywhere;
 }
 
-.session-record-label,
 .session-record-facts dt {
   color: var(--brand-charcoal);
   font-size: .9rem;
@@ -4453,14 +4457,6 @@ body.users-page {
 
 .page-shell--sessions .session-record-person h4 {
   margin: 0 0 4px;
-}
-
-.page-shell--sessions .session-record-item {
-  display: inline-block;
-  margin-left: 10px;
-  color: var(--brand-charcoal);
-  font-size: .9rem;
-  overflow-wrap: anywhere;
 }
 
 .page-shell--sessions .session-record-facts {
@@ -4560,7 +4556,7 @@ body.users-page {
   display: flex;
   grid-column: auto;
   grid-row: auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-start;
   gap: 6px 16px;
   padding: 0;
@@ -4609,6 +4605,10 @@ body.users-page {
     grid-row: 1;
   }
 
+  .page-shell--sessions .session-record-facts {
+    flex-wrap: wrap;
+  }
+
   .page-shell--sessions .session-record-actions {
     grid-column: 1;
     grid-row: 3;
@@ -4640,14 +4640,6 @@ body.users-page {
 .page-shell--sessions .session-record-id {
   font-size: .875rem;
   font-weight: 500;
-}
-
-.page-shell--sessions .session-record-item {
-  margin-left: 8px;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: var(--brand-mint-soft);
-  font-size: .82rem;
 }
 
 .page-shell--sessions .session-record-facts {
@@ -4704,10 +4696,6 @@ body.users-page {
   line-height: 1.4;
 }
 
-.page-shell--sessions .session-record-item {
-  vertical-align: middle;
-}
-
 .page-shell--sessions .session-record-facts {
   row-gap: 8px;
 }
@@ -4741,11 +4729,6 @@ body.users-page {
 .page-shell--sessions .session-record-row {
   border-color: var(--brand-rule);
   border-left: 3px solid var(--brand-mint-deep);
-}
-
-.page-shell--sessions .session-record-item {
-  background: var(--brand-mint-soft);
-  color: var(--brand-charcoal);
 }
 
 @container (max-width: 680px) {
@@ -4787,13 +4770,16 @@ body.users-page {
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  border: 1px solid var(--brand-rule);
+  border: 1px solid var(--brand-charcoal);
   border-radius: 6px;
-  background: var(--brand-paper);
+  background: var(--brand-charcoal);
 }
 
 .page-shell--sessions .session-record-facts dt {
-  color: var(--record-label-color);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--brand-paper);
   font-size: .8125rem;
   font-weight: 700;
 }
@@ -4804,8 +4790,8 @@ body.users-page {
 
 .page-shell--sessions .session-record-facts dd {
   padding-left: 8px;
-  border-left: 1px solid var(--brand-rule);
-  color: var(--brand-charcoal);
+  border-left: 1px solid rgba(255, 255, 255, .45);
+  color: var(--brand-paper);
   font-size: .875rem;
   font-weight: 650;
 }
@@ -4841,4 +4827,32 @@ body.users-page {
 .page-shell--sessions .session-record-side {
   position: relative;
   z-index: 2;
+}
+
+/* Source badge: kept separate from the shared black metadata pill. */
+.page-shell--sessions .session-record-facts > div.session-record-source {
+  flex: 0 0 auto;
+  border: 1px solid var(--session-source-import-border);
+  border-radius: 6px;
+  background: var(--session-source-import-surface);
+  color: var(--session-source-import-ink);
+}
+
+.page-shell--sessions .session-record-facts > div.session-record-source > dt,
+.page-shell--sessions .session-record-facts > div.session-record-source > dd {
+  color: inherit;
+}
+
+.page-shell--sessions .session-record-facts > div.session-record-source > dd {
+  border-left-color: var(--session-source-import-border);
+}
+
+.page-shell--sessions .session-record-facts > div.session-record-source[data-source="qt"] {
+  border-color: var(--session-source-qt-border);
+  background: var(--session-source-qt-surface);
+  color: var(--session-source-qt-ink);
+}
+
+.page-shell--sessions .session-record-facts > div.session-record-source[data-source="qt"] > dd {
+  border-left-color: color-mix(in srgb, var(--session-source-qt-ink) 45%, transparent);
 }

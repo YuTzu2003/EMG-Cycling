@@ -57,8 +57,19 @@
         class="session-record-row {{ 'session-record-row--qt' if row.source == 'qt' else 'session-record-row--csv' }}">
         <a class="session-card-link" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}" aria-label="查看 {{ row.name or '受測者' }} 的測試分析"></a>
         <div class="session-record-info">
-          <div class="session-record-person"><div><h4>{{ row.name or '未命名受測者' }}</h4>{% if row.test_item %}<span class="session-record-item">{{ row.test_item }}</span>{% endif %}</div></div>
-          <dl class="session-record-facts"><div><dt>收集者</dt><dd>{{ row.collector_name or '未記錄' }}</dd></div><div><dt>收集日期</dt><dd>{{ day|replace('-', '/') if day else '未記錄' }}</dd></div><div><dt>收集時間</dt><dd>{{ row.started_at[11:19] if row.started_at and row.started_at|length >= 19 else '未記錄' }}</dd></div><div><dt>測試時長</dt><dd>{{ row.duration_label }}</dd></div></dl>
+          <div class="session-record-person"><div><h4>{{ row.name or '未命名受測者' }}</h4></div></div>
+          <dl class="session-record-facts">
+            {% if row.test_item %}
+            <div class="session-record-source" data-source="{{ 'qt' if row.source == 'qt' else 'import' }}">
+              <dt>測試項目</dt>
+              <dd>{{ row.test_item }}</dd>
+            </div>
+            {% endif %}
+            <div><dt>收集者</dt><dd>{{ row.collector_name or '未記錄' }}</dd></div>
+            <div><dt>收集日期</dt><dd>{{ day|replace('-', '/') if day else '未記錄' }}</dd></div>
+            <div><dt>收集時間</dt><dd>{{ row.started_at[11:19] if row.started_at and row.started_at|length >= 19 else '未記錄' }}</dd></div>
+            <div><dt>測試時長</dt><dd>{{ row.duration_label }}</dd></div>
+          </dl>
         </div>
         {% if row.emg_count == 0 and row.baseline_count > 0 %}<small class="session-record-note">基準測試：已儲存 {{ row.baseline_count }} 個肌肉基準值。</small>{% elif row.source == 'qt' and row.emg_count == 0 %}<small class="session-record-note">此筆尚無 EMG 時間序列或基準值資料。</small>{% endif %}
         <div class="session-record-side"><span class="session-record-id" aria-label="受測者編號末五碼">{{ row.patient_id_suffix or '—' }}</span><div class="session-record-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
