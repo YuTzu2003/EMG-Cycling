@@ -1,8 +1,9 @@
 {% extends 'base.html' %}
 {% block title %}踩踏角度分析{% endblock %}
 {% block content %}
-<div class="analysis-page-actions analysis-page-actions-right"><button class="btn btn-dark" type="button" data-bs-toggle="modal" data-bs-target="#angle-advanced-modal">進階設定</button><a class="btn btn-secondary" data-history-back
-        href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">← 返回分析頁</a><a
+<div class="analysis-page-actions analysis-page-actions-right"><button class="btn btn-dark" type="button"
+        data-bs-toggle="modal" data-bs-target="#angle-advanced-modal">進階設定</button><a class="btn btn-secondary"
+        data-history-back href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">← 返回分析頁</a><a
         class="btn btn-dark" data-angle-pdf
         href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a></div>
 {% if database_result %}
@@ -11,8 +12,8 @@
 <div class="alert alert-warning">此測試未保存 EMG 與踏板角度原始 CSV，且資料庫資料不足以重建相對踩踏相位。</div>
 {% endif %}
 {% if analysis_error %}<div class="alert alert-warning">無法自動完成角度分析：{{ analysis_error }}</div>{% endif %}
-<form method="post" id="angle-settings-form" class="surface form-panel mb-4 angle-settings-form"><input type="hidden" name="csrf"
-        value="{{ csrf_token }}">
+<form method="post" id="angle-settings-form" class="surface form-panel mb-4 angle-settings-form"><input type="hidden"
+        name="csrf" value="{{ csrf_token }}">
     <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
         <div>
             <h2>分析範圍</h2>
@@ -20,7 +21,8 @@
         </div><button class="btn btn-dark" {% if not can_analyze %}disabled{% endif %}>重新分析</button>
     </div>
     <div class="form-check form-switch mt-4"><input class="form-check-input" type="checkbox" role="switch"
-            id="automatic-range" name="automatic_range" {% if settings_values.automatic_range %}checked{% endif %}><label class="form-check-label" for="automatic-range">自動選取前後段比較時間</label></div>
+            id="automatic-range" name="automatic_range" {% if settings_values.automatic_range %}checked{% endif
+            %}><label class="form-check-label" for="automatic-range">自動選取前後段比較時間</label></div>
     <div class="row g-3 mt-1 manual-range">
         <div class="col-6 col-md-3"><label class="form-label">前段開始 / 秒</label><input class="form-control" type="number"
                 name="start_a" value="{{ settings_values.start_a }}" step="0.1" required></div>
@@ -49,18 +51,38 @@
             </div>
             <div class="col-md-6">
                 <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" role="switch"
-                        id="auto-offset" name="auto_offset" {% if settings_values.auto_offset %}checked{% endif %}><label class="form-check-label" for="auto-offset">依角度資料自動估計起點偏移</label></div>
+                        id="auto-offset" name="auto_offset" {% if settings_values.auto_offset %}checked{% endif
+                        %}><label class="form-check-label" for="auto-offset">依角度資料自動估計起點偏移</label></div>
             </div>
         </div>
     </details>
 </form>
-<div class="modal fade" id="angle-advanced-modal" tabindex="-1" aria-labelledby="angle-advanced-title" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><div><h2 class="modal-title fs-5" id="angle-advanced-title">角度分析進階設定</h2><p class="text-secondary small mb-0">設定會在按下「重新分析」後套用。</p></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button></div><div class="modal-body"><div id="angle-advanced-modal-fields"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">完成設定</button></div></div></div></div>
+<div class="modal fade" id="angle-advanced-modal" tabindex="-1" aria-labelledby="angle-advanced-title"
+    aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title fs-5" id="angle-advanced-title">角度分析進階設定</h2>
+                    <p class="text-secondary small mb-0">設定會在按下「重新分析」後套用。</p>
+                </div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="modal-body">
+                <div id="angle-advanced-modal-fields"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary"
+                    data-bs-dismiss="modal">完成設定</button></div>
+        </div>
+    </div>
+</div>
 {% if database_result %}<section class="surface form-panel mb-4">
     <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
         <div>
             <h2>資料庫相位估算</h2>
-            <p class="text-secondary mb-0">前段 {{ database_result.start[0] }}–{{ database_result.start[1] }} 秒；後段 {{ database_result.end[0] }}–{{ database_result.end[1] }} 秒；{{ database_result.bins }} 個角度區間。</p>
-        </div><select id="database-angle-muscle" class="form-select angle-muscle-select">{% for item in database_result.profiles %}<option value="{{ item.slot }}">{{ item.name }}</option>{% endfor %}</select>
+            <p class="text-secondary mb-0">前段 {{ database_result.start[0] }}–{{ database_result.start[1] }} 秒；後段 {{
+                database_result.end[0] }}–{{ database_result.end[1] }} 秒；{{ database_result.bins }} 個角度區間。</p>
+        </div><select id="database-angle-muscle" class="form-select angle-muscle-select">{% for item in
+            database_result.profiles %}<option value="{{ item.slot }}">{{ item.name }}</option>{% endfor %}</select>
     </div>
     <div id="database-angle-chart" class="qt-chart angle-database-chart"></div>
     <script id="database-angle-profiles" type="application/json">{{ database_result.profiles|tojson }}</script>
@@ -76,7 +98,8 @@
             </tr>
         </thead>
         <tbody>{% for item in database_result.summary %}<tr>
-                <td><strong>S{{ '%02d'|format(item.slot|int) }}</strong><small class="d-block text-secondary">{{ item.name }}</small></td>
+                <td><strong>S{{ '%02d'|format(item.slot|int) }}</strong><small class="d-block text-secondary">{{
+                        item.name }}</small></td>
                 <td>{{ '%.3f mV'|format(item.early) if item.early is not none else '—' }}</td>
                 <td>{{ '%.3f mV'|format(item.late) if item.late is not none else '—' }}</td>
                 <td>{{ '%+.3f mV'|format(item.delta) if item.delta is not none else '—' }}</td>
@@ -92,7 +115,8 @@
         <h2>前後段角度曲線</h2>
     </div>
 </section>
-<div class="profile-grid">{{ result.profile_charts }}</div>{% for key, title in [('summary','前後段完整統計'),('profiles','逐角度肌肉訊號'),('cycles','逐圈量測資料')] %}<section class="section-head">
+<div class="profile-grid">{{ result.profile_charts }}</div>{% for key, title in
+[('summary','前後段完整統計'),('profiles','逐角度肌肉訊號'),('cycles','逐圈量測資料')] %}<section class="section-head">
     <div>
         <h2>{{ title }}</h2>
     </div>
@@ -106,16 +130,17 @@
     <pre class="json-block mb-0">{{ result.settings_sync_json }}</pre>
 </div>{% endif %}
 {% endblock %}
-{% block scripts %}<script>
-  const advancedSettings = document.querySelector('.angle-advanced');
-  const advancedModalFields = document.getElementById('angle-advanced-modal-fields');
-  if (advancedSettings && advancedModalFields) {
-    advancedSettings.querySelectorAll('input, select, textarea').forEach((field) => {
-      field.setAttribute('form', 'angle-settings-form');
-    });
-    Array.from(advancedSettings.children).forEach((element) => {
-      if (element.tagName !== 'SUMMARY') advancedModalFields.appendChild(element);
-    });
-    advancedSettings.remove();
-  }
+{% block scripts %}
+<script>
+    const advancedSettings = document.querySelector('.angle-advanced');
+    const advancedModalFields = document.getElementById('angle-advanced-modal-fields');
+    if (advancedSettings && advancedModalFields) {
+        advancedSettings.querySelectorAll('input, select, textarea').forEach((field) => {
+            field.setAttribute('form', 'angle-settings-form');
+        });
+        Array.from(advancedSettings.children).forEach((element) => {
+            if (element.tagName !== 'SUMMARY') advancedModalFields.appendChild(element);
+        });
+        advancedSettings.remove();
+    }
 </script>{% endblock %}

@@ -489,7 +489,7 @@ def session_detail(session_id: str):
     if found is None:
         abort(404)
     record, document = found
-    selected_view = request.args.get("view", "pedal")
+    selected_view = request.args.get("view", "emg")
     if selected_view not in {"pedal", "emg", "angle", "files"}:
         abort(404)
     angle_sections = (
@@ -612,6 +612,7 @@ def session_detail(session_id: str):
                            emg_sample_count=len(document.get("emg", [])),
                            pedal_sample_count=len(document.get("pedal", [])),
                            trainer_sample_count=len(document.get("trainer", [])),
+                           patient_gender=(document.get("subject") or {}).get("gender"),
                            test_duration_label=_duration_label(record.get("duration_seconds") if not document.get("emg") and document.get("baselines") else (result or {}).get("duration_s")),
                            baseline_records=document.get("baselines", {}),
                            emg_channel_names=emg_channel_names, emg_baseline_info=emg_baseline_info, angle_result=angle_result,

@@ -67,31 +67,6 @@ body {
   text-align: center;
 }
 
-/* Existing Bootstrap warning buttons use the active blue system signal. */
-.btn-warning {
-  --bs-btn-color: var(--brand-paper);
-  --bs-btn-bg: var(--brand-mint-deep);
-  --bs-btn-border-color: var(--brand-mint-deep);
-  --bs-btn-hover-color: var(--brand-paper);
-  --bs-btn-hover-bg: var(--brand-mint);
-  --bs-btn-hover-border-color: var(--brand-mint);
-  --bs-btn-active-color: var(--brand-paper);
-  --bs-btn-active-bg: var(--brand-mint-deep);
-  --bs-btn-active-border-color: var(--brand-mint-deep);
-}
-
-.btn-primary {
-  --bs-btn-color: var(--brand-paper);
-  --bs-btn-bg: var(--brand-mint-deep);
-  --bs-btn-border-color: var(--brand-mint-deep);
-  --bs-btn-hover-color: var(--brand-paper);
-  --bs-btn-hover-bg: var(--brand-charcoal);
-  --bs-btn-hover-border-color: var(--brand-charcoal);
-  --bs-btn-active-color: var(--brand-paper);
-  --bs-btn-active-bg: var(--brand-charcoal);
-  --bs-btn-active-border-color: var(--brand-charcoal);
-}
-
 .site-brand {
   display: inline-flex;
   align-items: center;
@@ -4004,16 +3979,6 @@ body.users-page {
     animation-duration: .01ms !important;
     transition-duration: .01ms !important;
   }
-}
-
-/* Shared action colours and the latest management/home refinements. */
-.btn-info {
-  --bs-btn-color: #001824;
-  --bs-btn-bg: #86d7f1;
-  --bs-btn-border-color: #86d7f1;
-  --bs-btn-hover-color: #001824;
-  --bs-btn-hover-bg: #a7e5f7;
-  --bs-btn-hover-border-color: #a7e5f7;
 }
 
 .page-shell--users .user-directory-search {
