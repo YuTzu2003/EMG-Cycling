@@ -58,4 +58,11 @@
     const messages = JSON.parse(document.getElementById('app-notifications')?.textContent || '[]');
     for (const [category, message] of messages) await notify(message, category);
   });
+
+  // 從瀏覽器上一頁／下一頁快取（bfcache）還原的頁面可能顯示過期內容：
+  // 例如剛刪掉的測試又出現、或清單暫時空白要重新整理才正常。偵測到還原
+  // 就強制重新載入，讓畫面永遠與伺服器一致。
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) window.location.reload();
+  });
 })();

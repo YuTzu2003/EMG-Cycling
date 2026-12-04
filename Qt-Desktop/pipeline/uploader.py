@@ -183,15 +183,6 @@ def upload_session(config: UploadConfig, *, patient_code: str,
                    files: dict[str, Path], capture_id: str | None = None,
                    baselines: dict | None = None,
                    action_type: str | None = None) -> dict:
-    """上傳一次測試的原始 CSV。
-
-    ``baselines`` 是本次套用的基準值（``{slot: BaselineRecord}``）。帶上去伺服器
-    才能算偏離百分比與警示色，也才會存進 ``session_baseline`` 供下次取用。
-    ``action_type`` 是臨床動作類型（如「EMG 20 秒基準」）。
-
-    回傳伺服器的 JSON，``status`` 為 ``stored``（已入庫）或 ``exists``（之前已傳過）。
-    失敗一律丟 ``UploadError``；本地檔案不會被動到。
-    """
     if not config.is_complete:
         raise UploadError("尚未設定伺服器網址或裝置 token。")
     patient_code = (patient_code or "").strip()

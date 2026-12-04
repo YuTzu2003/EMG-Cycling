@@ -1,7 +1,7 @@
 from __future__ import annotations
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
 class FluentThemeManager(QObject):
     themeChanged = Signal()
@@ -60,6 +60,10 @@ class FluentThemeManager(QObject):
         palette.setColor(QPalette.ColorRole.ToolTipText, QColor(t["text_primary"]))
         palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(t["text_disabled"]))
         self.app.setPalette(palette)
+        # Windows 11 can leak its native (often dark) tooltip past the app
+        # stylesheet. Force QToolTip to use the themed light/dark palette so
+        # the text stays readable in both modes.
+        QToolTip.setPalette(palette)
         self.app.setStyleSheet(self._qss(t))
         self.themeChanged.emit()
 
@@ -67,7 +71,7 @@ class FluentThemeManager(QObject):
     def _qss(t: dict[str, str]) -> str:
         return f"""
         QWidget {{ color: {t['text_primary']}; font-family: 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Segoe UI', sans-serif; font-size: 12px; }}
-        QToolTip {{ background: {t['surface_background']}; color: {t['text_primary']}; border: 1px solid {t['border_primary']}; padding: 4px 6px; }}
+        QToolTip {{ background-color: {t['surface_background']}; color: {t['text_primary']}; border: 1px solid {t['border_primary']}; border-radius: 4px; padding: 5px 8px; font-size: 12px; }}
         QMainWindow, QWidget#root {{ background: {t['window_background']}; }}
         QTabWidget::pane {{ background: {t['window_background']}; border: 1px solid {t['border_primary']}; border-radius: 6px; top: -1px; }}
         QLabel {{ background: transparent; }}

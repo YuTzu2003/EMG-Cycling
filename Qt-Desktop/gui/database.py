@@ -368,8 +368,8 @@ class DatabaseMixin:
         收集端不連資料庫，所以沒有「直接從資料庫刪除」這件事。沒上傳過的測試
         捨棄後就不會進伺服器；已經上傳過的，請在網站上刪除那筆測試。
         """
-        self.appendLog(f"已捨棄本次測試（{test_id}）；本機原始檔保留。"
-                       "若這次已上傳過，請到網站刪除該筆測試。")
+        self.appendLog(f"已捨棄本次測試（{test_id}）；本機原始檔已一併清除。"
+                       "若這次先前已上傳過，請到網站刪除該筆測試。")
 
     def discardDatabaseRecording(self, active_writer: bool) -> None:
         """Discard active rows, or wait until a completed writer has drained."""

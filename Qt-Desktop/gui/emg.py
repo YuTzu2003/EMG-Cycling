@@ -296,7 +296,7 @@ class EmgMixin:
         if skipped:
             warning += f"\n另有 {len(skipped)} 筆未套用（名稱、品質或量測資訊不符）。"
         if not legacy:
-            warning += "\n原量測設定會保留；與目前設定不相容時，程式不會進行偏離比較。"
+            warning += "\n原量測設定會保留；與目前設定不同時仍會計算偏離，但會標記為「基準不相容」供臨床判讀。"
         if QMessageBox.question(self, "確認套用伺服器基準", warning) != QMessageBox.StandardButton.Yes:
             return
 
@@ -517,7 +517,7 @@ class EmgMixin:
                         compatible = record is not None and self.baselineManager.compatible(
                             record, self.mappingIdentity(channel), self.sensorSerials.get(channel + 1, "Unknown SID"),
                             self.currentSampleRate, self.filterSettings)
-                        comparison = compare_rms(current, record.rms_mv if compatible else None)
+                        comparison = compare_rms(current, record.rms_mv if record is not None else None)
                         if record is not None and not compatible:
                             comparison["quality"] = "基準不相容"
                         add_point(self.rideSession, "emg", {"time_s": stamp, "slot": channel + 1,
@@ -534,7 +534,7 @@ class EmgMixin:
                                 alert = "NORMAL"
                         self.databaseAddSample("emg", stamp, {
                             "muscle_name": f"{mapping.chinese_name} ({mapping.abbreviation})",
-                            "rms_mv": current, "base_rms_mv": record.rms_mv if compatible and record else None,
+                            "rms_mv": current, "base_rms_mv": record.rms_mv if record else None,
                             "deviation_pct": percent, "alert_status": alert,
                             "quality_status": comparison.get("quality", "VALID")})
         self.sampleLabel.setText(f"{len(self.histories[activeChannels[0]]):,} samples in view")

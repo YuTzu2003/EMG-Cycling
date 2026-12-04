@@ -202,7 +202,7 @@ class EMGAnalysisImportWorker(QThread):
                                       and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 0.01
                                       and record.get("filter") == asdict(self.settings))
                     comparison = compare_rms(rms_values.get(compact_channel),
-                                             record.get("rms_mv") if compatible else None)
+                                             record.get("rms_mv") if record else None)
                     if record is not None and not compatible:
                         comparison["quality"] = "基準不相容"
                     add_point(session, "emg", {

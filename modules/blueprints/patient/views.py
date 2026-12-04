@@ -171,7 +171,7 @@ def sessions():
                 row["started_at"] = (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds")
             except ValueError:
                 row["started_at"] = ""
-    return render_template(
+    response = render_template(
         "sessions.html",
         patients=_list_patients(),
         selected_patient=patient_id,
@@ -182,6 +182,9 @@ def sessions():
         upload_test_id=request.args.get("test_id", "").strip(),
         sessions=records,
     )
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
 
 
 

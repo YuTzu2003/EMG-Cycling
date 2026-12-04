@@ -630,13 +630,19 @@ def delete_session(session_id: str):
         abort(404)
     patient_id = found[0]["patient_id"]
     try:
-        _normalized_delete(session_id)
+        deleted = _normalized_delete(session_id)
         _clear_session_cache(session_id)
     except OSError:
         flash("測試資料已刪除，但部分來源檔案無法移除。", "warning")
     else:
-        flash("測試分析與來源資料已刪除。", "success")
-    return redirect(url_for("patients.sessions", patient_id=patient_id))
+        if deleted:
+            flash("測試分析與來源資料已刪除。", "success")
+        else:
+            flash("找不到要刪除的測試紀錄，資料未變更。請重新整理後再試。", "warning")
+    response = redirect(url_for("patients.sessions", patient_id=patient_id))
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
 
 
 @analysis_bp.post("/sessions/<session_id>/edit")
