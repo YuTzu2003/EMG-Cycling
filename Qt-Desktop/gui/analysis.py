@@ -539,9 +539,14 @@ class AnalysisMixin:
             return
         self.angleAnalysisResult = result
         sync = result["sync"]
-        reference_quality = (f'｜{len(sync["references"])} 個參考通道，最佳殘差 '
-                             f'{sync["references"][0]["residual_std_s"] * 1000:.0f} ms'
-                             if sync["references"] else "｜無可用時鐘參考通道")
+        if sync.get("shared_clock") is not None and sync["state"] == "自動校正（共用時鐘）":
+            reference_quality = (f'｜共用時鐘擬合殘差 '
+                                 f'{sync["shared_clock"]["residual_std_s"] * 1000:.0f} ms')
+        elif sync["references"]:
+            reference_quality = (f'｜{len(sync["references"])} 個參考通道，最佳殘差 '
+                                 f'{sync["references"][0]["residual_std_s"] * 1000:.0f} ms')
+        else:
+            reference_quality = "｜無可用時鐘參考通道"
         self.angleStatusLabel.setText(
             f'{sync["state"]}｜時鐘比例 {sync["scale"]:.5f}｜起點偏移 {sync["offset_s"]:+.3f} 秒｜有效圈數 {sync["valid_cycles"]}｜'
             f'{sync["angle_label"]}{reference_quality}｜側別依據：{sync.get("side_source", "輸入設定")}。'

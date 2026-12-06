@@ -155,7 +155,7 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
             f"病歷編號：{record.get('patient_id')}",
             f"測試開始：{_text(record.get('started_at'))[:19].replace('T', ' ')}",
             f"測試狀態：{_text(record.get('status'))}",
-            f"資料來源：{'Qt 收集' if record.get('source') == 'qt' else 'CSV 匯入'}",
+            f"資料來源：{'Qt 直接收集' if record.get('source') == 'qt' else '測試上傳'}",
             f"騎乘時間：{_number(analysis.get('duration_s'), ' 秒', 0)}",
             f"肌電資料：{len(emg)} 筆；踏板資料：{len(pedal)} 筆；訓練器資料：{len(trainer)} 筆",
             '',

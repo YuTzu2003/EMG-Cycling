@@ -278,7 +278,7 @@ def load_raw_emg_csv(path: Path, limit_seconds: float | None = CALIBRATION_SECON
             reader = csv.DictReader(source)
             if not reader.fieldnames or "time_seconds" not in reader.fieldnames:
                 raise ValueError("CSV must contain a time_seconds column.")
-            names = [name for name in reader.fieldnames if name != "time_seconds"]
+            names = [name for name in reader.fieldnames if name not in {"time_seconds", "clock_epoch_s"}]
             rows = list(reader)
     except (OSError, csv.Error) as exc:
         raise ValueError(f"Unable to read CSV: {exc}") from exc

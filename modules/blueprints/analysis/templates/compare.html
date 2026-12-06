@@ -11,7 +11,7 @@
     required>
     {% for c in choices %}<option value="{{ c.session_id }}" data-date="{{ c.started_at|datetime_tw }}"
       data-status="{{ c.status }}" data-dur="{{ c.duration_seconds if c.duration_seconds is not none else '' }}"
-      data-source="{{ 'Qt 收集' if c.source == 'qt' else 'CSV 匯入' }}" data-item="{{ c.test_item or '' }}"
+      data-source="{{ 'Qt 直接收集' if c.source == 'qt' else '測試上傳' }}" data-item="{{ c.test_item or '' }}"
       data-emg="{{ c.emg_count }}" {% if c.session_id==selected %}selected{% endif %}>{{ c.started_at|datetime_tw
       }} · {{ c.status }}</option>{% endfor %}
   </select>
@@ -37,7 +37,7 @@
     </div>
     <div>
       <dt>資料來源</dt>
-      <dd data-field="source">{{ 'Qt 收集' if item.source == 'qt' else 'CSV 匯入' }}</dd>
+      <dd data-field="source">{{ 'Qt 直接收集' if item.source == 'qt' else '測試上傳' }}</dd>
     </div>
     <div>
       <dt>測試項目</dt>

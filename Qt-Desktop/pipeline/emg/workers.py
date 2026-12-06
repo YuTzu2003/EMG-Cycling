@@ -87,7 +87,11 @@ class StreamWorker(QThread):
                     csv_file = self.output_path.open("x", newline="", encoding="utf-8-sig")
                     output_opened = True
                     writer = csv.writer(csv_file)
-                    writer.writerow(["time_seconds", *csvColumnNames(activeMappings)])
+                    # clock_epoch_s stamps each sample with wall-clock time.time()
+                    # so offline analysis can fall back to a shared software clock
+                    # (Method 2) when rhythm sync fails. The pedal CSV already
+                    # records the same wall clock in its timestamp column.
+                    writer.writerow(["time_seconds", *csvColumnNames(activeMappings), "clock_epoch_s"])
                 client.start()
                 collectionStarted = time.monotonic()
                 self.status_changed.emit("串流中")
@@ -96,10 +100,11 @@ class StreamWorker(QThread):
                 last_emit = time.monotonic()
                 while not self._stop_event.is_set():
                     frames = client.read_emg_frames()
+                    frameEpoch = time.time()
                     for frame in frames:
                         timeSeconds = sampleIndex / sampleRate
                         if writer is not None:
-                            writer.writerow([timeSeconds, *(frame[index] for index in activeIndices)])
+                            writer.writerow([timeSeconds, *(frame[index] for index in activeIndices), f"{frameEpoch:.3f}"])
                         sampleIndex += 1
                     buffer.extend(frames)
                     if buffer and (len(buffer) >= 100 or time.monotonic() - last_emit >= 0.05):

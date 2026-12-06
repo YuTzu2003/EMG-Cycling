@@ -43,7 +43,8 @@ def _emg(path: Path):
     frame = pd.read_csv(path, encoding="utf-8-sig")
     if "time_seconds" not in frame or len(frame) < 2000:
         raise ValueError("EMG CSV 缺少 time_seconds 或資料不足。")
-    names = [name for name in frame if name != "time_seconds" and pd.api.types.is_numeric_dtype(frame[name])]
+    meta = {"time_seconds", "clock_epoch_s"}
+    names = [name for name in frame if name not in meta and pd.api.types.is_numeric_dtype(frame[name])]
     if not names:
         raise ValueError("EMG CSV 沒有數值通道。")
     t = frame.time_seconds.to_numpy(dtype=float)
@@ -56,7 +57,9 @@ def _emg(path: Path):
     values = frame[names].to_numpy(dtype=float)
     if not np.all(np.isfinite(values)):
         raise ValueError("EMG 通道含缺漏或非數值資料。")
-    return t, values, names, fs
+    # clock_epoch_s is the receive time of each EMG batch when available.
+    clock = frame["clock_epoch_s"].to_numpy(dtype=float) if "clock_epoch_s" in frame else None
+    return t, values, names, fs, clock
 
 
 def _angles(path: Path):
@@ -134,29 +137,12 @@ def _events(angle):
     return np.asarray(events)
 
 
-# Per-cycle alignment jitter tolerated when auto-fitting the EMG<->pedal clock.
-# Relaxed from the original 0.15 s: captures with clean pedalling rhythm
-# (correlation > 0.9) were being rejected for exceeding 0.15 s by ~0.01 s even
-# though their fitted scale was sound, while a near-identical capture that happened
-# to land just under 0.15 s passed. 0.20 s keeps genuinely drifting fits out.
 _CLOCK_RESIDUAL_TOLERANCE_S = .20
-
-# Skip this many seconds of the start-up ramp before fitting the EMG<->pedal
-# clock. A standing start accelerating up to cadence has rapidly changing
-# cadence in the first cycles, which breaks the constant-ratio assumption and
-# inflates the residual even when the rest of the ride is steady. Trimming the
-# warm-up is only applied when enough cycles remain afterwards.
 _CLOCK_WARMUP_SKIP_S = 5.0
 
 
 def _fit_clock(t, envelope, event_t, fs):
-    # Drop the warm-up ramp from both pedal events and EMG bursts before fitting.
-    burst_floor = -np.inf
-    if len(event_t):
-        cut = event_t[0] + _CLOCK_WARMUP_SKIP_S
-        trimmed = event_t[event_t >= cut]
-        if len(trimmed) >= 12:
-            event_t, burst_floor = trimmed, cut
+    # These clocks are not aligned yet. Exclude warm-up only after alignment.
     period = float(np.median(np.diff(event_t)))
     candidates = []
     for index in range(envelope.shape[1]):
@@ -165,7 +151,6 @@ def _fit_clock(t, envelope, event_t, fs):
             continue
         peaks, _ = find_peaks(trace / np.std(trace), distance=max(1, int(.6 * period * fs)), prominence=.8)
         bursts = t[peaks]
-        bursts = bursts[bursts >= burst_floor]
         if len(bursts) < 12 or abs(len(bursts) - len(event_t)) > .25 * len(event_t):
             continue
         best = None
@@ -190,10 +175,43 @@ def _fit_clock(t, envelope, event_t, fs):
     candidates.sort(key=lambda item: (-item["correlation"], item["residual_std_s"]))
     if not candidates:
         return None, []
-    # Trust the single most rhythm-correlated channel (ties broken by lowest
-    # residual) rather than a median across channels: when one channel tracks the
-    # pedal tightly and the rest drift, a median washes the good estimate out.
     return candidates[0]["scale"], candidates[:4]
+
+
+def _shared_clock(emg_clock, t, pedal_path):
+    if emg_clock is None or len(emg_clock) != len(t) or not np.all(np.isfinite(emg_clock)):
+        return None
+    try:
+        frame = pd.read_csv(pedal_path, encoding="utf-8-sig")
+    except (OSError, ValueError):
+        return None
+    if not {"timestamp", "session_seconds"} <= set(frame):
+        return None
+    pedal = frame[["timestamp", "session_seconds"]].apply(pd.to_numeric, errors="coerce").dropna()
+    if len(pedal) < 6:
+        return None
+    wall = pedal.timestamp.to_numpy(float)
+    session = pedal.session_seconds.to_numpy(float)
+    if np.ptp(wall) <= 0:
+        return None
+    pedal_rate, pedal_zero = np.polyfit(wall, session, 1)
+    if not 0.8 <= pedal_rate <= 1.2:
+        return None
+    # The two recordings must actually overlap in wall-clock time.
+    if emg_clock.max() < wall.min() or emg_clock.min() > wall.max():
+        return None
+    predicted = pedal_rate * emg_clock + pedal_zero  # each EMG sample's pedal-session time
+    slope, intercept = np.polyfit(t, predicted, 1)
+    if not np.isfinite(slope) or slope <= 0:
+        return None
+    scale = 1.0 / slope
+    if not 0.8 <= scale <= 1.2:
+        return None
+    residual = predicted - (slope * t + intercept)
+    if not np.isfinite(residual).all() or np.std(residual) > 2.0:
+        return None
+    return {"scale": float(scale), "offset_s": float(intercept),
+            "residual_std_s": float(np.std(residual))}
 
 
 def _circular_mean(degrees):
@@ -264,17 +282,24 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
                       settings: AngleSettings = AngleSettings()) -> dict:
     """Return dataframes and metadata; keep this call on a worker thread."""
     settings.validate()
-    t, raw, names, fs = _emg(emg_path)
+    t, raw, names, fs, emg_clock = _emg(emg_path)
     angle, calibrated = _angles(pedal_path)
     filtered, envelope = _filter(raw, fs)
     events = _events(angle)
     if len(events) < 6:
         raise ValueError("有效踏板圈數不足。")
-    estimated, clock_refs = _fit_clock(t, envelope, events, fs)
-    if settings.scale is None and estimated is None:
+    # Prefer the shared recording clock, which also determines the start offset.
+    # Older recordings without both timestamps can still use rhythm matching.
+    shared = _shared_clock(emg_clock, t, pedal_path)
+    estimated, clock_refs = (None, []) if shared is not None else _fit_clock(t, envelope, events, fs)
+    if settings.scale is None and estimated is None and shared is None:
         raise ValueError("無法可靠估計 EMG 與踏板的時鐘比例。請檢查同步，或輸入已量測的時間比例。")
-    scale = settings.scale if settings.scale is not None else estimated
-    sync_state = "自動校正" if settings.scale is None else "手動時間比例"
+    if settings.scale is not None:
+        scale, sync_state = settings.scale, "手動時間比例"
+    elif shared is not None:
+        scale, sync_state = shared["scale"], "自動校正（共用時鐘）"
+    else:
+        scale, sync_state = estimated, "自動校正（節奏對齊）"
     angle_t = angle.t_session_s.to_numpy(float)
     period = float(np.median(np.diff(events)))
     unshifted_t = t / scale
@@ -304,7 +329,11 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
     else:
         template_offset = {"mean_expected_minus_observed_deg": None, "concentration": 0.0,
                            "offset_s": None, "channels": 0}
-    if settings.offset_s is None:
+    if shared is not None and settings.scale is None:
+        # Method 2 fixes the start offset from wall-clock time, bypassing the
+        # expected-angle template (which would be circular for absolute angle).
+        offset = shared["offset_s"]
+    elif settings.offset_s is None:
         if not calibrated or template_offset["offset_s"] is None or template_offset["concentration"] < .3:
             raise ValueError("自動起點偏移需要已校正角度與足夠一致的肌肉訊號。")
         offset = template_offset["offset_s"]
@@ -322,6 +351,8 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
     before = np.clip(after - 1, 0, len(angle_t) - 1)
     after = np.clip(after, 0, len(angle_t) - 1)
     valid &= angle_t[after] - angle_t[before] <= .05
+    # Warm-up is a pedal-session interval, applied after EMG and pedal alignment.
+    valid &= session_t >= _CLOCK_WARMUP_SKIP_S
     if not valid.any():
         raise ValueError("EMG 與踏板資料沒有重疊的有效踩踏時段。")
     centers = (np.arange(settings.bins) + .5) * 360 / settings.bins
@@ -427,9 +458,10 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
             "channel_names": {name: _side_name(name, sides.get(name)) for name in names},
             "channel_locations_zh": dict(zip(cycles.channel, cycles.location_zh)),
             "leg_assignment": {_side_name(name, sides[name]): sides[name] for name in names if name in sides},
-            "references": clock_refs,
+            "references": clock_refs, "shared_clock": shared,
             "angle_calibrated": calibrated, "angle_label": "踏板角度" if calibrated else "相對踩踏相位",
-            "valid_cycles": int(cycles.cycle.nunique()), "fs_file_hz": fs, "fs_corrected_hz": fs * scale,
+            "valid_cycles": int(cycles.cycle.nunique()), "warmup_excluded_s": _CLOCK_WARMUP_SKIP_S,
+            "fs_file_hz": fs, "fs_corrected_hz": fs * scale,
             "emg_file": str(emg_path), "pedal_file": str(pedal_path)}}
     result["overview"] = analysis_summary_text(result)
     return result
@@ -515,7 +547,7 @@ def export_angle_emg(result: dict, directory: Path, include_raw: bool = True,
     # Preserve the teacher's reusable full-rate synchronized recording and
     # smaller envelope recording. Re-filter on export to avoid retaining a
     # second copy of a large EMG session in the GUI result.
-    t, values, names, fs = _emg(Path(result["sync"]["emg_file"]))
+    t, values, names, fs, _ = _emg(Path(result["sync"]["emg_file"]))
     angle, _ = _angles(Path(result["sync"]["pedal_file"]))
     filtered, envelope = _filter(values, fs)
     session_t = t / result["sync"]["scale"] + result["sync"]["offset_s"]

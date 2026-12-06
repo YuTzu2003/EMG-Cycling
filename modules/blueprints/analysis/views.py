@@ -313,7 +313,7 @@ def _qt_angle_report(result: dict) -> dict:
         ("角度基準", f'{sync["angle_label"]}（{calibration}）'),
         ("有效踩踏圈", f'{sync["valid_cycles"]} 圈'),
         ("分析區間", f'前段 {settings["start"][0]:g}–{settings["start"][1]:g} 秒；後段 {settings["end"][0]:g}–{settings["end"][1]:g} 秒'),
-        ("EMG 時鐘同步", f'比例 {sync["scale"]:.5f}；起點偏移 {sync["offset_s"]:+.3f} 秒'),
+        ("EMG 時鐘同步", f'{sync["state"]}｜比例 {sync["scale"]:.5f}；起點偏移 {sync["offset_s"]:+.3f} 秒'),
         ("側別來源", sync.get("side_source", "目前設定")),
     ]
     highlights = [

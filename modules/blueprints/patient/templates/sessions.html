@@ -20,8 +20,8 @@
       <div class="session-filter-field"><label class="form-label" for="session-source">資料來源</label><select
           class="form-select" id="session-source" name="source">
           <option value="">全部來源</option>
-          <option value="qt" {% if source_filter=='qt' %}selected{% endif %}>Qt 收集</option>
-          <option value="csv" {% if source_filter=='csv' %}selected{% endif %}>CSV 匯入</option>
+          <option value="qt" {% if source_filter=='qt' %}selected{% endif %}>Qt 直接收集</option>
+          <option value="upload" {% if source_filter=='upload' %}selected{% endif %}>測試上傳</option>
         </select></div>
       <div class="session-filter-actions"><button class="btn btn-dark" type="submit">套用篩選</button><a
           class="btn btn-secondary" href="{{ url_for('patients.sessions') }}">清除條件</a></div>
@@ -70,7 +70,7 @@
           </dl>
         </div>
         {% if row.emg_count == 0 and row.baseline_count > 0 %}<small class="session-record-note">基準測試：已儲存 {{ row.baseline_count }} 個肌肉基準值。</small>{% elif row.source == 'qt' and row.emg_count == 0 %}<small class="session-record-note">此筆尚無 EMG 時間序列或基準值資料。</small>{% endif %}
-        <div class="session-record-side"><span class="session-record-id" aria-label="受測者編號末五碼">{{ row.patient_id_suffix or '—' }}</span><div class="session-record-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
+        <div class="session-record-side"><span class="session-record-id" aria-label="本次測試 ID 末五碼" title="測試 ID：{{ row.session_id }}">{{ row.test_id_suffix or '—' }}</span><div class="session-record-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
             data-bs-target="#edit-session-modal"
             data-edit-url="{{ url_for('analysis.session_detail', session_id=row.session_id) }}/edit"
             data-test-item="{{ row.test_item or '' }}" data-session-name="{{ row.name or row.patient_id }}">編輯</button>

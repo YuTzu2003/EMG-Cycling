@@ -150,19 +150,21 @@ def sessions():
     patient_id = request.args.get("patient_id", "").strip()
     search_query = request.args.get("q", "").strip()[:100]
     source_filter = request.args.get("source", "")
-    if source_filter not in {"", "qt", "csv"}:
+    if source_filter == "csv":
+        source_filter = "upload"  # Keep older filter links working.
+    if source_filter not in {"", "qt", "upload"}:
         source_filter = ""
     records = _list_analysis_sessions(patient_id or None)
     patient_record_count = len(records)
     if source_filter:
-        records = [row for row in records if ("qt" if row["source"] == "qt" else "csv") == source_filter]
+        records = [row for row in records if ("qt" if row["source"] == "qt" else "upload") == source_filter]
     if search_query:
         needle = search_query.casefold()
         records = [row for row in records if any(needle in str(row.get(field) or "").casefold()
                                                  for field in ("name", "patient_id", "session_id", "started_at"))]
     for row in records:
         row["duration_label"] = _duration_label(row.get("duration_seconds"))
-        row["patient_id_suffix"] = re.sub(r"[^A-Za-z0-9]", "", str(row.get("patient_id") or ""))[-5:]
+        row["test_id_suffix"] = re.sub(r"[^A-Za-z0-9]", "", str(row.get("session_id") or ""))[-5:]
     response = make_response(render_template(
         "sessions.html",
         patients=_list_patients(),

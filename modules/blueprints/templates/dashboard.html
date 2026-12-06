@@ -74,15 +74,15 @@
         type="search" placeholder="受測者姓名、編號或測試時間" autocomplete="off"></div>
     <div><label class="form-label" for="recent-source">資料來源</label><select class="form-select" id="recent-source">
         <option value="">全部來源</option>
-        <option value="qt">Qt 收集</option>
-        <option value="csv">CSV 匯入</option>
+        <option value="qt">Qt 直接收集</option>
+        <option value="upload">測試上傳</option>
       </select></div>
     <span class="dashboard-filter-count" id="recent-count" aria-live="polite">顯示 {{ sessions|length }} 筆</span>
   </div>
   {% endif %}
   <div class="dashboard-record-list" id="recent-record-list">
     {% for row in sessions %}
-    <article class="surface dashboard-record-card" data-source="{{ 'qt' if row.source == 'qt' else 'csv' }}"
+    <article class="surface dashboard-record-card" data-source="{{ 'qt' if row.source == 'qt' else 'upload' }}"
       data-search="{{ (row.name or row.patient_id) ~ ' ' ~ row.patient_id ~ ' ' ~ (row.started_at or '') }}">
       <span class="dashboard-record-icon" aria-hidden="true"><i class="bi bi-bicycle"></i></span>
       <div class="dashboard-record-field dashboard-record-person"><span>測試者</span><strong>{{ row.name or row.patient_id
