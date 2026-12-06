@@ -10,12 +10,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 from uuid import uuid4
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from markupsafe import Markup
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 from modules.services.pg import connect as _connection
 from modules.services.file_storage import temporary_files
 from modules.services.analysis_cache import load_angle as _load_cached_angle, save_angle as _save_cached_angle
+from modules.services import video_store
 from modules.services.normalized_sessions import (
     delete as _normalized_delete,
     get_file as _normalized_get_file,
@@ -490,7 +492,7 @@ def session_detail(session_id: str):
         abort(404)
     record, document = found
     selected_view = request.args.get("view", "emg")
-    if selected_view not in {"pedal", "emg", "angle", "files"}:
+    if selected_view not in {"pedal", "emg", "angle", "files", "video"}:
         abort(404)
     angle_sections = (
         ("overview", "分析重點"), ("fatigue", "疲勞摘要"),
@@ -619,6 +621,7 @@ def session_detail(session_id: str):
                            angle_error=angle_error,
                            angle_chart_payload=angle_chart_payload,
                            angle_query_suffix=angle_query_suffix,
+                           session_videos=video_store.present(session_id),
                            qt_angle_report=qt_angle_report)
 
 
@@ -632,6 +635,7 @@ def delete_session(session_id: str):
     try:
         deleted = _normalized_delete(session_id)
         _clear_session_cache(session_id)
+        video_store.purge(session_id)
     except OSError:
         flash("測試資料已刪除，但部分來源檔案無法移除。", "warning")
     else:
@@ -750,6 +754,110 @@ def source_data(session_id: str):
                            emg_rows=len(document.get("emg", [])),
                            pedal_rows=len(document.get("pedal", [])),
                            trainer_rows=len(document.get("trainer", [])))
+
+
+@analysis_bp.get("/sessions/<session_id>/video/<kind>")
+def watch_video(session_id: str, kind: str):
+    """Stream a stored session video for in-page playback.
+
+    ``conditional=True`` lets Werkzeug answer HTTP Range requests with 206
+    partial content; iOS Safari refuses to play a video without it, and it also
+    enables smooth seeking on Android and desktop browsers. The file is served
+    inline and streamed from disk, so a multi-gigabyte recording is never loaded
+    into memory.
+    """
+    if kind not in video_store.SLOTS:
+        abort(404)
+    if _get_session(session_id) is None:
+        abort(404)
+    path = video_store.get_web_path(session_id, kind)
+    if path is None:
+        abort(404)
+    response = send_file(path, mimetype="video/mp4", conditional=True, as_attachment=False)
+    response.headers["Accept-Ranges"] = "bytes"
+    response.headers["Cache-Control"] = "private, no-cache"
+    return response
+
+
+@analysis_bp.get("/sessions/<session_id>/video/<kind>/download")
+def download_video(session_id: str, kind: str):
+    """Download the playable MP4 under the user's uploaded filename."""
+    if kind not in video_store.SLOTS:
+        abort(404)
+    if _get_session(session_id) is None:
+        abort(404)
+    path = video_store.get_web_path(session_id, kind)
+    if path is None:
+        abort(404)
+    return send_file(path, mimetype="video/mp4", as_attachment=True,
+                     download_name=video_store.download_name(session_id, kind))
+
+
+# A long GoPro recording can be many gigabytes. This high ceiling is applied
+# ONLY to the video-upload endpoint, and it must be set in ``before_request``
+# (see modules/blueprints/__init__.py) because the CSRF check reads — and thus
+# parses and size-limits — the request body before this view runs. Flask 3.1's
+# ``max_content_length = None`` would fall back to the global config, so an
+# explicit integer is required. The global MAX_CONTENT_LENGTH that protects
+# every other form stays unchanged. 64 GiB; raise if a session can exceed it.
+MAX_VIDEO_UPLOAD_BYTES = 64 * 1024 * 1024 * 1024
+VIDEO_UPLOAD_ENDPOINT = "analysis.upload_video"
+
+
+@analysis_bp.post("/sessions/<session_id>/video/<kind>/upload")
+def upload_video(session_id: str, kind: str):
+    """Supplementary upload: attach (or replace) one camera's video later.
+
+    Stores a single playable file named after the uploaded file and transcodes
+    it to a browser-playable copy. The large body limit for this endpoint is
+    applied in ``before_request``; the global ``MAX_CONTENT_LENGTH`` guard on
+    every other form stays unchanged.
+    """
+    if kind not in video_store.SLOTS:
+        abort(404)
+    if _get_session(session_id) is None:
+        abort(404)
+    redirect_to = redirect(url_for("analysis.session_detail", session_id=session_id, view="video"))
+    file = request.files.get("video")
+    try:
+        if not file or not file.filename:
+            raise ValueError("請選擇要上傳的影片檔案。")
+        info = video_store.save_upload(session_id, kind, file)
+    except RequestEntityTooLarge:
+        flash("影片檔案過大，超過單檔上限。", "danger")
+        return redirect_to
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect_to
+    flash(f"{info['label']}影片「{info['name']}」已上傳，正在背景轉檔，完成後即可播放。", "success")
+    return redirect_to
+
+
+@analysis_bp.get("/sessions/<session_id>/video/<kind>/status")
+def video_status(session_id: str, kind: str):
+    """Report a slot's background-transcode state for the page to poll."""
+    if kind not in video_store.SLOTS:
+        abort(404)
+    if _get_session(session_id) is None:
+        abort(404)
+    status = video_store.slot_status(session_id, kind)
+    return jsonify(status or {"slot": kind, "state": "empty"})
+
+
+@analysis_bp.post("/sessions/<session_id>/video/<kind>/delete")
+def delete_video(session_id: str, kind: str):
+    """Remove one camera's stored video from a test."""
+    if kind not in video_store.SLOTS:
+        abort(404)
+    if _get_session(session_id) is None:
+        abort(404)
+    if video_store.delete(session_id, kind):
+        flash(f"{video_store.SLOT_LABELS[kind]}影片已刪除。", "success")
+    elif video_store.has_video(session_id, kind):
+        flash("影片目前無法刪除（可能正在播放），請稍後再試。", "danger")
+    else:
+        flash("找不到可刪除的影片。", "warning")
+    return redirect(url_for("analysis.session_detail", session_id=session_id, view="video"))
 
 
 @analysis_bp.get("/sessions/<session_id>/files/<kind>")

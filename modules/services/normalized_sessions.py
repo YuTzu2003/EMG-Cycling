@@ -9,7 +9,7 @@ list_sessions），所以既有分析、報表與路由不需改動；底層改�
 - PedalData          → pedal_sample
 - TrainerData        → trainer_sample
 - TestBaselines      → session_baseline
-- SourceFiles        → source_file（原始檔仍存磁碟 data/source_files/<test_id>/）
+- SourceFiles        → source_file（原始檔仍存磁碟 data/sessions/<test_id>/）
 
 注意：網站上傳路徑把「原始波形」存在磁碟（可由既有原始檔下載取回），特徵存 emg_feature；
 TimescaleDB 的 emg_sample（整段原始波形入庫）由 manage.py ingest-emg / 伺服器 worker
@@ -30,6 +30,7 @@ from werkzeug.utils import secure_filename
 
 from modules.services import pg
 from modules.services.analysis_cache import invalidate as invalidate_analysis_cache
+from modules.services.analysis_cache import session_directory
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -93,7 +94,9 @@ def _started_at(session: dict) -> datetime:
 
 
 def _source_root() -> Path:
-    path = ROOT / "data" / "source_files"
+    # One folder per test under data/sessions/<test_id>/: raw CSVs sit at the
+    # top, with videos/ and cache/ subfolders beside them.
+    path = ROOT / "data" / "sessions"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -318,8 +321,16 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
                     (session_id, file_kind, path.name, sha, f"{test_id}/{path.name}", size),
                 )
 
-        shutil.rmtree(target_folder, ignore_errors=True)
-        folder.replace(target_folder)
+        # Finalise the raw CSVs without disturbing the test's videos/ or cache/
+        # subfolders: replace only the top-level files. (A data re-save
+        # invalidates the cache separately, above; uploaded videos are kept.)
+        target_folder.mkdir(parents=True, exist_ok=True)
+        for entry in target_folder.iterdir():
+            if entry.is_file():
+                entry.unlink()
+        for entry in folder.iterdir():
+            entry.replace(target_folder / entry.name)
+        shutil.rmtree(folder, ignore_errors=True)
         return test_id
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
@@ -369,29 +380,42 @@ def get_file(test_id: str, kind: str):
     return (path.name, path.read_bytes()) if path.is_file() else None
 
 
+def get_file_path(test_id: str, kind: str):
+    """Return the on-disk path of a stored source file without reading it.
+
+    Large binaries such as video must be streamed from disk (with HTTP Range
+    support) rather than loaded into memory the way ``get_file`` does.
+    """
+    with pg.connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT rel_path, original_filename FROM source_file "
+            "WHERE session_id = (SELECT session_id FROM session WHERE capture_id = %s) "
+            "AND kind = %s AND is_current ORDER BY revision DESC LIMIT 1",
+            (test_id, kind),
+        )
+        row = cur.fetchone()
+    if not row:
+        return None
+    path = (_source_root() / row[0]).resolve()
+    try:
+        path.relative_to(_source_root().resolve())
+    except ValueError:
+        return None
+    return (path, row[1] or path.name) if path.is_file() else None
+
+
 def delete(test_id: str) -> bool:
     with pg.transaction() as conn, conn.cursor() as cur:
         session_id = _session_pk(cur, test_id)
         if session_id is None:
             return False
-        cur.execute("SELECT rel_path FROM source_file WHERE session_id = %s", (session_id,))
-        rel_paths = [row[0] for row in cur.fetchall()]
         _purge_session(cur, session_id)
-    root = _source_root().resolve()
-    for rel in rel_paths:
-        path = (_source_root() / rel).resolve()
-        try:
-            path.relative_to(root)
-        except ValueError:
-            continue
-        path.unlink(missing_ok=True)
-        parent = path.parent
-        if parent != root:
-            try:
-                parent.rmdir()
-            except OSError:
-                pass
-    invalidate_analysis_cache(test_id)
+    # The whole test lives in one guarded folder (raw CSVs + videos/ + cache/);
+    # removing it takes everything with it.
+    try:
+        shutil.rmtree(session_directory(test_id), ignore_errors=True)
+    except ValueError:
+        pass
     return True
 
 

@@ -4825,3 +4825,28 @@ body.users-page {
 .page-shell--sessions .session-record-facts > div.session-record-source[data-source="qt"] > dd {
   border-left-color: color-mix(in srgb, var(--session-source-qt-ink) 45%, transparent);
 }
+
+/* 分析紀錄卡片：整體文字縮小一級，讓卡片更精簡 */
+.page-shell--sessions .session-record-row {
+  font-size: .9rem;
+}
+
+.page-shell--sessions .session-record-person h4 {
+  font-size: .95rem;
+}
+
+.page-shell--sessions .session-record-facts dt {
+  font-size: .78rem;
+}
+
+.page-shell--sessions .session-record-facts dd {
+  font-size: .8rem;
+}
+
+.page-shell--sessions .session-record-id {
+  font-size: .78rem;
+}
+
+.page-shell--sessions .session-record-note {
+  font-size: .74rem;
+}

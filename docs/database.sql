@@ -5,8 +5,11 @@ DO $$ BEGIN
     CREATE TYPE session_state AS ENUM ('created', 'uploading', 'ingesting', 'validated', 'ready', 'failed');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN
-    CREATE TYPE source_kind AS ENUM ('emg', 'pedal', 'trainer', 'angle', 'meta');
+    CREATE TYPE source_kind AS ENUM ('emg', 'pedal', 'trainer', 'angle', 'meta', 'video1', 'video2');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- 既有資料庫升級：為兩台攝影機各保留一種來源類型（video1／video2）。
+ALTER TYPE source_kind ADD VALUE IF NOT EXISTS 'video1';
+ALTER TYPE source_kind ADD VALUE IF NOT EXISTS 'video2';
 DO $$ BEGIN
     CREATE TYPE job_state AS ENUM ('queued', 'leased', 'done', 'failed', 'dead');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
