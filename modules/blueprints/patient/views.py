@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, make_response, redirect, render_template, request, url_for
 
 from modules.blueprints.analysis.views import _list_sessions as _list_analysis_sessions
 from modules.services.pg import connect as _connection
@@ -171,7 +171,7 @@ def sessions():
                 row["started_at"] = (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds")
             except ValueError:
                 row["started_at"] = ""
-    response = render_template(
+    response = make_response(render_template(
         "sessions.html",
         patients=_list_patients(),
         selected_patient=patient_id,
@@ -181,7 +181,7 @@ def sessions():
         upload_tests=_list_analysis_sessions(),
         upload_test_id=request.args.get("test_id", "").strip(),
         sessions=records,
-    )
+    ))
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     return response

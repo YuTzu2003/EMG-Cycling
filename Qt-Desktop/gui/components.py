@@ -199,7 +199,7 @@ class EMGAnalysisImportWorker(QThread):
                     record = self.baselines.get(str(channel + 1))
                     mapping_name = f"{mapping.english_name.strip()}|{mapping.abbreviation.strip()}"
                     compatible = bool(record and record.get("mapping_name") == mapping_name
-                                      and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 0.01
+                                      and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 5
                                       and record.get("filter") == asdict(self.settings))
                     comparison = compare_rms(rms_values.get(compact_channel),
                                              record.get("rms_mv") if record else None)

@@ -41,7 +41,7 @@ def import_emg_csv(path: Path, mappings: list[SensorMapping], subject: dict,
             record = baselines.get(str(index + 1))
             mapping_name = f"{mapping.english_name.strip()}|{mapping.abbreviation.strip()}"
             compatible = bool(record and record.get("mapping_name") == mapping_name
-                              and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= .01
+                              and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 5
                               and record.get("filter") == asdict(settings))
             reference = record.get("rms_mv") if compatible else None
             comparison = compare_rms(rms_values.get(compact), reference)
