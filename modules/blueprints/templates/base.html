@@ -1,37 +1,93 @@
 <!doctype html>
 <html lang="zh-Hant">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}復健騎乘分析{% endblock %}{% if self.title()|trim != '復健騎乘分析' %}｜復健騎乘分析{% endif %}</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css', v='20261027-upload-workflow') }}" rel="stylesheet">
-  {% if request.blueprint == 'analysis' %}<link href="{{ url_for('static', filename='css/analysis.css', v='20261027-bootstrap-actions') }}" rel="stylesheet">{% endif %}
+  <title>{% block title %}復健騎乘肌電分析{% endblock %}{% if self.title()|trim != '復健騎乘肌電分析' %}｜復健騎乘肌電分析{% endif %}</title>
+  <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css', v='20261204-fixed-footer-sidebar') }}" rel="stylesheet">
+  {% if request.blueprint == 'analysis' %}
+  <link href="{{ url_for('static', filename='css/analysis.css', v='20261204-angle-input-width') }}"
+    rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/workspace.css', v='20261204-fixed-footer') }}"
+    rel="stylesheet">
+  {% if request.endpoint == 'analysis.compare' %}
+  <link href="{{ url_for('static', filename='css/compare.css', v='20261203-compare-width') }}" rel="stylesheet">{% endif
+  %}
 </head>
-<body>
+
+<body{% if request.endpoint=='auth.users' %} class="users-page" {% elif request.endpoint=='general.dashboard' %}
+  class="home-page" {% endif %}>
   <a class="skip-link" href="#main-content">跳至主要內容</a>
-  <nav class="navbar navbar-expand-lg site-nav"><div class="app-container">
-    <a class="navbar-brand site-brand" href="{{ url_for('general.dashboard') }}" {% if request.endpoint == 'general.dashboard' %}aria-current="page"{% endif %}>復健騎乘分析</a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navlinks" aria-controls="navlinks" aria-expanded="false" aria-label="開啟導覽選單"><span class="navbar-toggler-icon"></span></button>
-    <div class="collapse navbar-collapse" id="navlinks"><div class="navbar-nav ms-auto gap-lg-2 align-items-lg-center">
-      <a class="nav-link {{ 'active' if request.endpoint == 'patients.patients' else '' }}" href="{{ url_for('patients.patients') }}" {% if request.endpoint == 'patients.patients' %}aria-current="page"{% endif %}>受測者資料</a>
-      <a class="nav-link {{ 'active' if request.endpoint in ('patients.sessions', 'analysis.session_detail', 'analysis.source_data', 'analysis.angle') else '' }}" href="{{ url_for('patients.sessions') }}" {% if request.endpoint in ('patients.sessions', 'analysis.session_detail', 'analysis.source_data', 'analysis.angle') %}aria-current="page"{% endif %}>後續分析</a>
-      <a class="nav-link {{ 'active' if request.endpoint == 'analysis.compare' else '' }}" href="{{ url_for('analysis.compare') }}" {% if request.endpoint == 'analysis.compare' %}aria-current="page"{% endif %}>測試比較</a>
-    </div></div>
-  </div></nav>
-  <main class="app-container page-shell" id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
-  <script id="app-notifications" type="application/json">{{ get_flashed_messages(with_categories=true)|tojson }}</script>
-  <footer class="app-container site-footer">© 2026 人工智慧暨巨量資料實驗室・斗六台大醫院復健科</footer>
-  <script src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
-  <script src="{{ url_for('static', filename='js/app-notifications.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/analysis-charts.js') }}"></script>
-  {% if request.blueprint == 'analysis' %}<script src="{{ url_for('static', filename='js/analysis-page.js') }}"></script>{% endif %}
+  <nav class="navbar navbar-expand-lg site-nav" aria-label="主要導覽">
+    <div class="app-container">
+      <a class="navbar-brand site-brand" href="{{ url_for('general.dashboard') }}" {% if
+        request.endpoint=='general.dashboard' %}aria-current="page" {% endif %}><img class="site-brand-logo"
+          src="{{ url_for('static', filename='images/brand/active/emg-cycling-symbol-dark.svg') }}"
+          alt=""><span>復健騎乘肌電分析</span></a>
+      {% if current_user %}<button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+        data-bs-target="#navlinks" aria-controls="navlinks" aria-expanded="false" aria-label="開啟導覽選單"><span
+          class="navbar-toggler-icon"></span></button>{% endif %}
+      <div class="collapse navbar-collapse" id="navlinks">
+        <div class="navbar-nav nav-primary gap-lg-2 align-items-lg-center">
+          {% if current_user %}
+          <a class="nav-link {{ 'active' if request.endpoint == 'patients.patients' else '' }}"
+            href="{{ url_for('patients.patients') }}" {% if request.endpoint=='patients.patients' %}aria-current="page"
+            {% endif %}>受測者資料</a>
+          <a class="nav-link {{ 'active' if request.endpoint in ('patients.sessions', 'analysis.session_detail', 'analysis.source_data', 'analysis.angle') else '' }}"
+            href="{{ url_for('patients.sessions') }}" {% if request.endpoint in
+            ('patients.sessions', 'analysis.session_detail' , 'analysis.source_data' , 'analysis.angle' )
+            %}aria-current="page" {% endif %}>後續分析</a>
+          <a class="nav-link {{ 'active' if request.endpoint == 'analysis.compare' else '' }}"
+            href="{{ url_for('analysis.compare') }}" {% if request.endpoint=='analysis.compare' %}aria-current="page" {%
+            endif %}>測試比較</a>
+          {% if current_user.role == 'admin' %}<a
+            class="nav-link {{ 'active' if request.endpoint == 'auth.users' else '' }}"
+            href="{{ url_for('auth.users') }}">使用者管理</a>{% endif %}
+        </div>
+        <div class="nav-account dropdown"><button class="nav-user account-menu-trigger" type="button"
+            data-bs-toggle="dropdown" aria-expanded="false" aria-label="開啟帳號選單"><span class="nav-avatar"
+              aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <circle cx="12" cy="8" r="3.25" />
+                <path d="M5.5 20c.65-3.35 3.02-5.25 6.5-5.25s5.85 1.9 6.5 5.25" />
+              </svg></span><strong class="nav-user-name">{{ current_user.display_name or current_user.username
+              }}</strong><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+          <div class="dropdown-menu dropdown-menu-end account-menu">
+            <div class="account-menu-identity"><strong>{{ current_user.display_name or current_user.username
+                }}</strong><span>{{ current_user.username }}</span></div>
+            <a class="dropdown-item" href="{{ url_for('auth.account') }}"><i class="bi bi-person-gear"
+                aria-hidden="true"></i>帳號設定</a>
+            <div class="dropdown-divider"></div>
+            <form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="csrf"
+                value="{{ csrf_token }}"><button type="submit" class="dropdown-item"><i class="bi bi-box-arrow-right"
+                  aria-hidden="true"></i>登出</button></form>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </nav>
+  <main
+    class="app-container page-shell{% if request.endpoint == 'patients.patients' %} page-shell--subjects{% elif request.endpoint == 'patients.sessions' %} page-shell--sessions{% elif request.endpoint == 'analysis.session_detail' %} page-shell--analysis{% elif request.endpoint == 'analysis.compare' %} page-shell--compare{% elif request.endpoint == 'auth.users' %} page-shell--users{% endif %}"
+    id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
+  <script id="app-notifications"
+    type="application/json">{{ get_flashed_messages(with_categories=true)|tojson }}</script>
+  <footer class="app-container site-footer">&copy; <span id="year"></span> 臺大醫院雲林分院斗六院區 & 國立虎尾科技大學人工智慧暨巨量資料實驗室</footer>
+  <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app-notifications.js', v='20261204-bfcache-reload') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261204-chart-titles-2') }}"></script>
+  {% if request.blueprint == 'analysis' %}
+  <script src="{{ url_for('static', filename='js/analysis-page.js') }}"></script>{% endif %}
   {% block scripts %}{% endblock %}
   {% if request.blueprint == 'analysis' and record is defined and request.endpoint != 'analysis.print_report' %}
   {% include 'pdf_export_modal.html' %}
   <script src="{{ url_for('static', filename='js/pdf-export.js') }}"></script>
   {% endif %}
-</body>
+  </body>
+
 </html>

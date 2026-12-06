@@ -13,9 +13,11 @@
     const angleForm = document.querySelector('.angle-settings-form');
     if (angleForm) {
       params.set('angle_settings', '1');
-      const names = { automatic_range: 'angle_automatic_range', start_a: 'angle_start_a', start_b: 'angle_start_b',
+      const names = {
+        automatic_range: 'angle_automatic_range', start_a: 'angle_start_a', start_b: 'angle_start_b',
         end_a: 'angle_end_a', end_b: 'angle_end_b', auto_scale: 'angle_auto_scale', scale: 'angle_scale',
-        auto_offset: 'angle_auto_offset', offset_s: 'angle_offset_s' };
+        auto_offset: 'angle_auto_offset', offset_s: 'angle_offset_s'
+      };
       for (const [name, target] of Object.entries(names)) {
         const field = angleForm.elements.namedItem(name);
         params.delete(target);

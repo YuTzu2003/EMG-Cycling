@@ -1,95 +1,175 @@
 {% extends 'base.html' %}
 {% block title %}受測者資料{% endblock %}
 {% block content %}
-<header class="page-heading">
-  <p>在這裡建立受測者資料，Qt 收集程式即可選擇對應的人員；下方卡片可查看各自的測試紀錄。</p>
-</header>
-
-<section class="surface form-panel subject-workspace" aria-labelledby="subject-form-title">
-  <div class="subject-workspace-heading">
-    <div>
-      <h2 id="subject-form-title">新增受測者</h2>
-      <p>輸入既有編號並儲存時，會更新該筆資料。</p>
-    </div>
-  </div>
-  <form method="post">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <div class="row g-3">
-      <div class="col-md-4"><label class="form-label" for="patient_id">受測者編號</label><input class="form-control"
-          id="patient_id" name="patient_id" maxlength="50" required></div>
-      <div class="col-md-4"><label class="form-label" for="name">姓名</label><input class="form-control" id="name"
-          name="name" maxlength="100" required></div>
-      <div class="col-md-4"><label class="form-label" for="gender">性別</label><select class="form-select" id="gender"
-          name="gender">
-          <option>未指定</option>
-          <option>男性</option>
-          <option>女性</option>
-          <option>其他</option>
-        </select></div>
-      <div class="col-12"><label class="form-label" for="notes">備註</label><textarea class="form-control" id="notes"
-          name="notes" rows="2" maxlength="1000" placeholder="可填寫測試備註或辨識資訊"></textarea></div>
-      <div class="col-12 subject-form-actions"><button class="btn btn-dark" type="submit">儲存受測者</button></div>
-    </div>
-  </form>
-</section>
-
-<section class="section-head subject-section-head">
-  <div>
-    <h2>受測者清單</h2>
-    <p class="section-note">共 {{ patients|length }} 位受測者；點選卡片可查看測試紀錄。</p>
-  </div>
-</section>
-<div class="row g-3 subject-grid">
-  {% for person in patients %}
-  <div class="col-sm-6 col-xl-4">
-    <article
-      class="surface subject-card{% if person.gender == '男性' %} subject-card--male{% elif person.gender == '女性' %} subject-card--female{% endif %}">
-      <div class="subject-card-top">
-        <div class="subject-card-identity">
-          <h3>{{ person.name }}</h3>
-          <p class="subject-card-id">編號 {{ person.patient_id }}</p>
-        </div>
-        <span class="subject-card-gender">{{ person.gender or '未指定' }}</span>
+<div class="subject-page-layout">
+  <section class="surface form-panel subject-workspace" aria-labelledby="subject-form-title">
+    <div class="subject-workspace-heading">
+      <div>
+        <h2 id="subject-form-title"><i class="bi bi-person-arms-up section-title-icon section-title-icon--person"
+            aria-hidden="true"></i>新增受測者</h2>
       </div>
-      {% if person.notes %}<p class="subject-card-notes">{{ person.notes }}</p>{% endif %}
-      <a class="subject-card-link" href="{{ url_for('patients.sessions', patient_id=person.patient_id) }}">查看測試紀錄 <span
-          aria-hidden="true">↗</span></a>
-      <div class="d-flex justify-content-end gap-2 mt-3"><button class="btn btn-dark btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#edit-patient-modal" data-edit-url="{{ url_for('patients.edit_patient', patient_id=person.patient_id) }}" data-patient-id="{{ person.patient_id }}" data-patient-name="{{ person.name }}" data-patient-gender="{{ person.gender or '未指定' }}" data-patient-notes="{{ person.notes or '' }}">修改資料</button><button class="btn btn-outline-danger btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#delete-patient-modal" data-delete-url="{{ url_for('patients.delete_patient', patient_id=person.patient_id) }}" data-patient-id="{{ person.patient_id }}" data-patient-name="{{ person.name }}">刪除受測者</button></div>
-    </article>
+    </div>
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <div class="row g-3">
+        <div class="col-md-4"><label class="form-label" for="patient_id">受測者編號</label><input class="form-control"
+            id="patient_id" name="patient_id" maxlength="50" required></div>
+        <div class="col-md-4"><label class="form-label" for="name">姓名</label><input class="form-control" id="name"
+            name="name" maxlength="100" required></div>
+        <div class="col-md-4"><label class="form-label" for="gender">性別</label><select class="form-select" id="gender"
+            name="gender" required>
+            <option value="">請選擇性別</option>
+            <option>男性</option>
+            <option>女性</option>
+            <option>其他</option>
+          </select></div>
+        <div class="col-md-4"><label class="form-label" for="height-cm">身高</label>
+          <div class="input-group"><input class="form-control" type="number" id="height-cm" name="height_cm" min="0.01"
+              max="999.99" step="0.01" inputmode="decimal" required><span class="input-group-text">cm</span></div>
+        </div>
+        <div class="col-md-4"><label class="form-label" for="weight-kg">體重</label>
+          <div class="input-group"><input class="form-control" type="number" id="weight-kg" name="weight_kg" min="0.01"
+              max="999.99" step="0.01" inputmode="decimal" required><span class="input-group-text">kg</span></div>
+        </div>
+        <div class="col-12"><label class="form-label" for="notes">備註</label><textarea class="form-control" id="notes"
+            name="notes" rows="2" maxlength="1000" placeholder="可填寫測試備註或辨識資訊"></textarea></div>
+        <div class="col-12 subject-form-actions"><button class="btn btn-dark" type="submit">新增受測者</button></div>
+      </div>
+    </form>
+  </section>
+
+  <div class="subject-list-panel">
+    <section class="section-head subject-section-head">
+      <h2>受測者</h2>
+      <div class="subject-list-tools"><label class="subject-search" for="subject-search"><i class="bi bi-search"
+            aria-hidden="true"></i><span class="visually-hidden">搜尋受測者</span><input class="form-control"
+            id="subject-search" type="search" placeholder="搜尋姓名或編號" autocomplete="off"></label>
+        <p class="section-note" id="subject-count">共 {{ patients|length }} 位受測者</p>
+      </div>
+    </section>
+    <div class="row g-3 subject-grid{% if not patients %} subject-grid--empty{% endif %}">
+      {% for person in patients %}
+      <div class="col-sm-6 col-xl-4 subject-result"
+        data-search="{{ person.name }} {{ person.patient_id }} {{ person.gender or '' }}">
+        <article
+          class="surface subject-card{% if person.gender == '男性' %} subject-card--male{% elif person.gender == '女性' %} subject-card--female{% endif %}">
+          <div class="subject-card-top">
+            <span class="subject-card-avatar" role="img" aria-label="{{ person.gender or '未指定' }}"><i
+                class="bi {{ 'bi-gender-female' if person.gender == '女性' else ('bi-gender-male' if person.gender == '男性' else ('bi-gender-ambiguous' if person.gender == '其他' else 'bi-question-circle')) }}"
+                aria-hidden="true"></i></span>
+            <div class="subject-card-identity">
+              <div class="subject-card-name">
+                <h3>{{ person.name }}</h3>
+              </div>
+              <p class="subject-card-id">編號 {{ person.patient_id }}</p>
+            </div>
+          </div>
+          <div class="subject-card-actions"><a class="btn btn-dark"
+              href="{{ url_for('patients.sessions', patient_id=person.patient_id) }}"><i class="bi bi-clipboard2-pulse"
+                aria-hidden="true"></i>測試紀錄</a>
+            <div class="subject-card-edit-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
+                data-bs-target="#edit-patient-modal"
+                data-edit-url="{{ url_for('patients.edit_patient', patient_id=person.patient_id) }}"
+                data-patient-id="{{ person.patient_id }}" data-patient-name="{{ person.name }}"
+                data-patient-gender="{{ person.gender or '未指定' }}" data-patient-notes="{{ person.notes or '' }}"
+                data-patient-height="{{ person.height_cm if person.height_cm is not none else '' }}"
+                data-patient-weight="{{ person.weight_kg if person.weight_kg is not none else '' }}"><i
+                  class="bi bi-pencil" aria-hidden="true"></i>編輯</button>
+              <form method="post" action="{{ url_for('patients.delete_patient', patient_id=person.patient_id) }}"
+                data-confirm-delete data-confirm-message="將刪除 {{ person.name }} 的資料、測試紀錄與網站保存的原始檔，且無法復原。"><input
+                  type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-danger" type="submit"><i
+                    class="bi bi-trash" aria-hidden="true"></i>刪除</button></form>
+            </div>
+          </div>
+          <div class="subject-card-details">
+            <dl class="subject-card-measurements">
+              <div>
+                <dt>身高</dt>
+                <dd>{{ ('%.1f'|format(person.height_cm) ~ ' cm') if person.height_cm is not none else '未填寫' }}</dd>
+              </div>
+              <div>
+                <dt>體重</dt>
+                <dd>{{ ('%.1f'|format(person.weight_kg) ~ ' kg') if person.weight_kg is not none else '未填寫' }}</dd>
+              </div>
+            </dl>
+            <p class="subject-card-notes"><strong>備註：</strong>{{ person.notes or '無' }}</p>
+          </div>
+        </article>
+      </div>
+      {% else %}
+      <div class="col-12">
+        <div class="subject-empty"><span class="subject-empty-icon" aria-hidden="true"><i
+              class="bi bi-person-plus"></i></span><strong>尚無受測者</strong>
+          <p>在左側填寫編號與姓名，即可建立第一位受測者。</p>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="subject-search-empty" id="subject-search-empty" hidden><i class="bi bi-search"
+        aria-hidden="true"></i><strong>Not found</strong>
+      <p>找不到符合搜尋條件的受測者。</p>
+    </div>
   </div>
-  {% else %}
-  <div class="col-12">
-    <div class="surface empty">尚未建立受測者。請先使用上方表單新增資料。</div>
-  </div>
-  {% endfor %}
 </div>
 <div class="modal fade" id="edit-patient-modal" tabindex="-1" aria-labelledby="edit-patient-title" aria-hidden="true">
-  <div class="modal-dialog"><form method="post" class="modal-content" id="edit-patient-form">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <div class="modal-header"><h2 class="modal-title fs-5" id="edit-patient-title">修改受測者資料</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="關閉"></button></div>
-    <div class="modal-body">
-      <div class="mb-3"><label class="form-label" for="edit-patient-id">受測者編號</label><input class="form-control" id="edit-patient-id" readonly><div class="form-text">編號用於對應測試紀錄，無法在此變更。</div></div>
-      <div class="row g-3"><div class="col-sm-7"><label class="form-label" for="edit-patient-name">姓名</label><input class="form-control" id="edit-patient-name" name="name" maxlength="100" required></div><div class="col-sm-5"><label class="form-label" for="edit-patient-gender">性別</label><select class="form-select" id="edit-patient-gender" name="gender"><option>未指定</option><option>男性</option><option>女性</option><option>其他</option></select></div><div class="col-12"><label class="form-label" for="edit-patient-notes">備註</label><textarea class="form-control" id="edit-patient-notes" name="notes" rows="3" maxlength="1000"></textarea></div></div>
-    </div>
-    <div class="modal-footer"><button class="btn btn-secondary" type="button" data-bs-dismiss="modal">取消</button><button class="btn btn-dark" type="submit">儲存修改</button></div>
-  </form></div>
-</div>
-<div class="modal fade" id="delete-patient-modal" tabindex="-1" aria-labelledby="delete-patient-title" aria-hidden="true">
-  <div class="modal-dialog"><form method="post" class="modal-content" id="delete-patient-form">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <div class="modal-header"><h2 class="modal-title fs-5" id="delete-patient-title">永久刪除受測者</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button></div>
-    <div class="modal-body">
-      <p>將刪除 <strong id="delete-patient-name"></strong> 及其所有測試、EMG、踏板、訓練器、基準值與網站保存的原始檔及分析快取。此操作無法復原。</p>
-      <p class="text-secondary small">Qt 另存於其他資料夾或電腦的 CSV、影片，以及已下載的報告副本，不在網站管理範圍內，需要另行刪除。</p>
-      <label class="form-label" for="confirm-patient-id">請輸入受測者編號 <strong id="delete-patient-id"></strong> 確認刪除</label>
-      <input class="form-control" name="confirm_patient_id" id="confirm-patient-id" autocomplete="off" required>
-    </div>
-    <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button><button type="submit" class="btn btn-danger">永久刪除所有資料</button></div>
-  </form></div>
+  <div class="modal-dialog">
+    <form method="post" class="modal-content" id="edit-patient-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-patient-title">修改受測者資料</h2><button class="btn-close" type="button"
+          data-bs-dismiss="modal" aria-label="關閉"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3"><label class="form-label" for="edit-patient-id">受測者編號</label><input class="form-control"
+            id="edit-patient-id" readonly>
+          <div class="form-text">編號用於對應測試紀錄，無法在此變更。</div>
+        </div>
+        <div class="row g-3">
+          <div class="col-sm-7"><label class="form-label" for="edit-patient-name">姓名</label><input class="form-control"
+              id="edit-patient-name" name="name" maxlength="100" required></div>
+          <div class="col-sm-5"><label class="form-label" for="edit-patient-gender">性別</label><select
+              class="form-select" id="edit-patient-gender" name="gender" required>
+              <option value="">請選擇性別</option>
+              <option>男性</option>
+              <option>女性</option>
+              <option>其他</option>
+            </select></div>
+          <div class="col-sm-6"><label class="form-label" for="edit-patient-height">身高</label>
+            <div class="input-group"><input class="form-control" type="number" id="edit-patient-height" name="height_cm"
+                min="0.01" max="999.99" step="0.01" inputmode="decimal" required><span
+                class="input-group-text">cm</span></div>
+          </div>
+          <div class="col-sm-6"><label class="form-label" for="edit-patient-weight">體重</label>
+            <div class="input-group"><input class="form-control" type="number" id="edit-patient-weight" name="weight_kg"
+                min="0.01" max="999.99" step="0.01" inputmode="decimal" required><span
+                class="input-group-text">kg</span></div>
+          </div>
+          <div class="col-12"><label class="form-label" for="edit-patient-notes">備註</label><textarea
+              class="form-control" id="edit-patient-notes" name="notes" rows="3" maxlength="1000"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" type="button"
+          data-bs-dismiss="modal">取消</button><button class="btn btn-dark" type="submit">儲存修改</button></div>
+    </form>
+  </div>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
+  const subjectSearch = document.getElementById('subject-search');
+  const subjectResults = [...document.querySelectorAll('.subject-result')];
+  subjectSearch.addEventListener('input', () => {
+    const query = subjectSearch.value.trim().normalize('NFKC').toLocaleLowerCase();
+    let visible = 0;
+    subjectResults.forEach(item => {
+      item.hidden = !item.dataset.search.normalize('NFKC').toLocaleLowerCase().includes(query);
+      if (!item.hidden) visible += 1;
+    });
+    document.getElementById('subject-count').textContent = `共 ${visible} 位受測者`;
+    const noMatch = visible === 0 && subjectResults.length > 0;
+    document.getElementById('subject-search-empty').hidden = !noMatch;
+    document.querySelector('.subject-list-panel').classList.toggle('is-search-empty', noMatch);
+  });
   document.getElementById('edit-patient-modal').addEventListener('show.bs.modal', event => {
     const button = event.relatedTarget;
     if (!button) return;
@@ -98,14 +178,8 @@
     document.getElementById('edit-patient-name').value = button.dataset.patientName;
     document.getElementById('edit-patient-gender').value = button.dataset.patientGender;
     document.getElementById('edit-patient-notes').value = button.dataset.patientNotes;
-  });
-  document.getElementById('delete-patient-modal').addEventListener('show.bs.modal', event => {
-    const button = event.relatedTarget;
-    if (!button) return;
-    document.getElementById('delete-patient-form').action = button.dataset.deleteUrl;
-    document.getElementById('delete-patient-name').textContent = button.dataset.patientName;
-    document.getElementById('delete-patient-id').textContent = button.dataset.patientId;
-    document.getElementById('confirm-patient-id').value = '';
+    document.getElementById('edit-patient-height').value = button.dataset.patientHeight;
+    document.getElementById('edit-patient-weight').value = button.dataset.patientWeight;
   });
 </script>
 {% endblock %}

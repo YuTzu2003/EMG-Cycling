@@ -79,7 +79,7 @@ class SessionMixin:
 
     def startStream(self) -> None:
         if self.databasePendingSave is not None:
-            QMessageBox.information(self, "本次測試待確認", "請先按「儲存進資料庫」或「捨棄本次測試」，再開始下一次測試。")
+            QMessageBox.information(self, "本次測試待確認", "請先按「儲存並上傳」或「捨棄本次測試」，再開始下一次測試。")
             return
         if self.databaseWriter is not None and self.databaseWriter.isRunning():
             QMessageBox.information(self, "資料庫儲存中", "請等待本次測試儲存完成。")
@@ -87,7 +87,7 @@ class SessionMixin:
         if self.calibrationOnly:
             self.startCalibrationStream()
             return
-        if self.useGoProCheck.isChecked() and not self.goproAddress:
+        if self.useGoProCheck.isChecked() and not (self.goproAddress or self.gopro2Address):
             # GoPro is optional. Do not prevent EMG/trainer/pedal collection
             # just because the camera was left checked without configuration.
             self.useGoProCheck.setChecked(False)
@@ -97,7 +97,7 @@ class SessionMixin:
             QMessageBox.warning(self, "尚未選擇設備", "請在第一頁至少勾選一個本次要測試的設備。")
             self.tabs.setCurrentWidget(self.settingsTab)
             return
-        if self.useGoProCheck.isChecked() and not self.goproAddress:
+        if self.useGoProCheck.isChecked() and not (self.goproAddress or self.gopro2Address):
             QMessageBox.warning(self, "攝影機 尚未選擇", "請先在設定頁掃描 攝影機、點選它，並按「設定為 攝影機」。")
             self.tabs.setCurrentWidget(self.settingsTab)
             return
@@ -386,7 +386,7 @@ class SessionMixin:
             if self.pendingBaselineRecords is None:
                 self.currentTestDecision = self.decisionBeforeCalibration
                 self.previousBaselineRecords = None
-                self.saveDatabaseButton.setText("儲存進資料庫")
+                self.saveDatabaseButton.setText("儲存並上傳")
                 self.discardButton.setText("捨棄本次測試")
             self.decisionBeforeCalibration = None
             self.setStreaming(False)
@@ -442,6 +442,13 @@ class SessionMixin:
             self.goproWorker.request_disconnect()
             if not self.goproWorker.wait(5000):
                 self.appendLog("攝影機 Bluetooth session is still stopping; close delayed")
+                event.ignore()
+                QTimer.singleShot(150, self.close)
+                return
+        if self.gopro2Worker and self.gopro2Worker.isRunning():
+            self.gopro2Worker.request_disconnect()
+            if not self.gopro2Worker.wait(5000):
+                self.appendLog("攝影機 2 Bluetooth session is still stopping; close delayed")
                 event.ignore()
                 QTimer.singleShot(150, self.close)
                 return

@@ -13,7 +13,7 @@ from uuid import uuid4
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
 from markupsafe import Markup
 from werkzeug.utils import secure_filename
-from modules.services.database import connect as _connection
+from modules.services.pg import connect as _connection
 from modules.services.file_storage import temporary_files
 from modules.services.analysis_cache import load_angle as _load_cached_angle, save_angle as _save_cached_angle
 from modules.services.normalized_sessions import (
@@ -157,128 +157,28 @@ def _clear_session_cache(session_id: str) -> None:
 
 def _list_patients():
     with _connection() as db:
-        cursor = db.cursor(); cursor.execute("SELECT PatientID AS patient_id, Name AS name, Sex AS gender, Notes AS notes FROM dbo.Patients ORDER BY Name, PatientID")
+        cursor = db.cursor(); cursor.execute("SELECT patient_id AS patient_id, name, sex AS gender, notes FROM patient ORDER BY name, patient_id")
         return _rows(cursor, cursor.fetchall())
 
 def _get_patient(patient_id):
     with _connection() as db:
-        cursor = db.cursor(); cursor.execute("SELECT PatientID AS patient_id, Name AS name, Sex AS gender, Notes AS notes FROM dbo.Patients WHERE PatientID=%s", (patient_id,))
+        cursor = db.cursor(); cursor.execute("SELECT patient_id AS patient_id, name, sex AS gender, notes FROM patient WHERE patient_id=%s", (patient_id,))
         row = cursor.fetchone(); return _rows(cursor, [row])[0] if row else None
 
 def _list_sessions(patient_id=None):
     return _normalized_list_sessions(patient_id)
-    with _connection() as db:
-        cursor = db.cursor()
-        archived = """SELECT a.TestID AS session_id, a.PatientID AS patient_id, p.Name AS name,
-            a.StartedAt AS started_at, a.Source AS source, a.Status AS status,
-            (SELECT COUNT(*) FROM dbo.RawFiles f WHERE f.TestID=a.TestID) AS file_count,
-            0 AS emg_count, 0 AS pedal_count, 0 AS trainer_count,
-            COALESCE(TRY_CONVERT(float, JSON_VALUE(a.SessionJSON, '$.duration_s')),
-                     duration.duration_s) AS duration_seconds
-            FROM dbo.SessionArchives a JOIN dbo.Patients p ON p.PatientID=a.PatientID
-            OUTER APPLY (
-                SELECT MAX(TRY_CONVERT(float, JSON_VALUE(sample.[value], '$.time_s'))) AS duration_s
-                FROM (
-                    SELECT [value] FROM OPENJSON(a.SessionJSON, '$.emg')
-                    UNION ALL SELECT [value] FROM OPENJSON(a.SessionJSON, '$.pedal')
-                    UNION ALL SELECT [value] FROM OPENJSON(a.SessionJSON, '$.trainer')
-                ) sample
-            ) duration"""
-        cursor.execute(archived + (" WHERE a.PatientID=%s" if patient_id else ""),
-                       (patient_id,) if patient_id else ())
-        records = _rows(cursor, cursor.fetchall())
-        legacy = """SELECT s.TestID AS session_id, s.PatientID AS patient_id,
-            COALESCE(s.Name, p.Name) AS name, CONVERT(nvarchar(64), s.CreatedAt, 126) AS started_at,
-            N'qt' AS source, COALESCE(s.Status, N'completed') AS status, 0 AS file_count,
-            (SELECT COUNT(*) FROM dbo.EMGData e WHERE e.TestID=s.TestID) AS emg_count,
-            (SELECT COUNT(*) FROM dbo.PedalData pd WHERE pd.TestID=s.TestID) AS pedal_count,
-            (SELECT COUNT(*) FROM dbo.TrainerData td WHERE td.TestID=s.TestID) AS trainer_count,
-            s.TestTime AS duration_seconds
-            FROM dbo.Sessions s LEFT JOIN dbo.Patients p ON p.PatientID=s.PatientID
-            WHERE NOT EXISTS (SELECT 1 FROM dbo.SessionArchives a WHERE a.TestID=s.TestID)"""
-        cursor.execute(legacy + (" AND s.PatientID=%s" if patient_id else ""),
-                       (patient_id,) if patient_id else ())
-        records.extend(_rows(cursor, cursor.fetchall()))
-        return sorted(records, key=lambda item: item["started_at"] or "", reverse=True)
 
-def _save_recording(session, files, *, source="upload"):
-    return _normalized_save(session, files, source=source)
-    import json
-    from datetime import datetime, timezone
-    patient_id = str((session.get("subject") or {}).get("patientId") or "").strip()
-    identifier = f"TEST-{uuid4()}"
-    if not patient_id: raise ValueError("測試紀錄缺少病人 ID。")
-    with _connection() as db:
-        cursor = db.cursor(); cursor.execute("SELECT 1 FROM dbo.Patients WHERE PatientID=%s", (patient_id,))
-        if not cursor.fetchone(): raise ValueError("找不到病人資料。")
-        cursor.execute("INSERT INTO dbo.SessionArchives (TestID, PatientID, StartedAt, Source, Status, SessionJSON) VALUES (%s,%s,%s,%s,%s,%s)", (identifier, patient_id, str(session.get("started_at") or datetime.now(timezone.utc).isoformat()), source, "完成", json.dumps(session, ensure_ascii=False, allow_nan=False)))
-        for kind, value in files.items():
-            filename, content = value
-            cursor.execute("INSERT INTO dbo.RawFiles (TestID, Kind, FileName, Content) VALUES (%s,%s,%s,%s)", (identifier, kind, filename, bytearray(content)))
-        db.commit()
-    return identifier
+def _save_recording(session, files, *, source="upload", action_type=None):
+    return _normalized_save(session, files, source=source, action_type=action_type)
 
 def _get_session(session_id):
     return _cached_session(session_id)
-    with _connection() as db:
-        import json
-        cursor = db.cursor(); cursor.execute("""SELECT a.TestID AS session_id, a.PatientID AS patient_id,
-            p.Name AS patient_name, a.StartedAt AS started_at, a.Source AS source, a.Status AS status,
-            a.SessionJSON AS session_json FROM dbo.SessionArchives a
-            LEFT JOIN dbo.Patients p ON p.PatientID=a.PatientID WHERE a.TestID=%s""", (session_id,))
-        row = cursor.fetchone()
-        if row:
-            record = _rows(cursor, [row])[0]
-            return record, json.loads(record.pop("session_json"))
-        cursor.execute("SELECT TestID, PatientID, Name, Sex, CreatedAt, Status FROM dbo.Sessions WHERE TestID=%s", (session_id,))
-        legacy = cursor.fetchone()
-        if not legacy:
-            return None
-        test_id, patient_id, name, gender, started_at, status = legacy
-        document = new_session({"patientId": patient_id, "name": name, "gender": gender}, {})
-        document["started_at"] = started_at.isoformat() if started_at else ""
-        cursor.execute("SELECT MuscleName, TimeOffsetSec, AvgRMSmV, MaxRMSmV, BaseRMSmV, QualityStatus FROM dbo.EMGData WHERE TestID=%s ORDER BY MuscleName, TimeOffsetSec", (session_id,))
-        emg_rows = cursor.fetchall()
-        slots = {str(label): index + 1 for index, label in enumerate(sorted({str(row[0]) for row in emg_rows}))}
-        document["channels"] = {str(slot): {"label": label, "mapping_name": label} for label, slot in slots.items()}
-        for muscle, time_s, rms, peak_rms, base_rms, quality in emg_rows:
-            add_point(document, "emg", {"time_s": float(time_s or 0), "slot": slots[str(muscle)],
-                "rms_mv": _db_number(rms), "rms_peak_mv": _db_number(peak_rms),
-                "base_rms_mv": _db_number(base_rms), "quality": str(quality or "UNKNOWN")})
-        # The Qt collector stores the pedal and trainer streams in their own
-        # tables.  Recreate the same in-memory recording that CSV imports use,
-        # so every existing Qt test can be analysed by the website.
-        cursor.execute("""SELECT TimeOffsetSec, TotalPowerW, LeftPowerW, RightPowerW,
-            LeftBalancePct, RightBalancePct, CadenceRPM, QualityStatus
-            FROM dbo.PedalData WHERE TestID=%s ORDER BY TimeOffsetSec""", (session_id,))
-        for time_s, total, left, right, left_balance, right_balance, cadence, quality in cursor.fetchall():
-            elapsed = float(time_s or 0)
-            add_point(document, "pedal", {"time_s": elapsed, "timestamp": elapsed,
-                "power_w": _db_number(total), "left_power_w": _db_number(left),
-                "right_power_w": _db_number(right),
-                "left_balance_percent": _db_number(left_balance),
-                "right_balance_percent": _db_number(right_balance),
-                "cadence_rpm": _db_number(cadence), "quality": str(quality or "UNKNOWN")})
-        cursor.execute("""SELECT TimeOffsetSec, DistanceKm, SpeedKmh, PowerW, CadenceRPM, QualityStatus
-            FROM dbo.TrainerData WHERE TestID=%s ORDER BY TimeOffsetSec""", (session_id,))
-        for time_s, distance, speed, power, cadence, quality in cursor.fetchall():
-            add_point(document, "trainer", {"time_s": float(time_s or 0),
-                "session_distance_meters": None if distance is None else _db_number(distance) * 1000,
-                "speed_kph": _db_number(speed), "power_watts": _db_number(power),
-                "cadence_rpm": _db_number(cadence),
-                "quality": str(quality or "UNKNOWN")})
-        return ({"session_id": test_id, "patient_id": patient_id, "patient_name": name, "started_at": document["started_at"],
-                 "source": "qt", "status": status or "completed"}, document)
 
 def _list_files(session_id):
     return list(_cached_files(session_id))
-    with _connection() as db:
-        cursor = db.cursor(); cursor.execute("SELECT Kind AS kind, FileName AS filename, DATALENGTH(Content) AS size FROM dbo.RawFiles WHERE TestID=%s ORDER BY Kind", (session_id,)); return _rows(cursor, cursor.fetchall())
 
 def _get_file(session_id, kind):
     return _normalized_get_file(session_id, kind)
-    with _connection() as db:
-        cursor = db.cursor(); cursor.execute("SELECT FileName, Content FROM dbo.RawFiles WHERE TestID=%s AND Kind=%s", (session_id, kind)); row=cursor.fetchone(); return (str(row[0]), bytes(row[1])) if row else None
 
 
 def _emg_chart_series(document: dict) -> list[dict]:
@@ -336,7 +236,10 @@ def _pedal_chart_series(performance: dict | None) -> tuple[list[dict], list[dict
     """Format the same pedal time series used by the Qt summary workspace."""
     rows = (performance or {}).get("series", [])
     def series(field: str, name: str) -> list[dict]:
-        points = [[row["elapsed_s"], row[field]] for row in rows if row.get(field) is not None]
+        # Keep missing samples as gaps, matching Qt's NaN line segments.
+        points = [[row["elapsed_s"], row.get(field)] for row in rows]
+        if not any(value is not None for _, value in points):
+            return []
         return [{"name": name, "data": points}] if points else []
     balance_left = [[row["elapsed_s"], row["left_balance_percent"]]
                     for row in rows if row.get("left_balance_percent") is not None]
@@ -523,21 +426,28 @@ def _pedal_performance_lines(performance: dict) -> list[str]:
 
 @analysis_bp.route("/upload", methods=["GET", "POST"])
 def upload():
+    if request.method == "GET":
+        return redirect(url_for("patients.sessions", upload=1, test_id=request.args.get("test_id", "").strip()))
+    target_test_id = request.form.get("test_id", "").strip()
+    test_item = request.form.get("test_item", "").strip()
+    retry_url = url_for("patients.sessions", upload=1, test_id=target_test_id)
     if request.method == "POST":
-        target_test_id = request.form.get("test_id", "").strip()
+        if len(test_item) > 100:
+            flash("測試項目最多 100 字。", "danger")
+            return redirect(retry_url)
         target = _get_session(target_test_id) if target_test_id else None
         if target_test_id and target is None:
             flash("找不到指定的測試紀錄。", "danger")
-            return redirect(url_for("analysis.upload"))
+            return redirect(retry_url)
         patient = _get_patient(target[0]["patient_id"]) if target else _get_patient(request.form.get("patient_id", ""))
         if patient is None:
             flash("請先選擇已建立的病人。", "danger")
-            return redirect(url_for("analysis.upload"))
+            return redirect(retry_url)
         uploads = {kind: request.files.get(kind) for kind in ("emg", "pedal", "trainer", "angle")}
         uploads = {kind: file for kind, file in uploads.items() if file and file.filename}
         if not uploads or any(Path(file.filename).suffix.lower() != ".csv" for file in uploads.values()):
             flash("請至少上傳一個 CSV 檔案。", "danger")
-            return redirect(url_for("analysis.upload"))
+            return redirect(retry_url)
         try:
             with temporary_files() as temp_path:
                 paths = {}
@@ -561,16 +471,16 @@ def upload():
                             add_point(recording, "trainer", {"time_s": point.pop("time_seconds"), **point})
                 recording["raw_files"] = {kind: uploads[kind].filename for kind in uploads}
                 files = {kind: (uploads[kind].filename, path.read_bytes()) for kind, path in paths.items()}
-                identifier = (_normalized_replace(target_test_id, recording, files)
-                              if target else _save_recording(recording, files, source="upload"))
+                identifier = (_normalized_replace(target_test_id, recording, files,
+                                                  action_type=target[0].get("test_item"))
+                              if target else _save_recording(recording, files, source="upload",
+                                                             action_type=test_item))
                 _clear_session_cache(identifier)
             flash("CSV 已匯入並建立分析測試。", "success")
             return redirect(url_for("analysis.session_detail", session_id=identifier))
         except (ValueError, OSError, TypeError, OverflowError) as exc:
             flash(f"匯入失敗：{exc}", "danger")
-    selected_test_id = request.args.get("test_id", "").strip()
-    return render_template("upload.html", patients=_list_patients(), tests=_list_sessions(),
-                           selected_test_id=selected_test_id)
+    return redirect(retry_url)
 
 
 @analysis_bp.get("/sessions/<session_id>")
@@ -579,7 +489,7 @@ def session_detail(session_id: str):
     if found is None:
         abort(404)
     record, document = found
-    selected_view = request.args.get("view", "pedal")
+    selected_view = request.args.get("view", "emg")
     if selected_view not in {"pedal", "emg", "angle", "files"}:
         abort(404)
     angle_sections = (
@@ -702,6 +612,7 @@ def session_detail(session_id: str):
                            emg_sample_count=len(document.get("emg", [])),
                            pedal_sample_count=len(document.get("pedal", [])),
                            trainer_sample_count=len(document.get("trainer", [])),
+                           patient_gender=(document.get("subject") or {}).get("gender"),
                            test_duration_label=_duration_label(record.get("duration_seconds") if not document.get("emg") and document.get("baselines") else (result or {}).get("duration_s")),
                            baseline_records=document.get("baselines", {}),
                            emg_channel_names=emg_channel_names, emg_baseline_info=emg_baseline_info, angle_result=angle_result,
@@ -719,13 +630,39 @@ def delete_session(session_id: str):
         abort(404)
     patient_id = found[0]["patient_id"]
     try:
-        _normalized_delete(session_id)
+        deleted = _normalized_delete(session_id)
         _clear_session_cache(session_id)
     except OSError:
         flash("測試資料已刪除，但部分來源檔案無法移除。", "warning")
     else:
-        flash("測試分析與來源資料已刪除。", "success")
-    return redirect(url_for("patients.sessions", patient_id=patient_id))
+        if deleted:
+            flash("測試分析與來源資料已刪除。", "success")
+        else:
+            flash("找不到要刪除的測試紀錄，資料未變更。請重新整理後再試。", "warning")
+    response = redirect(url_for("patients.sessions", patient_id=patient_id))
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
+@analysis_bp.post("/sessions/<session_id>/edit")
+def edit_session(session_id: str):
+    """Update the visible test item without replacing measurement samples."""
+    test_item = request.form.get("test_item", "").strip()
+    if not test_item or len(test_item) > 100:
+        flash("測試項目不可空白，且最多 100 字。", "warning")
+        return redirect(url_for("patients.sessions"))
+    with _connection() as db:
+        with db.cursor() as cur:
+            cur.execute("UPDATE session SET action_type = %s WHERE capture_id = %s RETURNING patient_id",
+                        (test_item, session_id))
+            row = cur.fetchone()
+        if row is None:
+            abort(404)
+        db.commit()
+    _clear_session_cache(session_id)
+    flash("測試項目已更新。", "success")
+    return redirect(url_for("patients.sessions", patient_id=row[0]))
 
 
 @analysis_bp.get("/sessions/<session_id>/report.pdf")
@@ -828,34 +765,44 @@ def download_file(session_id: str, kind: str):
 def download_processed_data(session_id: str, kind: str):
     """Export the exact per-test rows used by the website analysis."""
     queries = {
-        "emg": """SELECT e.EMGDataID, e.TestID, s.TestTime AS TestDurationSec, e.TimeOffsetSec,
-            e.MuscleName, e.AvgRMSmV, e.MaxRMSmV, e.BaseRMSmV, e.DeviationPct, e.AlertStatus,
-            e.QualityStatus, e.RecordedAt,
-            CASE WHEN b.BaseID IS NULL THEN N'No' ELSE N'Yes' END AS HasBaselineReference,
-            b.BaseRMSmV AS ReferenceBaselineRMSmV, b.BaseTime AS BaselineMeasurementSec,
-            b.ActionType AS BaselineActionType, b.YellowDeviationPct, b.RedDeviationPct,
-            b.QualityStatus AS BaselineQualityStatus
-            FROM dbo.EMGData e INNER JOIN dbo.Sessions s ON s.TestID=e.TestID
-            OUTER APPLY (SELECT TOP 1 * FROM dbo.TestBaselines candidate
-                         WHERE candidate.TestID=e.TestID AND candidate.MuscleName=e.MuscleName ORDER BY candidate.CreatedAt DESC) b
-            WHERE e.TestID=%s ORDER BY e.MuscleName, e.TimeOffsetSec""",
-        "pedal": """SELECT p.PedalDataID, p.TestID, s.TestTime AS TestDurationSec,
-            CASE WHEN s.HasBaseline=1 THEN N'Yes' ELSE N'No' END AS HasBaselineReference,
-            p.TimeOffsetSec, p.TotalPowerW, p.LeftPowerW, p.RightPowerW, p.LeftBalancePct,
-            p.RightBalancePct, p.CadenceRPM, p.QualityStatus, p.RecordedAt
-            FROM dbo.PedalData p INNER JOIN dbo.Sessions s ON s.TestID=p.TestID
-            WHERE p.TestID=%s ORDER BY p.TimeOffsetSec""",
-        "trainer": """SELECT t.TrainerDataID, t.TestID, s.TestTime AS TestDurationSec,
-            CASE WHEN s.HasBaseline=1 THEN N'Yes' ELSE N'No' END AS HasBaselineReference,
-            t.TimeOffsetSec, t.DistanceKm, t.SpeedKmh, t.PowerW, t.CadenceRPM, t.QualityStatus, t.RecordedAt
-            FROM dbo.TrainerData t INNER JOIN dbo.Sessions s ON s.TestID=t.TestID
-            WHERE t.TestID=%s ORDER BY t.TimeOffsetSec""",
-        "baseline": """SELECT b.BaseID, b.TestID, s.TestTime AS TestDurationSec,
-            N'Baseline reference' AS RecordType, b.MuscleName, b.BaseRMSmV, b.BaseTime AS BaselineMeasurementSec,
-            b.ActionType AS BaselineActionType, b.YellowDeviationPct, b.RedDeviationPct,
-            b.QualityStatus AS BaselineQualityStatus, b.CreatedAt
-            FROM dbo.TestBaselines b INNER JOIN dbo.Sessions s ON s.TestID=b.TestID
-            WHERE b.TestID=%s ORDER BY b.MuscleName, b.CreatedAt""",
+        "emg": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
+            round(extract(epoch FROM (f.bucket_start - s.started_at))::numeric, 3) AS "TimeOffsetSec",
+            sc.muscle_label AS "MuscleName", f.rms_mv AS "AvgRMSmV",
+            f.max_rms_mv AS "MaxRMSmV", f.base_rms_mv AS "BaseRMSmV", f.deviation_pct AS "DeviationPct",
+            f.alert AS "AlertStatus", f.quality AS "QualityStatus", f.bucket_start AS "RecordedAt",
+            CASE WHEN b.base_rms_mv IS NULL THEN 'No' ELSE 'Yes' END AS "HasBaselineReference",
+            b.base_rms_mv AS "ReferenceBaselineRMSmV", b.base_time_sec AS "BaselineMeasurementSec",
+            b.action_type AS "BaselineActionType", b.yellow_dev_pct AS "YellowDeviationPct",
+            b.red_dev_pct AS "RedDeviationPct", b.quality AS "BaselineQualityStatus"
+            FROM emg_feature f JOIN session s ON s.session_id=f.session_id
+            LEFT JOIN session_channel sc ON sc.session_id=f.session_id AND sc.channel_no=f.channel_no
+            LEFT JOIN LATERAL (
+                SELECT cb.* FROM session_baseline cb
+                WHERE cb.session_id=f.session_id AND cb.channel_no=f.channel_no
+                ORDER BY cb.created_at DESC, cb.baseline_id DESC LIMIT 1) b ON TRUE
+            WHERE s.capture_id=%s ORDER BY f.channel_no, f.bucket_start""",
+        "pedal": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
+            round(extract(epoch FROM (p.ts - s.started_at))::numeric, 3) AS "TimeOffsetSec",
+            p.total_power_w AS "TotalPowerW", p.left_power_w AS "LeftPowerW", p.right_power_w AS "RightPowerW",
+            p.left_balance_pct AS "LeftBalancePct", p.right_balance_pct AS "RightBalancePct",
+            p.cadence_rpm AS "CadenceRPM", p.quality AS "QualityStatus", p.ts AS "RecordedAt"
+            FROM pedal_sample p JOIN session s ON s.session_id=p.session_id
+            WHERE s.capture_id=%s ORDER BY p.ts""",
+        "trainer": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
+            round(extract(epoch FROM (t.ts - s.started_at))::numeric, 3) AS "TimeOffsetSec",
+            t.distance_km AS "DistanceKm", t.speed_kmh AS "SpeedKmh", t.power_w AS "PowerW",
+            t.cadence_rpm AS "CadenceRPM", t.resistance_level AS "ResistanceLevel",
+            t.heart_rate_bpm AS "HeartRateBpm", t.quality AS "QualityStatus", t.ts AS "RecordedAt"
+            FROM trainer_sample t JOIN session s ON s.session_id=t.session_id
+            WHERE s.capture_id=%s ORDER BY t.ts""",
+        "baseline": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
+            'Baseline reference' AS "RecordType", sc.muscle_label AS "MuscleName",
+            b.base_rms_mv AS "BaseRMSmV", b.base_time_sec AS "BaselineMeasurementSec",
+            b.action_type AS "BaselineActionType", b.yellow_dev_pct AS "YellowDeviationPct",
+            b.red_dev_pct AS "RedDeviationPct", b.quality AS "BaselineQualityStatus", b.created_at AS "CreatedAt"
+            FROM session_baseline b JOIN session s ON s.session_id=b.session_id
+            LEFT JOIN session_channel sc ON sc.session_id=b.session_id AND sc.channel_no=b.channel_no
+            WHERE s.capture_id=%s ORDER BY b.channel_no, b.created_at""",
     }
     statement = queries.get(kind)
     if statement is None or _get_session(session_id) is None:

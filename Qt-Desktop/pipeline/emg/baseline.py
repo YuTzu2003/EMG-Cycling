@@ -248,7 +248,7 @@ class BaselineManager:
     def compatible(self, record: BaselineRecord, mapping_name: str, sensor_serial: str, sample_rate_hz: float, settings: FilterSettings) -> bool:
         return (record.mapping_name == mapping_name
                 and (record.sensor_serial in {"Imported CSV", "Manual mapping edit"} or record.sensor_serial == sensor_serial)
-                and math.isclose(record.sample_rate_hz, sample_rate_hz, rel_tol=0, abs_tol=0.01)
+                and math.isclose(record.sample_rate_hz, sample_rate_hz, rel_tol=0, abs_tol=5.0)
                 and record.filter == asdict(settings))
 
     def evaluate(self, slot: int, current_mv: float | None, mapping_name: str, sensor_serial: str, sample_rate_hz: float, settings: FilterSettings) -> dict:
@@ -259,14 +259,16 @@ class BaselineManager:
             result["text"] = "資料不足"
         elif record is None:
             pass
-        elif not self.compatible(record, mapping_name, sensor_serial, sample_rate_hz, settings):
-            result["text"] = "基準不相容"
         elif record.rms_mv <= 1e-9:
             result["text"] = "基準值過低"
         else:
+            # 即使量測設定（取樣率／濾波／感測器）不同，也照算偏離；只是標記
+            # 「基準不相容（仍比較）」提醒臨床判讀兩者條件不一致。
+            compatible = self.compatible(record, mapping_name, sensor_serial, sample_rate_hz, settings)
             delta = current_mv - record.rms_mv
             percent = delta / record.rms_mv * 100
-            result.update(delta_mv=delta, percent=percent, state="normal", text="正常（研究提示）")
+            result.update(delta_mv=delta, percent=percent, state="normal",
+                          text="正常（研究提示）" if compatible else "基準不相容（仍比較）")
             if self.thresholds_enabled:
                 magnitude = abs(percent)
                 if magnitude >= self.focus_percent:

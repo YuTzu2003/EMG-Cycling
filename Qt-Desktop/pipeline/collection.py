@@ -65,7 +65,7 @@ class CollectionInfoRecorder:
 
     def _write(self, mode: str) -> None:
         with self.outputPath.open(mode, encoding="utf-8") as output:
-            output.write("EMG Cycling 測試資訊\n")
+            output.write("復健騎乘肌電分析 測試資訊\n")
             output.write("=" * 32 + "\n\n")
             output.write("[病人資訊]\n")
             output.write(f"病人 ID：{self.subject.patientId or '未填寫'}\n")

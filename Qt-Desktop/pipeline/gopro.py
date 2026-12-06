@@ -369,6 +369,7 @@ class GoProDownloadWorker(QThread):
             return json.loads(response.read().decode("utf-8"))
 
     def run(self) -> None:
+        partial: Path | None = None
         try:
             # 10.5.5.9 is the documented HTTP address exposed by a GoPro AP.
             if self.selection is None:

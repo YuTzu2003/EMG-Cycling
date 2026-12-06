@@ -1,46 +1,34 @@
-## EMG 復健測試系統
+# 復健騎乘肌電分析
 
-本專案包含兩個程式：Flask 網站用於病人管理、測試資料查詢與分析；`Qt-Desktop` 桌面程式用於裝置設定、即時查看與收集 EMG、踏板及訓練器資料，兩端使用同一個 SQL Server 資料庫。
+Flask 網頁系統，使用 PostgreSQL 17 與 TimescaleDB 儲存病人、騎乘紀錄及量測資料。桌面收集程式位於 `Qt-Desktop/`。
 
+## 專案結構
 
-### 執行需求
+| 路徑 | 用途 |
+| --- | --- |
+| `app.py` | 網站啟動入口 |
+| `manage.py` | 帳號、裝置 token 與手動 EMG 匯入命令 |
+| `modules/blueprints/` | 網頁頁面與 API |
+| `modules/services/` | 資料庫、驗證及量測處理 |
+| `static/` | 網頁 CSS 與 JavaScript |
+| `docs/database.sql` | 資料表、索引及 TimescaleDB 設定 |
+| `docs/create-database.sql` | 建立 `emg_cycling` 資料庫 |
+| `docker-compose.yml` | PostgreSQL 與 pgAdmin 容器 |
+| `docker-compose.init.yml` | 首次啟動時自動建立 `emg_cycling` 及資料表的容器設定 |
+| `tests/` | 手動系統測試及測試資料產生器 |
 
-- Windows 與 Python 3.12 以上。
-- [uv](https://docs.astral.sh/uv/)。
-- 可連線的 SQL Server，並已建立專案所需的資料表。資料庫結構可參考 `Qt-Desktop/RehabPatients.sql` 與 `Emg-Cycling_System.sql`。執行腳本前請先確認目標資料庫與現有資料表，避免重複建立。
+## 首次部署
 
-### 設定資料庫
+1. 執行 `docker compose up -d`。
+2. 在 pgAdmin 的 `postgres` 資料庫執行 `docs/create-database.sql`。如已建立 `emg_cycling`，略過此步。
+3. 在 `emg_cycling` 資料庫執行 `docs/database.sql`。
+4. 複製 `.env.example` 為 `.env`，填入 PostgreSQL 密碼及網站密鑰。`PG_NAME` 應為 `emg_cycling`。
+5. 執行 `uv sync`，再執行 `uv run app.py`，開啟 `http://127.0.0.1:5000`。
 
-在專案根目錄執行：
-```powershell
-Copy-Item .env.example .env
-```
+若要省略步驟 2、3，先複製 `.env.example` 為 `.env` 並設定 `PG_PASSWORD`，再執行 `docker compose -f docker-compose.init.yml up -d`。這份設定使用獨立資料卷，首次啟動會自動執行 `docs/database.sql`；若原本的容器正在使用 5432 或 5050 連接埠，請先執行 `docker compose -f docker-compose.yml down`。Docker 只會在資料卷為空時執行初始化 SQL，重新啟動不會重建或清除資料。
 
-編輯 `.env`，填入自己的連線資訊與密碼。
-```dotenv
-DB_SERVER=127.0.0.1,1433
-DB_NAME=RehabPatients-ylh
-DB_USER=Rehab-User
-DB_PASSWORD=請填入自己的資料庫密碼
-WEB_SECRET_KEY=請填入一組隨機長字串
-WEB_BEHIND_HTTPS_PROXY=0
-```
+使用者表為空時，網站啟動會建立 `.env` 中 `BOOTSTRAP_ADMIN_*` 指定的管理員。預設帳號 `Admin`，預設密碼 `Admin123@@@`；上線前請修改密碼與密鑰。之後可在網頁使用者管理頁管理帳號。
 
-### 啟動網站
-在專案根目錄執行：
-```powershell
-uv sync
-uv run app.py
-```
+管理命令範例：`uv run manage.py create-token --username Admin`；手動匯入範例：`uv run manage.py ingest-emg --csv sample.csv --patient P-001`。
 
-本機開啟 `http://127.0.0.1:5000`。網站可建立病人、選擇資料庫測試、查看肌電與踏板分析、比較測試，以及匯入 CSV。踩踏角度分析需要同一次測試的原始 EMG 與踏板角度或曲柄事件資料；缺少資料時，頁面會顯示各分析項目的預留位置與提示。
-
-### 啟動 Qt 收集程式
-在另一個 PowerShell 視窗執行：
-```powershell
-cd Qt-Desktop
-uv sync
-uv run main.py
-```
-
-Qt 使用根目錄的 `.env` 連線資料庫。先在網站建立病人，再於 Qt 選擇病人並收集資料。測試完成後可選擇是否將整筆紀錄及 EMG、踏板、阻力計原始 CSV 存入 SQL Server；選擇不上傳時，本機檔案仍會保留。Qt 的詳細操作請參閱 [Qt-Desktop/README.md](Qt-Desktop/README.md)。
+資料流程見 [DATA_PIPELINE.md](docs/DATA_PIPELINE.md)，攝影機設定見 [GOPRO_SETUP.md](docs/GOPRO_SETUP.md)。

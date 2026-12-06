@@ -33,7 +33,10 @@ from pipeline.gopro import GoProCommandWorker, GoProDownloadWorker, GoProMediaLi
 from .theme import FluentThemeManager
 from pipeline.session_analysis import (add_point, analyze, compare_rms, load_session, new_session, peak_envelope, save_session)
 from pipeline.session_compare import compare_sessions
-from pipeline.storage_db import DatabaseConfig, DatabaseWriter, SecondAggregator, SqlServerStorage, prefixed_id
+from pipeline.storage_db import SecondAggregator, prefixed_id
+# Model B:收集端不連資料庫，改用 HTTP 上傳到網站伺服器
+from pipeline.uploader import UploadConfig, UploadError, new_capture_id
+from pipeline.upload_worker import UploadWriter
 from pipeline.reporting import export_report
 
 COLORS = (
@@ -196,10 +199,10 @@ class EMGAnalysisImportWorker(QThread):
                     record = self.baselines.get(str(channel + 1))
                     mapping_name = f"{mapping.english_name.strip()}|{mapping.abbreviation.strip()}"
                     compatible = bool(record and record.get("mapping_name") == mapping_name
-                                      and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 0.01
+                                      and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 5
                                       and record.get("filter") == asdict(self.settings))
                     comparison = compare_rms(rms_values.get(compact_channel),
-                                             record.get("rms_mv") if compatible else None)
+                                             record.get("rms_mv") if record else None)
                     if record is not None and not compatible:
                         comparison["quality"] = "基準不相容"
                     add_point(session, "emg", {

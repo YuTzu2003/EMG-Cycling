@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import math
+import re
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, make_response, redirect, render_template, request, url_for
 
-from modules.blueprints.analysis.routes import _list_sessions as _list_analysis_sessions
-from modules.services.database import connect as _connection
+from modules.blueprints.analysis.views import _list_sessions as _list_analysis_sessions
+from modules.services.pg import connect as _connection
 from modules.services.patient_deletion import delete_patient as _delete_patient
-from modules.blueprints.analysis.routes import _clear_session_cache
+from modules.blueprints.analysis.views import _clear_session_cache
 
 
 
@@ -37,14 +41,32 @@ def _duration_label(value):
 
 def _list_patients():
     with _connection() as db:
-        cursor=db.cursor(); cursor.execute("SELECT PatientID AS patient_id, Name AS name, Sex AS gender, Notes AS notes FROM dbo.Patients ORDER BY Name, PatientID"); return _rows(cursor, cursor.fetchall())
+        cursor=db.cursor(); cursor.execute("SELECT patient_id AS patient_id, name, sex AS gender, notes, height_cm, weight_kg FROM patient ORDER BY name, patient_id"); return _rows(cursor, cursor.fetchall())
 
-def _save_patient(patient_id, name, gender="未指定", notes=""):
+def _measurement(value, label):
+    if not (value or "").strip():
+        raise ValueError(f"{label}為必填欄位。")
+    try:
+        number = Decimal(value.strip())
+    except InvalidOperation:
+        raise ValueError(f"{label}請輸入有效數值。") from None
+    if not number.is_finite() or number <= 0 or number > Decimal('999.99') or number.as_tuple().exponent < -2:
+        raise ValueError(f"{label}須大於 0，最多 999.99，並以兩位小數為限。")
+    return number
+
+
+def _save_patient(patient_id, name, gender="未指定", notes="", height_cm="", weight_kg=""):
     patient_id, name=patient_id.strip(), name.strip()
     if not patient_id or not name: raise ValueError("受測者編號與姓名不可空白。")
+    if gender not in {"男性", "女性", "其他"}:
+        raise ValueError("請選擇性別。")
     with _connection() as db:
-        cursor=db.cursor(); cursor.execute("UPDATE dbo.Patients SET Name=%s, Sex=%s, Notes=%s WHERE PatientID=%s", (name, gender, notes.strip()[:1000], patient_id))
-        if cursor.rowcount == 0: cursor.execute("INSERT INTO dbo.Patients (PatientID, Name, Sex, Notes) VALUES (%s,%s,%s,%s)", (patient_id, name, gender, notes.strip()[:1000]))
+        cursor=db.cursor()
+        cursor.execute("""INSERT INTO patient (patient_id, name, sex, notes, height_cm, weight_kg) VALUES (%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (patient_id) DO NOTHING RETURNING patient_id""",
+            (patient_id, name, gender, notes.strip()[:1000], _measurement(height_cm, '身高'), _measurement(weight_kg, '體重')))
+        if cursor.fetchone() is None:
+            raise ValueError("此受測者編號已存在，請使用其他編號，或編輯既有資料。")
         db.commit()
 
 @patient_bp.route("/patients", methods=["GET", "POST"])
@@ -56,6 +78,8 @@ def patients():
                 request.form.get("name", ""),
                 request.form.get("gender", "未指定"),
                 request.form.get("notes", ""),
+                request.form.get("height_cm", ""),
+                request.form.get("weight_kg", ""),
             )
         except ValueError as exc:
             flash(str(exc), "danger")
@@ -65,19 +89,19 @@ def patients():
     return render_template("patients.html", patients=_list_patients())
 
 
-def _update_patient(patient_id, name, gender, notes):
+def _update_patient(patient_id, name, gender, notes, height_cm="", weight_kg=""):
     name, notes = name.strip(), notes.strip()
     if not name or len(name) > 100:
         raise ValueError("姓名不可空白，且最多 100 字。")
-    if gender not in {"未指定", "男性", "女性", "其他"}:
+    if gender not in {"男性", "女性", "其他"}:
         raise ValueError("請選擇有效的性別。")
     if len(notes) > 1000:
         raise ValueError("備註最多 1000 字。")
     with _connection() as db:
         cursor = db.cursor()
         try:
-            cursor.execute("UPDATE dbo.Patients SET Name=%s, Sex=%s, Notes=%s WHERE PatientID=%s",
-                           (name, gender, notes, patient_id))
+            cursor.execute("UPDATE patient SET name=%s, sex=%s, notes=%s, height_cm=%s, weight_kg=%s WHERE patient_id=%s",
+                           (name, gender, notes, _measurement(height_cm, '身高'), _measurement(weight_kg, '體重'), patient_id))
             if cursor.rowcount == 0:
                 raise LookupError("此受測者已不存在，請重新整理清單。")
             db.commit()
@@ -90,7 +114,7 @@ def _update_patient(patient_id, name, gender, notes):
 def edit_patient(patient_id: str):
     try:
         _update_patient(patient_id, request.form.get("name", ""), request.form.get("gender", "未指定"),
-                        request.form.get("notes", ""))
+                        request.form.get("notes", ""), request.form.get("height_cm", ""), request.form.get("weight_kg", ""))
     except (ValueError, LookupError) as exc:
         flash(str(exc), "warning")
     except Exception:
@@ -103,9 +127,6 @@ def edit_patient(patient_id: str):
 
 @patient_bp.post("/patients/<patient_id>/delete")
 def delete_patient(patient_id: str):
-    if request.form.get("confirm_patient_id", "").strip() != patient_id:
-        flash("刪除未執行：請輸入正確的受測者編號。", "warning")
-        return redirect(url_for("patients.patients"))
     try:
         result = _delete_patient(patient_id)
     except Exception:
@@ -143,15 +164,27 @@ def sessions():
                                                  for field in ("name", "patient_id", "session_id", "started_at"))]
     for row in records:
         row["duration_label"] = _duration_label(row.get("duration_seconds"))
-    return render_template(
+        row["patient_id_suffix"] = re.sub(r"[^A-Za-z0-9]", "", str(row.get("patient_id") or ""))[-5:]
+        if row.get("started_at"):
+            try:
+                value = datetime.fromisoformat(row["started_at"].replace("Z", "+00:00"))
+                row["started_at"] = (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds")
+            except ValueError:
+                row["started_at"] = ""
+    response = make_response(render_template(
         "sessions.html",
         patients=_list_patients(),
         selected_patient=patient_id,
         search_query=search_query,
         source_filter=source_filter,
         patient_record_count=patient_record_count,
+        upload_tests=_list_analysis_sessions(),
+        upload_test_id=request.args.get("test_id", "").strip(),
         sessions=records,
-    )
+    ))
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
 
 
 

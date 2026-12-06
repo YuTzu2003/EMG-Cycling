@@ -23,7 +23,7 @@ def chart(title, rows, key, color, unit=''):
     poly=' '.join(f'{42+714*x/xmax:.1f},{170-130*(y-ymin)/span:.1f}' for x,y in pairs[::step])
     return f'<figure><figcaption>{esc(title)}</figcaption><svg viewBox="0 0 780 200"><line x1="42" y1="170" x2="756" y2="170"/><line x1="42" y1="22" x2="42" y2="170"/><polyline fill="none" stroke="{color}" stroke-width="2.5" points="{poly}"/><text x="42" y="192">0 s</text><text x="685" y="192">{xmax:.0f} s</text><text x="47" y="18">{ymax:.3g}{unit}</text><text x="47" y="166">{ymin:.3g}{unit}</text></svg></figure>'
 
-def render_report_html(session: Mapping, *, pedal_records: Iterable[Mapping]=(), ftp_w: int=200, angle_result=None, reference_session=None):
+def _render_report_html(session: Mapping, *, pedal_records: Iterable[Mapping]=(), ftp_w: int=200, angle_result=None, reference_session=None):
     result=analyze(dict(session)); subject=session.get('subject',{}) or {}; channels=session.get('channels',{}) or {}
     pedal_rows=list(pedal_records) or list(session.get('pedal',[])); pedal_more=analyze_pedal_records(pedal_rows,int(ftp_w)) if pedal_rows else {}
     patient=tbl(['項目','內容','項目','內容'],[('病人 ID',subject.get('patientId'),'姓名',subject.get('name')),('性別',subject.get('gender'),'測試開始',session.get('started_at')),('EMG 取樣率',fmt(session.get('sample_rate_hz'),' Hz'),'測試時間',fmt(result['duration_s'],' s',0)),('RMS 特徵',session.get('feature'),'分析版本',session.get('version'))])
@@ -46,6 +46,11 @@ def render_report_html(session: Mapping, *, pedal_records: Iterable[Mapping]=(),
     warning='<ul>'+''.join(f'<li>{esc(x)}</li>' for x in result['warnings'])+'</ul>' if result['warnings'] else '<p>無額外資料品質提示。</p>'
     body=sec('病人與測試資訊',patient)+sec('測試設定',tbl(['Sensor','肌肉','對應名稱','套用基準 RMS'],setup),'基準 RMS 為本次測試快照。')+sec('EMG 肌電分析',tbl(['Sensor','肌肉','平均 RMS','最大 RMS','前段 RMS','後段 RMS','資料品質'],emg))+sec('各肌肉 RMS 趨勢圖','<div class="charts">'+''.join(emg_charts)+'</div>','每張圖呈現對應肌肉的 RMS 隨測試時間變化。')+sec('踏板分析',tbl(['指標','數值'],pedal)+chart('踏板功率趨勢',session.get('pedal',[]),'power_w','#d92d20',' W'))+sec('阻力計分析',tbl(['指標','數值'],trainer)+chart('阻力計功率趨勢',session.get('trainer',[]),'power_watts','#7e57c2',' W'))+sec('阻力區間分析',tbl(['阻力','時間','平均功率','平均踏頻'],segments))+sec('踏踏角度分析',tbl(['肌肉','前段 RMS','後段 RMS','RMS 變化','前段峰值','後段峰值'],angle),'未執行角度分析時顯示無資料。')+compare+sec('資料品質與說明',warning)
     return f'''<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>EMG Cycling 測試報告</title><style>:root{{font-family:"Segoe UI","Microsoft JhengHei",sans-serif;color:#172033}}body{{max-width:1120px;margin:auto;padding:34px;background:#f3f6f9;line-height:1.55}}header{{background:#113f67;color:white;border-radius:12px;padding:26px 30px}}header p{{color:#dcecf9;margin:4px 0}}h1,h2{{margin:0}}h2{{font-size:18px;color:#123b60;margin-bottom:12px}}.report-section{{background:white;border:1px solid #dbe5ee;border-radius:10px;padding:20px;margin:14px 0;break-inside:avoid}}table{{width:100%;border-collapse:collapse;font-size:13px}}th,td{{padding:9px;border-bottom:1px solid #e6edf3;text-align:left}}th{{background:#edf5fc;color:#264d70}}.table-wrap{{overflow:auto}}.note{{color:#63768a;font-size:13px}}.charts{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}figure{{margin:0;padding:10px;border:1px solid #e0e8ef;border-radius:8px}}figcaption{{font-weight:bold;color:#254c70}}svg{{width:100%}}svg line{{stroke:#a6b7c8}}svg text{{font-size:11px;fill:#64748b}}@media print{{body{{padding:0;background:white}}header{{border-radius:0}}}}@media(max-width:700px){{body{{padding:12px}}}}</style><body><header><p>EMG CYCLING MONITOR</p><h1>肌電與踏踏測試報告</h1><p>供復健團隊與主治醫師檢視</p></header>{body}<footer>本報告用於資料整理與趨勢呈現，不代表臨床診斷。</footer></body></html>'''
+def render_report_html(session: Mapping, **kwargs):
+    """Render a report under the current product name."""
+    return _render_report_html(session, **kwargs).replace("EMG Cycling", "復健騎乘肌電分析").replace("EMG CYCLING MONITOR", "復健騎乘肌電分析")
+
+
 def export_report(path: Path, session: Mapping, **kwargs):
     """Export the current analysis as a standalone HTML report."""
     document = render_report_html(session, **kwargs)

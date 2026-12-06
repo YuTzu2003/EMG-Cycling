@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+{% block title %}使用者管理{% endblock %}
+{% block content %}
+<div class="user-management"
+  data-selected-user="{{ selected_username or (issued_token.username if issued_token else '') }}">
+  <div class="user-management-layout">
+    <aside class="user-directory" aria-label="所有使用者">
+      <div class="user-directory-toolbar">
+        <div class="user-directory-filters"><label class="visually-hidden" for="user-directory-query">搜尋使用者</label>
+          <div class="user-directory-search"><i class="bi bi-search" aria-hidden="true"></i><input class="form-control"
+              id="user-directory-query" type="search" placeholder="搜尋名稱或帳號" autocomplete="off"></div><label
+            class="visually-hidden" for="user-role-filter">權限篩選</label><select id="user-role-filter"
+            class="form-select">
+            <option value="">所有權限</option>
+            <option value="admin">管理員</option>
+            <option value="user">一般使用者</option>
+          </select><button type="button" class="btn btn-dark user-create-trigger" data-bs-toggle="modal"
+            data-bs-target="#create-user-modal" aria-label="新增使用者" title="新增使用者"><i class="bi bi-person-plus"
+              aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div class="user-directory-list">
+        {% for item in users %}
+        <div class="user-directory-row"><button class="user-directory-item" type="button"
+            data-user-select="{{ item.username }}"
+            data-user-search="{{ (item.display_name or '') ~ ' ' ~ item.username }}" data-user-role="{{ item.role }}"
+            data-user-name="{{ item.display_name or item.username }}" aria-pressed="false">
+            <span class="user-avatar" aria-hidden="true">{{ (item.display_name or item.username)[:1] }}</span>
+            <span class="user-directory-identity"><strong>{{ item.display_name or item.username }}</strong><small>{{
+                item.username }}</small></span>
+            <span class="user-directory-indicators"><span>{{ '管理員' if item.role == 'admin' else '使用者' }}</span>{% if
+              item.token_active %}<i class="bi bi-key-fill" aria-label="已有 API 金鑰"></i>{% endif %}</span>
+          </button>
+          <form method="post" action="{{ url_for('auth.delete_user', username=item.username) }}" data-confirm-delete
+            data-confirm-title="刪除使用者" data-confirm-message="確定永久刪除 {{ item.username }}？此操作無法復原。"
+            data-confirm-button="刪除使用者" class="user-directory-delete"><input type="hidden" name="csrf"
+              value="{{ csrf_token }}"><button class="btn btn-danger" type="submit" aria-label="刪除 {{ item.username }}"
+              title="刪除使用者"><i class="bi bi-trash" aria-hidden="true"></i></button></form>
+        </div>
+        {% else %}
+        <div class="user-directory-empty"><i class="bi bi-people" aria-hidden="true"></i><strong>尚無使用者</strong></div>
+        {% endfor %}
+        <p class="user-directory-empty" id="user-directory-no-match" hidden><strong>Not
+            found</strong><span>找不到符合的使用者。</span></p>
+      </div>
+    </aside>
+
+    <section class="user-detail-area" aria-label="使用者與 API 紀錄">
+      <div class="user-detail-placeholder" id="user-detail-placeholder"><i class="bi bi-person-vcard"
+          aria-hidden="true"></i><strong>選擇使用者以查看資料</strong>
+        <p>左側選擇帳號後，可查看金鑰狀態與 API 使用紀錄。</p>
+      </div>
+      {% for item in users %}
+      <article class="user-detail-panel" data-user-panel="{{ item.username }}" hidden>
+        <header class="user-detail-header">
+          <div>
+            <h2>{{ item.display_name or item.username }}</h2>
+            <p class="user-account-meta"><span>{{ item.username }}</span><span>{{ '管理員' if item.role == 'admin' else
+                '一般使用者' }}</span></p>
+          </div>
+          <div class="user-header-last-login"><span>最後登入</span><strong>{{ item.last_login_at|datetime_tw('從未')
+              }}</strong></div>
+        </header>
+
+        {% if issued_token and issued_token.username == item.username %}
+        <div class="surface user-token-banner" role="status" data-issued-key><strong>新的 API 金鑰僅顯示這一次，請立即複製保存。</strong>
+          <div class="user-key-field"><code class="user-key-value">{{ issued_token.token }}</code><button type="button"
+              class="btn btn-dark js-copy-key" data-key="{{ issued_token.token }}" aria-label="複製完整金鑰"><i
+                class="bi bi-copy" aria-hidden="true"></i>複製</button></div>
+        </div>
+        {% endif %}
+
+        <div class="user-detail-summary">
+          <section class="user-detail-card">
+            <h3><i class="bi bi-person" aria-hidden="true"></i>帳號資料</h3>
+            <form method="post" action="{{ url_for('auth.update_user_profile', username=item.username) }}"
+              class="user-profile-form"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+              <div><label class="form-label" for="display-name-{{ loop.index }}">顯示名稱</label><input class="form-control"
+                  id="display-name-{{ loop.index }}" name="display_name"
+                  value="{{ item.display_name or item.username }}" required maxlength="100"></div>
+              <div><label class="form-label" for="password-{{ loop.index }}">重設密碼 <small>（留白表示不變更）</small></label><input
+                  class="form-control" id="password-{{ loop.index }}" name="password" type="password" minlength="8"
+                  autocomplete="new-password" placeholder="至少 8 個字元"></div>
+              <div><label class="form-label" for="role-{{ loop.index }}">使用者角色</label><select class="form-select"
+                  id="role-{{ loop.index }}" name="role">
+                  <option value="admin" {{ 'selected' if item.role=='admin' }}>管理員</option>
+                  <option value="user" {{ 'selected' if item.role=='user' }}>一般使用者</option>
+                </select></div><button class="btn btn-primary" type="submit">儲存</button>
+            </form>
+          </section>
+        </div>
+        <div class="user-api-grid">
+          <section class="user-detail-card">
+            <h3><i class="bi bi-key" aria-hidden="true"></i>API 金鑰</h3>
+            <dl>
+              <div>
+                <dt>API Key金鑰</dt>
+                <dd><span>{{ ('********' ~ item.token_suffix) if item.token_suffix else ('重發金鑰後顯示' if item.token_active
+                    else '尚未申請') }}</span>{% if item.token_suffix %} <button type="button"
+                    class="btn btn-light btn-sm js-copy-key" data-key="{{ '********' ~ item.token_suffix }}"
+                    aria-label="複製遮罩金鑰" title="複製遮罩金鑰"><i class="bi bi-copy" aria-hidden="true"></i></button>{% endif %}
+                </dd>
+              </div>
+            </dl>
+            <div class="user-key-actions">
+              <form method="post" action="{{ url_for('auth.reset_token', username=item.username) }}"><input
+                  type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-dark" type="submit">{{
+                  '重發金鑰' if item.token_active else '建立金鑰' }}</button></form>{% if item.token_active %}<form
+                method="post" action="{{ url_for('auth.revoke_token', username=item.username) }}"
+                data-confirm-message="確定撤銷 {{ item.username }} 的 API 金鑰？該帳號的裝置將無法再上傳。" data-confirm-title="確認撤銷金鑰"
+                data-confirm-button="撤銷金鑰"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button
+                  class="btn btn-danger" type="submit">撤銷金鑰</button></form>{% endif %}
+            </div>
+          </section>
+          <section class="user-activity"
+            data-activity-url="{{ url_for('auth.user_api_activity', username=item.username) }}">
+            <div class="user-activity-head">
+              <div>
+                <h3>API 使用紀錄</h3>
+              </div><label class="user-activity-search" for="activity-query-{{ loop.index }}"><i class="bi bi-search"
+                  aria-hidden="true"></i><span class="visually-hidden">搜尋 {{ item.username }} 的 API 紀錄</span><input
+                  class="form-control" id="activity-query-{{ loop.index }}" type="search" placeholder="搜尋操作、測試或路徑"
+                  data-activity-query autocomplete="off"></label>
+            </div>
+            <div class="user-activity-list" data-activity-list role="status">載入紀錄中…</div>
+          </section>
+        </div>
+      </article>
+      {% endfor %}
+    </section>
+  </div>
+</div>
+<div class="modal fade" id="create-user-modal" tabindex="-1" aria-labelledby="create-user-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" action="{{ url_for('auth.create_user') }}">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="create-user-title">新增使用者</h2><button type="button" class="btn-close"
+            data-bs-dismiss="modal" aria-label="關閉"></button>
+        </div>
+        <div class="modal-body user-create-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <div><label class="form-label" for="new-username">帳號</label><input class="form-control" id="new-username"
+              name="username" required autocomplete="off"></div>
+          <div><label class="form-label" for="new-name">顯示名稱</label><input class="form-control" id="new-name"
+              name="display_name" autocomplete="off"></div>
+          <div><label class="form-label" for="new-password">密碼</label><input class="form-control" id="new-password"
+              name="password" type="password" minlength="8" required autocomplete="new-password"></div>
+          <div><label class="form-label" for="new-role">角色</label><select class="form-select" id="new-role" name="role">
+              <option value="user">一般使用者</option>
+              <option value="admin">管理員</option>
+            </select></div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary"
+            data-bs-dismiss="modal">取消</button><button type="submit" class="btn btn-dark">建立使用者</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/users.js', v='20261203-role-filter') }}" defer></script>{% endblock %}

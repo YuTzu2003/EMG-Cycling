@@ -236,7 +236,7 @@ class BaselineManager:
     def compatible(self, record: BaselineRecord, mapping_name: str, sensor_serial: str, sample_rate_hz: float, settings: FilterSettings) -> bool:
         return (record.mapping_name == mapping_name
                 and (record.sensor_serial in {"Imported CSV", "Manual mapping edit"} or record.sensor_serial == sensor_serial)
-                and math.isclose(record.sample_rate_hz, sample_rate_hz, rel_tol=0, abs_tol=0.01)
+                and math.isclose(record.sample_rate_hz, sample_rate_hz, rel_tol=0, abs_tol=5.0)
                 and record.filter == asdict(settings))
 
     def evaluate(self, slot: int, current_mv: float | None, mapping_name: str, sensor_serial: str, sample_rate_hz: float, settings: FilterSettings) -> dict:

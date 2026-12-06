@@ -3,19 +3,46 @@ from __future__ import annotations
 
 import os
 import secrets
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
-from flask import Blueprint, Flask, abort, render_template, request, session
+from flask import Blueprint, Flask, abort, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .analysis.routes import _list_sessions, analysis_bp
+from modules.services import auth as _auth
+
+from .analysis.views import _list_sessions, analysis_bp
+from .api import api_bp
+from .auth import auth_bp
 from .patient import patient_bp
-from .patient.routes import _duration_label, _list_patients
+from .patient.views import _duration_label, _list_patients
+from .raw_download import raw_download_bp
+
+# 不需登入即可存取的端點（/api/* 另由裝置 token 把關）
+PUBLIC_ENDPOINTS = {"auth.login", "static"}
 
 ROOT = Path(__file__).resolve().parents[2]
 general_bp = Blueprint("general", __name__)
+TAIPEI_TIMEZONE = ZoneInfo("Asia/Taipei")
+
+
+def _format_datetime(value: object, empty: str = "—") -> str:
+    """Render database timestamps in a concise Taiwan-local display format."""
+    if not value:
+        return empty
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return value
+    if not isinstance(value, datetime):
+        return str(value)
+    if value.tzinfo is not None:
+        value = value.astimezone(TAIPEI_TIMEZONE)
+    return value.strftime("%Y/%m/%d %H:%M")
 
 
 @general_bp.get("/")
@@ -42,6 +69,11 @@ def dashboard():
 
 def create_app(test_config: dict | None = None) -> Flask:
     load_dotenv(ROOT / ".env", override=False)
+    _auth.bootstrap_admin(
+        os.environ.get("BOOTSTRAP_ADMIN_USERNAME", "Admin"),
+        os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "Admin123@@@"),
+        os.environ.get("BOOTSTRAP_ADMIN_DISPLAY_NAME", "系統管理員"),
+    )
     from modules.services.file_storage import cleanup_temporary_files
     cleanup_temporary_files()
     app = Flask(
@@ -49,9 +81,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         template_folder=str(Path(__file__).resolve().parent / "templates"),
         static_folder=str(ROOT / "static"),
     )
+    app.add_template_filter(_format_datetime, "datetime_tw")
     app.config.update(
         SECRET_KEY=os.environ.get("WEB_SECRET_KEY") or secrets.token_hex(32),
-        MAX_CONTENT_LENGTH=128 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=256 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         REQUIRE_HTTPS=os.environ.get("WEB_BEHIND_HTTPS_PROXY") == "1",
@@ -70,23 +103,40 @@ def create_app(test_config: dict | None = None) -> Flask:
             session["csrf_token"] = token
         return {"csrf_token": token}
 
+    @app.context_processor
+    def auth_context():
+        return {"current_user": _auth.current_user()}
+
     @app.before_request
     def protect_requests():
         if app.config["REQUIRE_HTTPS"] and not request.is_secure:
             abort(403, "HTTPS proxy is required for this site.")
+        # 裝置 API 以 Authorization: Bearer token 驗證，不走 cookie/CSRF
+        if request.path.startswith("/api/"):
+            return None
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             expected = session.get("csrf_token", "")
             supplied = request.form.get("csrf", "")
             if not expected or not secrets.compare_digest(expected, supplied):
                 abort(400, "Invalid CSRF token.")
+        # 其餘頁面一律需要登入
+        if request.endpoint in PUBLIC_ENDPOINTS or request.endpoint is None:
+            return None
+        if not _auth.current_user():
+            if request.method == "GET":
+                return redirect(url_for("auth.login", next=request.full_path))
+            abort(401, "請先登入。")
 
     @app.errorhandler(RequestEntityTooLarge)
     def too_large(_error):
-        return render_template("error.html", message="上傳檔案不可超過 128 MB。"), 413
+        return render_template("error.html", message="上傳檔案不可超過 256 MB。"), 413
 
+    app.register_blueprint(auth_bp)
     app.register_blueprint(general_bp)
     app.register_blueprint(patient_bp)
     app.register_blueprint(analysis_bp)
+    app.register_blueprint(raw_download_bp)
+    app.register_blueprint(api_bp)
     return app
 
 

@@ -41,13 +41,23 @@ def import_emg_csv(path: Path, mappings: list[SensorMapping], subject: dict,
             record = baselines.get(str(index + 1))
             mapping_name = f"{mapping.english_name.strip()}|{mapping.abbreviation.strip()}"
             compatible = bool(record and record.get("mapping_name") == mapping_name
-                              and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= .01
+                              and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 5
                               and record.get("filter") == asdict(settings))
-            comparison = compare_rms(rms_values.get(compact), record.get("rms_mv") if compatible else None)
+            reference = record.get("rms_mv") if compatible else None
+            comparison = compare_rms(rms_values.get(compact), reference)
             if record and not compatible:
                 comparison["quality"] = "基準不相容"
+            # 偏離百分比與警示色一起存進 emg_feature（原本只有 Qt 端算，網站不存）
+            percent = comparison.get("percent")
+            yellow = float((record or {}).get("yellow_dev_pct") or 20)
+            red = float((record or {}).get("red_dev_pct") or 40)
+            alert = ("unknown" if percent is None else
+                     "red" if abs(percent) >= red else
+                     "yellow" if abs(percent) >= yellow else "green")
             add_point(session, "emg", {"time_s": float(times[end - 1]), "slot": index + 1,
-                                        "rms_mv": rms_values.get(compact), **comparison})
+                                        "rms_mv": rms_values.get(compact), **comparison,
+                                        "base_rms_mv": reference, "deviation_pct": percent,
+                                        "alert_status": alert})
     return session
 
 

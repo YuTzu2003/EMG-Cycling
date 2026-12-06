@@ -57,7 +57,7 @@ class AnalysisMixin:
 
     def beginRideAnalysis(self) -> None:
         """Reset every live-analysis view before a new collection begins."""
-        self.saveDatabaseButton.setText("儲存進資料庫")
+        self.saveDatabaseButton.setText("儲存並上傳")
         self.discardButton.setText("捨棄本次測試")
         self.summaryRecords = []
         self.latestPedalRecords = []
@@ -176,6 +176,11 @@ class AnalysisMixin:
             if choice != QMessageBox.StandardButton.Discard:
                 return
             self.baselineManager.records = dict(self.previousBaselineRecords or {})
+            try:
+                # 讓本地設定檔同步回復到測量前；捨棄不上傳就不在本地留下痕跡。
+                self.baselineManager.save()
+            except OSError as exc:
+                self.appendLog(f"捨棄基準時無法更新本地設定檔：{exc}")
             self.pendingBaselineRecords = None
             self.previousBaselineRecords = None
             self.decisionBeforeCalibration = None

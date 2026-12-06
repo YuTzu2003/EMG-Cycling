@@ -28,3 +28,4 @@ cohn_db.json
 .uv-cache/
 .agents/
 pyside6-fluent-ui/
+.hallmark/
