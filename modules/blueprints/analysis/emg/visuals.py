@@ -1,11 +1,7 @@
-"""Small, accessible SVG visualizations for the web analysis pages."""
 from __future__ import annotations
-
 from html import escape
 from math import isfinite
-
 from markupsafe import Markup
-
 
 def angle_profile_charts(result: dict) -> Markup:
     profiles = result["profiles"]

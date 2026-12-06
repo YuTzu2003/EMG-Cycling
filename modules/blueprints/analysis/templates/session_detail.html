@@ -52,7 +52,7 @@
         </div>
         <div class="analysis-fact analysis-fact--time">
           <dt><i class="bi bi-calendar3" aria-hidden="true"></i>測試時間</dt>
-          <dd>{{ record.started_at[:19]|replace('T', ' ') }}</dd>
+          <dd>{{ record.started_at|datetime_tw }}</dd>
         </div>
       </dl>
     </section>
@@ -108,7 +108,7 @@
             <tr>
               <td><strong>{{ record.patient_name or record.patient_id }}</strong></td>
               <td>{{ record.patient_id }}</td>
-              <td><strong>{{ record.started_at[:19]|replace('T', ' ') }}</strong></td>
+              <td><strong>{{ record.started_at|datetime_tw }}</strong></td>
               <td><strong>{{ test_duration_label }}</strong></td>
               <td><span class="status-pill">完成</span></td>
               <td><strong>EMG {{ analysis.emg|length }} 個通道</strong><small class="d-block text-secondary">踏板 {{
@@ -337,7 +337,8 @@
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='angle', angle_section=key) }}{{ angle_query_suffix }}">{{
             title }}</a>{% endfor %}
         </nav>
-        <section class="surface form-panel angle-view-content" data-section-title="{{ dict(angle_sections)[angle_section] }}">
+        <section class="surface form-panel angle-view-content"
+          data-section-title="{{ dict(angle_sections)[angle_section] }}">
           {% if not angle_result %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
             <p class="fw-semibold mb-2">等待原始資料以完成分析</p>
@@ -413,7 +414,8 @@
               <div id="angle-cycle-right" class="qt-chart qt-chart-large"></div>
             </div>
           </div>
-          <p class="text-secondary small mt-3 mb-0">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5 圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
+          <p class="text-secondary small mt-3 mb-0">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5
+            圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
           {% elif angle_section == 'comparison' %}
           <h4 class="angle-report-heading">前後段數值比較</h4>
           <div class="table-responsive angle-table">
@@ -542,7 +544,8 @@
               data-video-status-url="{{ url_for('analysis.video_status', session_id=record.session_id, kind=kind) }}"
               data-video-state="{{ state }}">
               <div class="video-card-header"><span class="download-file-type">{{ label }}</span>
-                {% if video and video.name %}<span class="video-filename" title="{{ video.name }}">{{ video.name }}</span>{% endif %}
+                {% if video and video.name %}<span class="video-filename" title="{{ video.name }}">{{ video.name
+                  }}</span>{% endif %}
               </div>
               {% if state == 'ready' %}
               <div class="video-frame">
@@ -581,7 +584,8 @@
               </div>
               {% elif state == 'error' %}
               <div class="video-frame video-frame--error">
-                <span class="video-error-hint"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>影片轉檔失敗{% if video.message %}：{{ video.message }}{% endif %}</span>
+                <span class="video-error-hint"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>影片轉檔失敗{% if
+                  video.message %}：{{ video.message }}{% endif %}</span>
               </div>
               <div class="video-actions">
                 <form class="video-upload-form" method="post" enctype="multipart/form-data"
@@ -606,8 +610,9 @@
                 <form class="video-upload-form" method="post" enctype="multipart/form-data"
                   action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
                   <input type="hidden" name="csrf" value="{{ csrf_token }}">
-                  <label class="btn btn-primary btn-sm video-pick"><i class="bi bi-upload" aria-hidden="true"></i>補傳影片<input
-                      type="file" name="video" accept="video/*" hidden onchange="this.form.submit()"></label>
+                  <label class="btn btn-primary btn-sm video-pick"><i class="bi bi-upload"
+                      aria-hidden="true"></i>補傳影片<input type="file" name="video" accept="video/*" hidden
+                      onchange="this.form.submit()"></label>
                 </form>
               </div>
               {% endif %}

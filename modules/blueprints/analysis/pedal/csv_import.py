@@ -1,10 +1,8 @@
 from __future__ import annotations
-
 import csv
 import math
 from pathlib import Path
 from modules.blueprints.analysis.pedal.analysis import MAX_SESSION_SECONDS
-
 
 def _number(value: str | None) -> float | None:
     if value is None or not value.strip():

@@ -1,22 +1,4 @@
-"""Session 持久化介面（PostgreSQL + TimescaleDB 版）。
-
-★ 本檔已從 SQL Server 遷移到 PostgreSQL + TimescaleDB（Model B）。★
-對外 API 不變（save / replace / list_files / get_file / delete / load_session /
-list_sessions），所以既有分析、報表與路由不需改動；底層改讀寫新 schema：
-
-- Sessions           → session（外部識別碼沿用字串 capture_id，網站上傳用 TEST-<uuid>）
-- EMGData(逐秒)      → emg_feature（200ms 臨床 RMS，直接存上傳時已算好的特徵點）
-- PedalData          → pedal_sample
-- TrainerData        → trainer_sample
-- TestBaselines      → session_baseline
-- SourceFiles        → source_file（原始檔仍存磁碟 data/sessions/<test_id>/）
-
-注意：網站上傳路徑把「原始波形」存在磁碟（可由既有原始檔下載取回），特徵存 emg_feature；
-TimescaleDB 的 emg_sample（整段原始波形入庫）由 manage.py ingest-emg / 伺服器 worker
-負責。兩者皆為有效來源。
-"""
 from __future__ import annotations
-
 import hashlib
 import json
 import math
@@ -25,14 +7,41 @@ import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
-
+from zoneinfo import ZoneInfo
 from werkzeug.utils import secure_filename
-
 from modules.services import pg
 from modules.services.analysis_cache import invalidate as invalidate_analysis_cache
 from modules.services.analysis_cache import session_directory
 
 ROOT = Path(__file__).resolve().parents[2]
+LOCAL_TIMEZONE = ZoneInfo("Asia/Taipei")
+
+def format_local_datetime(value: datetime | str | None, empty: str = "—") -> str:
+    """Render an instant as concise Taiwan-local time for user-facing output."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return empty
+    if not isinstance(value, datetime):
+        return empty
+    local = (value.replace(tzinfo=LOCAL_TIMEZONE) if value.tzinfo is None
+             else value.astimezone(LOCAL_TIMEZONE))
+    return local.strftime("%Y/%m/%d %H:%M")
+
+
+def format_local_datetime_seconds(value: datetime | str | None, empty: str = "") -> str:
+    """Render Taiwan-local time with seconds, without a timezone suffix."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return empty
+    if not isinstance(value, datetime):
+        return empty
+    local = (value.replace(tzinfo=LOCAL_TIMEZONE) if value.tzinfo is None
+             else value.astimezone(LOCAL_TIMEZONE))
+    return local.strftime("%Y-%m-%d %H:%M:%S")
 
 _ALERT_MAP = {
     "green": "green", "normal": "green", "正常": "green",
@@ -63,16 +72,10 @@ def _bool(value):
 
 
 def _muscle_key(value) -> str:
-    """讓不同來源的肌肉標籤可以互相比對（沿用舊行為）。"""
     return re.sub(r"\s+", "", str(value or "")).casefold()
 
 
 def _filter_signature(filter_settings) -> str | None:
-    """把濾波設定正規化成字串存 session.filter_version。
-
-    兩次測試比較只需要「設定是否相同」，所以存可確定重建的簽章即可
-    （session_compare 以相等性判斷）。
-    """
     if not isinstance(filter_settings, dict) or not filter_settings:
         return None
     return json.dumps(filter_settings, sort_keys=True, ensure_ascii=False, allow_nan=False)
@@ -83,14 +86,14 @@ def _alert(value) -> str:
 
 
 def _started_at(session: dict) -> datetime:
-    """文件 started_at（ISO 字串）→ aware UTC datetime。"""
+    """Convert a submitted local timestamp to an aware UTC database value."""
     try:
         value = datetime.fromisoformat(str(session.get("started_at", "")).replace("Z", "+00:00"))
     except ValueError:
         value = datetime.now(timezone.utc)
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value
+        value = value.replace(tzinfo=LOCAL_TIMEZONE)
+    return value.astimezone(timezone.utc)
 
 
 def _source_root() -> Path:
@@ -136,13 +139,7 @@ def _purge_session(cur, session_id: int) -> None:
 def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "upload",
          test_id: str | None = None, capture_id: str | None = None,
          action_type: str | None = None) -> str:
-    """儲存一次測試。
 
-    ``test_id`` 代表「替換既有測試」（必須已存在）；``capture_id`` 則是由收集端
-    提供的新識別碼（Qt 上傳用），不帶替換語意。兩者都沒給就自動產生。
-    ``action_type`` 是臨床動作類型（如「固定阻力騎乘」／「EMG 20 秒基準」）；
-    收集端有帶就存它，否則退回 ``source``（清單頁的「試驗項目」欄）。
-    """
     patient_code = str((session.get("subject") or {}).get("patientId") or "").strip()
     if not patient_code:
         raise ValueError("A patient ID is required.")
@@ -321,9 +318,6 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
                     (session_id, file_kind, path.name, sha, f"{test_id}/{path.name}", size),
                 )
 
-        # Finalise the raw CSVs without disturbing the test's videos/ or cache/
-        # subfolders: replace only the top-level files. (A data re-save
-        # invalidates the cache separately, above; uploaded videos are kept.)
         target_folder.mkdir(parents=True, exist_ok=True)
         for entry in target_folder.iterdir():
             if entry.is_file():
@@ -443,7 +437,7 @@ def load_session(test_id: str):
         document = new_session({"patientId": patient_code, "name": name, "gender": sex}, {},
                                _number(sample_rate_hz))
         document["filter"] = filter_version
-        document["started_at"] = started_at.isoformat() if started_at else ""
+        document["started_at"] = format_local_datetime_seconds(started_at)
 
         # 通道
         cur.execute(
@@ -491,7 +485,7 @@ def load_session(test_id: str):
             key = _muscle_key(muscle_name)
             if key and key not in prior_by_muscle and (_number(value) or 0) > 1e-9:
                 prior_by_muscle[key] = {"rms_mv": _number(value),
-                                        "recorded_at": recorded_at.isoformat() if recorded_at else ""}
+                                        "recorded_at": format_local_datetime_seconds(recorded_at)}
         document["prior_baselines"] = {
             slot: prior_by_muscle[_muscle_key(meta.get("label"))]
             for slot, meta in document["channels"].items()
@@ -585,7 +579,7 @@ def list_sessions(patient_id: str | None = None) -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
             f"""SELECT s.capture_id, p.patient_id, COALESCE(p.name, ''),
-                       to_char(s.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS'),
+                       to_char(s.started_at AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD"T"HH24:MI:SS'),
                        COALESCE(s.state::text, 'completed'), s.test_time_sec,
                        (SELECT count(*) FROM source_file f WHERE f.session_id = s.session_id),
                        (SELECT count(DISTINCT channel_no) FROM emg_feature e WHERE e.session_id = s.session_id),

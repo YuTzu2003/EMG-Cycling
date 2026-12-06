@@ -4799,7 +4799,7 @@ body.users-page {
 }
 
 /* Source badge: kept separate from the shared black metadata pill. */
-.page-shell--sessions .session-record-facts > div.session-record-source {
+.page-shell--sessions .session-record-facts>div.session-record-source {
   flex: 0 0 auto;
   border: 1px solid var(--session-source-import-border);
   border-radius: 6px;
@@ -4807,22 +4807,22 @@ body.users-page {
   color: var(--session-source-import-ink);
 }
 
-.page-shell--sessions .session-record-facts > div.session-record-source > dt,
-.page-shell--sessions .session-record-facts > div.session-record-source > dd {
+.page-shell--sessions .session-record-facts>div.session-record-source>dt,
+.page-shell--sessions .session-record-facts>div.session-record-source>dd {
   color: inherit;
 }
 
-.page-shell--sessions .session-record-facts > div.session-record-source > dd {
+.page-shell--sessions .session-record-facts>div.session-record-source>dd {
   border-left-color: var(--session-source-import-border);
 }
 
-.page-shell--sessions .session-record-facts > div.session-record-source[data-source="qt"] {
+.page-shell--sessions .session-record-facts>div.session-record-source[data-source="qt"] {
   border-color: var(--session-source-qt-border);
   background: var(--session-source-qt-surface);
   color: var(--session-source-qt-ink);
 }
 
-.page-shell--sessions .session-record-facts > div.session-record-source[data-source="qt"] > dd {
+.page-shell--sessions .session-record-facts>div.session-record-source[data-source="qt"]>dd {
   border-left-color: color-mix(in srgb, var(--session-source-qt-ink) 45%, transparent);
 }
 

@@ -1,6 +1,4 @@
-"""CSV upload, session analysis, comparison, and download routes."""
 from __future__ import annotations
-
 import csv
 import io
 import json
@@ -119,7 +117,6 @@ def _db_number(value):
 
 
 def _duration_label(value) -> str:
-    """Present an analysis duration consistently in the test overview."""
     seconds = _db_number(value)
     if seconds is None:
         return "—"

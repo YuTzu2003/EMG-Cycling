@@ -1,12 +1,8 @@
-"""Descriptive comparison of two independent EMG cycling recordings."""
 from __future__ import annotations
-
 import html
 import math
 from statistics import median
-
 from modules.blueprints.analysis.emg.session_analysis import finite
-
 
 def _percentile(values: list[float], fraction: float) -> float | None:
     if not values:
@@ -15,7 +11,6 @@ def _percentile(values: list[float], fraction: float) -> float | None:
     position = (len(ordered) - 1) * fraction
     low, high = math.floor(position), math.ceil(position)
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
-
 
 def _channel_metadata(session: dict, slot: str) -> dict | None:
     metadata = session.get("channels", {}).get(slot)
@@ -98,47 +93,6 @@ def compare_sessions(first: dict, second: dict) -> dict:
         notes.append("兩次受試者 ID 不同，請確認檔案選擇。")
     return {"first_started_at": first.get("started_at"), "second_started_at": second.get("started_at"),
             "channels": entries, "bilateral": bilateral, "notes": notes}
-
-
-def comparison_lines(result: dict) -> list[str]:
-    lines = [f"第一次：{result['first_started_at'] or '--'}",
-             f"第二次：{result['second_started_at'] or '--'}", "",
-             "以相同肌肉／側別的中位 RMS 比較；差異 = 第二次 − 第一次。"]
-    for entry in result["channels"]:
-        slot = f"S{entry['slot']} {entry['label']}"
-        if entry["quality"] != "可比較":
-            lines.append(f"{slot}：{entry['quality']}")
-            continue
-        a, b = entry["first"], entry["second"]
-        lines.append(f"{slot}：中位 {a['median_mv']:.3f} → {b['median_mv']:.3f} mV；差異 {entry['median_difference_mv']:+.3f} mV（{entry['median_change_percent']:+.1f}%）")
-        lines.append(f"  P90 {a['p90_mv']:.3f} → {b['p90_mv']:.3f} mV；P90／中位 {a['variation']:.2f} → {b['variation']:.2f} 倍" if a["variation"] is not None and b["variation"] is not None else "  波動比值：資料不足")
-        if a["normalized"] is not None and b["normalized"] is not None:
-            lines.append(f"  各次對自身基準：{a['normalized']:.2f} → {b['normalized']:.2f} 倍")
-    if result["bilateral"]:
-        lines += ["", "同名肌肉左右中位 RMS 相對差（右 − 左）："]
-        for pair in result["bilateral"]:
-            a, b = pair["first_right_minus_left_percent"], pair["second_right_minus_left_percent"]
-            lines.append(f"{pair['muscle']}：{a:+.1f}% → {b:+.1f}%" if a is not None and b is not None else f"{pair['muscle']}：資料不足")
-    return lines + ["", *result["notes"]]
-
-
-def comparison_html(result: dict) -> str:
-    rows = []
-    for entry in result["channels"]:
-        a, b = entry["first"], entry["second"]
-        def fmt(value, suffix=""):
-            number = finite(value)
-            return "--" if number is None else f"{number:+.2f}{suffix}" if suffix in (" mV", "%") else f"{number:.3f}{suffix}"
-        cells = (entry["label"], fmt(a["median_mv"]), fmt(b["median_mv"]),
-                 fmt(entry["median_difference_mv"], " mV"), fmt(entry["median_change_percent"], "%"),
-                 fmt(a["p90_mv"]), fmt(b["p90_mv"]),
-                 f"{fmt(a['variation'])} / {fmt(b['variation'])}",
-                 f"{fmt(a['normalized'])} / {fmt(b['normalized'])}", entry["quality"])
-        rows.append("<tr>" + "".join(f"<td>{html.escape(str(value))}</td>" for value in cells) + "</tr>")
-    bilateral_lines = [f"{item['muscle']}：第一次 {item['first_right_minus_left_percent']:+.1f}%；第二次 {item['second_right_minus_left_percent']:+.1f}%"
-                       for item in result["bilateral"] if item["first_right_minus_left_percent"] is not None and item["second_right_minus_left_percent"] is not None]
-    dates = f"第一次：{result['first_started_at'] or '--'}；第二次：{result['second_started_at'] or '--'}"
-    return "<section><h2>兩次騎乘肌肉活化比較</h2><p>" + html.escape(dates) + "</p><p>中位與 P90 單位：mV；差異為第二次減第一次。波動比為 P90／中位 RMS；基準倍數為各次中位 RMS／該次有效基準。</p><table border='1' cellpadding='7'><thead><tr><th>肌肉</th><th>第一次中位</th><th>第二次中位</th><th>差異</th><th>變化</th><th>第一次 P90</th><th>第二次 P90</th><th>波動比 1 / 2</th><th>基準倍數 1 / 2</th><th>品質</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table><h3>同名肌肉左右相對活化（右 − 左）</h3><pre>" + html.escape("\n".join(bilateral_lines) or "資料不足") + "</pre><pre>" + html.escape("\n".join(result["notes"])) + "</pre></section>"
 
 
 def comparison_charts(first: dict, second: dict, result: dict) -> str:

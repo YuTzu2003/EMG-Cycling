@@ -9,11 +9,11 @@
   <label class="form-label" for="{{ key }}">測試紀錄</label>
   <select class="form-select compare-ab-select" name="{{ key }}" id="{{ key }}" data-preview="compare-preview-{{ mod }}"
     required>
-    {% for c in choices %}<option value="{{ c.session_id }}" data-date="{{ c.started_at[:19]|replace('T', ' ') }}"
+    {% for c in choices %}<option value="{{ c.session_id }}" data-date="{{ c.started_at|datetime_tw }}"
       data-status="{{ c.status }}" data-dur="{{ c.duration_seconds if c.duration_seconds is not none else '' }}"
       data-source="{{ 'Qt 收集' if c.source == 'qt' else 'CSV 匯入' }}" data-item="{{ c.test_item or '' }}"
-      data-emg="{{ c.emg_count }}" {% if c.session_id==selected %}selected{% endif %}>{{ c.started_at[:19]|replace('T',
-      ' ') }} · {{ c.status }}</option>{% endfor %}
+      data-emg="{{ c.emg_count }}" {% if c.session_id==selected %}selected{% endif %}>{{ c.started_at|datetime_tw
+      }} · {{ c.status }}</option>{% endfor %}
   </select>
 </div>
 {% endmacro %}
@@ -24,7 +24,7 @@
   <dl class="compare-ab-preview" id="compare-preview-{{ mod }}" aria-live="polite">
     <div>
       <dt>測試時間</dt>
-      <dd data-field="date">{{ item.started_at[:19]|replace('T', ' ') }}</dd>
+      <dd data-field="date">{{ item.started_at|datetime_tw }}</dd>
     </div>
     <div>
       <dt>狀態</dt>

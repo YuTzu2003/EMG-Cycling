@@ -1,6 +1,4 @@
-"""On-disk cache for expensive, reproducible per-test analysis results."""
 from __future__ import annotations
-
 import hashlib
 import os
 import pickle
@@ -8,21 +6,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# One folder per test holds everything about it: the raw CSVs at the top, a
-# ``videos/`` subfolder, and a ``cache/`` subfolder for these regenerable
-# pickles. Keeping the disposable cache in its own subfolder means invalidating
-# it can never touch the irreplaceable raw data or the uploaded videos.
+
 SESSIONS_ROOT = ROOT / "data" / "sessions"
 ANGLE_CACHE_VERSION = 1
 
 
 def session_directory(test_id: str) -> Path:
-    """Return a test's own folder ``data/sessions/<test_id>/``.
-
-    ``test_id`` is the human-readable ``capture_id``; it is used directly as the
-    folder name (as the raw-file store already does) but guarded so a crafted
-    identifier can never escape the sessions root.
-    """
     root = SESSIONS_ROOT.resolve()
     directory = (SESSIONS_ROOT / test_id).resolve()
     if directory.parent != root:
@@ -31,7 +20,6 @@ def session_directory(test_id: str) -> Path:
 
 
 def _cache_directory(test_id: str) -> Path:
-    """The disposable analysis-cache subfolder for a test."""
     return session_directory(test_id) / "cache"
 
 

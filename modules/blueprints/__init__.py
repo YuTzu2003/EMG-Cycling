@@ -31,23 +31,18 @@ PUBLIC_ENDPOINTS = {"auth.login", "static"}
 
 ROOT = Path(__file__).resolve().parents[2]
 general_bp = Blueprint("general", __name__)
-TAIPEI_TIMEZONE = ZoneInfo("Asia/Taipei")
-
-
 def _format_datetime(value: object, empty: str = "—") -> str:
     """Render database timestamps in a concise Taiwan-local display format."""
-    if not value:
-        return empty
     if isinstance(value, str):
         try:
             value = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
-            return value
+            return empty
     if not isinstance(value, datetime):
-        return str(value)
-    if value.tzinfo is not None:
-        value = value.astimezone(TAIPEI_TIMEZONE)
-    return value.strftime("%Y/%m/%d %H:%M")
+        return empty
+    local = (value.replace(tzinfo=ZoneInfo("Asia/Taipei")) if value.tzinfo is None
+             else value.astimezone(ZoneInfo("Asia/Taipei")))
+    return local.strftime("%Y/%m/%d %H:%M")
 
 
 @general_bp.get("/")

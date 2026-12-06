@@ -894,7 +894,7 @@ class DevicesMixin:
         if result.wifi_ssid and result.wifi_password:
             self.goproWifiSsid = result.wifi_ssid
             self.goproWifiPassword = result.wifi_password
-        timestamp = result.timestamp.isoformat(timespec="milliseconds")
+        timestamp = result.timestamp.astimezone().strftime("%Y-%m-%d %H:%M:%S")
         if result.action == "start":
             self.goproRecordingStarted = True
             self.setGoProConnectionState(True, recording=True)
@@ -1027,7 +1027,7 @@ class DevicesMixin:
         if result.wifi_ssid and result.wifi_password:
             self.gopro2WifiSsid = result.wifi_ssid
             self.gopro2WifiPassword = result.wifi_password
-        timestamp = result.timestamp.isoformat(timespec="milliseconds")
+        timestamp = result.timestamp.astimezone().strftime("%Y-%m-%d %H:%M:%S")
         if result.action == "start":
             self.gopro2RecordingStarted = True
             self.setSecondGoProConnectionState(True, recording=True)

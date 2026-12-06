@@ -1,10 +1,7 @@
-"""Render the existing web report to PDF without a client-side print dialog."""
 from __future__ import annotations
-
 import json
 import os
 from threading import BoundedSemaphore
-
 from flask import Flask
 
 _render_slots = BoundedSemaphore(2)

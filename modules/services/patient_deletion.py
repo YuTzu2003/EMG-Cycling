@@ -1,4 +1,3 @@
-"""刪除病人與其所有測試（含網站管理的本地原始檔與分析快取）。PostgreSQL 版。"""
 from __future__ import annotations
 
 import shutil
@@ -17,11 +16,6 @@ class PatientDeletion:
 
 
 def delete_patient(patient_id: str) -> PatientDeletion | None:
-    """先把本站管理的目錄搬到暫存區，再刪資料庫；失敗則還原目錄。
-
-    每個測試的原始檔、影片與分析快取都在同一個 data/sessions/<capture_id>/
-    資料夾裡，只刪這個資料夾；SourceFiles 指到的其他路徑一律不碰。
-    """
     source_root = _source_root().resolve()
     staged: list[tuple[Path, Path]] = []
     result = PatientDeletion([])

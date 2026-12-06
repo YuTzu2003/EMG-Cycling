@@ -1,28 +1,4 @@
-"""Transcode session videos into a format every browser can play.
-
-GoPro cameras usually record HEVC (H.265); Safari, Chrome and Firefox mostly
-refuse to play HEVC in an HTML5 ``<video>`` element. This service converts a
-source recording into a web-safe MP4 so the analysis-record video area plays on
-iOS, Android and desktop alike:
-
-* video  : H.264 (High\\@4.1), ``yuv420p``   → universal support, incl. iOS Safari
-* audio  : AAC, kept for audible sync cues  (``keep_audio=False`` to drop it)
-* mp4    : ``+faststart`` (moov atom first) → play / seek while still loading
-* size   : downscaled to ≤ 1080p lines      → smaller files, faster upload
-
-**Fast path:** a source that is *already* H.264 + ``yuv420p`` and within the
-height limit is only **remuxed** (stream-copied) with ``+faststart`` — lossless
-and a few seconds — instead of being fully re-encoded.
-
-ffmpeg is located from ``PATH`` first, then the pip-bundled ``imageio-ffmpeg``
-binary, so a standalone deployment needs no system install.
-
-The encoder parameters mirror the proven iOS-playback settings from the
-author's earlier ``pose_estimation`` project, with audio retained and a remux
-fast path added.
-"""
 from __future__ import annotations
-
 import logging
 import os
 import re
@@ -32,9 +8,6 @@ import uuid
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
-
-# H.264 pixel formats a browser's <video> decodes directly. ``yuvj420p``
-# (full-range) is deliberately excluded so it is normalised to ``yuv420p``.
 _COPY_SAFE_PIX = {"yuv420p"}
 _COPY_SAFE_CODEC = {"h264"}
 
@@ -44,7 +17,6 @@ _RESOLUTION = re.compile(r"\b(\d{2,5})x(\d{2,5})\b")
 
 
 def find_ffmpeg() -> str | None:
-    """Return an ffmpeg executable: system ``PATH`` first, then imageio-ffmpeg."""
     system = shutil.which("ffmpeg")
     if system:
         return system
@@ -56,11 +28,7 @@ def find_ffmpeg() -> str | None:
 
 
 def probe(path: str | Path, ffmpeg: str | None = None) -> dict:
-    """Read the first video stream's codec, pixel format and size via ffmpeg.
 
-    Uses ffmpeg itself (``imageio-ffmpeg`` ships no ffprobe). Returns an empty
-    dict when nothing can be read, so callers fall back to a full transcode.
-    """
     ffmpeg = ffmpeg or find_ffmpeg()
     if not ffmpeg:
         return {}
@@ -91,13 +59,7 @@ def web_output_path(source: str | Path) -> Path:
 def make_web_playable(source: str | Path, destination: str | Path | None = None, *,
                       max_height: int = 1080, keep_audio: bool = True,
                       crf: int = 23, ffmpeg: str | None = None) -> Path:
-    """Produce a browser-playable MP4 next to (not replacing) ``source``.
 
-    Returns the path of the web-safe copy. Raises ``RuntimeError`` when ffmpeg
-    is unavailable or the conversion fails — HEVC cannot be made playable
-    without it, so the caller should surface that rather than serve a file no
-    browser can open.
-    """
     source = Path(source)
     if not source.is_file():
         raise RuntimeError(f"找不到來源影片：{source}")
@@ -131,15 +93,11 @@ def make_web_playable(source: str | Path, destination: str | Path | None = None,
             "-vf", f"scale=-2:'min({max_height},ih)'",
         ]
     if keep_audio:
-        # ``copy`` keeps GoPro's already-AAC track on the remux path; the
-        # transcode path re-encodes whatever audio exists to AAC.
         command += ["-c:a", "copy"] if remux_only else ["-c:a", "aac", "-b:a", "128k"]
     else:
         command += ["-an"]
     command += ["-movflags", "+faststart"]
 
-    # Write to a sibling temp file, then atomically move into place. The output
-    # is a new derived file, so the original recording is never touched.
     temp = destination.with_name(f"{destination.stem}.{uuid.uuid4().hex[:8]}.tmp.mp4")
     command.append(str(temp))
 
