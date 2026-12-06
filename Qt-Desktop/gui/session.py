@@ -1,25 +1,7 @@
 from __future__ import annotations
-
-from .components import (
-    CollectionInfoRecorder,
-    FluentThemeManager,
-    Path,
-    QLabel,
-    QMessageBox,
-    QTimer,
-    StreamWorker,
-    SubjectInfo,
-    analysisOutputPath,
-    datetime,
-    duplicateMappingSlots,
-    infoOutputPath,
-    math,
-    np,
-    pedalOutputPath,
-    time,
-    trainerOutputPath,
-)
-
+from .components import (CollectionInfoRecorder,FluentThemeManager,Path,QLabel,QMessageBox,QTimer,
+    StreamWorker,SubjectInfo,analysisOutputPath,datetime,duplicateMappingSlots,infoOutputPath,
+    math,np,pedalOutputPath,time,trainerOutputPath,)
 
 class SessionMixin:
 
@@ -54,13 +36,24 @@ class SessionMixin:
         invalid = '\\/:*?"<>|'
         safeId = "".join(character for character in patientId if character not in invalid).strip()
         date = datetime.now().strftime("%Y%m%d")
-        candidate = directory / f"{safeId}_EMG_{date}.csv"
+        # Each test gets its own sub-folder under the chosen directory: "base" for a
+        # baseline/calibration run (self.calibrationOnly), "record" for a formal run.
+        # A repeated folder name is disambiguated with a parenthesised counter, e.g.
+        # base, base(1), base(2) ...
+        folderName = "base" if self.calibrationOnly else "record"
+        testDirectory = directory / folderName
+        duplicate = 1
+        while testDirectory.exists():
+            testDirectory = directory / f"{folderName}({duplicate})"
+            duplicate += 1
+        testDirectory.mkdir(parents=True, exist_ok=True)
+        candidate = testDirectory / f"{safeId}_EMG_{date}.csv"
         suffix = 2
         while candidate.exists() or infoOutputPath(candidate).exists() or analysisOutputPath(candidate).exists() or (
             self.useTrainerCheck.isChecked() and self.trainerIsConnected and trainerOutputPath(candidate).exists()) or (
             self.usePedalCheck.isChecked() and self.pedalIsConnected and (
                 pedalOutputPath(candidate).exists() or pedalOutputPath(candidate).with_suffix(".fit").exists())):
-            candidate = directory / f"{safeId}_EMG_{date}_{suffix:02d}.csv"
+            candidate = testDirectory / f"{safeId}_EMG_{date}_{suffix:02d}.csv"
             suffix += 1
         return candidate
 

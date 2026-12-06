@@ -134,7 +134,29 @@ def _events(angle):
     return np.asarray(events)
 
 
+# Per-cycle alignment jitter tolerated when auto-fitting the EMG<->pedal clock.
+# Relaxed from the original 0.15 s: captures with clean pedalling rhythm
+# (correlation > 0.9) were being rejected for exceeding 0.15 s by ~0.01 s even
+# though their fitted scale was sound, while a near-identical capture that happened
+# to land just under 0.15 s passed. 0.20 s keeps genuinely drifting fits out.
+_CLOCK_RESIDUAL_TOLERANCE_S = .20
+
+# Skip this many seconds of the start-up ramp before fitting the EMG<->pedal
+# clock. A standing start accelerating up to cadence has rapidly changing
+# cadence in the first cycles, which breaks the constant-ratio assumption and
+# inflates the residual even when the rest of the ride is steady. Trimming the
+# warm-up is only applied when enough cycles remain afterwards.
+_CLOCK_WARMUP_SKIP_S = 5.0
+
+
 def _fit_clock(t, envelope, event_t, fs):
+    # Drop the warm-up ramp from both pedal events and EMG bursts before fitting.
+    burst_floor = -np.inf
+    if len(event_t):
+        cut = event_t[0] + _CLOCK_WARMUP_SKIP_S
+        trimmed = event_t[event_t >= cut]
+        if len(trimmed) >= 12:
+            event_t, burst_floor = trimmed, cut
     period = float(np.median(np.diff(event_t)))
     candidates = []
     for index in range(envelope.shape[1]):
@@ -143,6 +165,7 @@ def _fit_clock(t, envelope, event_t, fs):
             continue
         peaks, _ = find_peaks(trace / np.std(trace), distance=max(1, int(.6 * period * fs)), prominence=.8)
         bursts = t[peaks]
+        bursts = bursts[bursts >= burst_floor]
         if len(bursts) < 12 or abs(len(bursts) - len(event_t)) > .25 * len(event_t):
             continue
         best = None
@@ -160,14 +183,17 @@ def _fit_clock(t, envelope, event_t, fs):
         corr, bt, et = best
         scale, intercept = np.polyfit(et, bt, 1)
         residual = bt - (scale * et + intercept)
-        if .8 <= scale <= 1.2 and np.std(residual) < .15:
+        if .8 <= scale <= 1.2 and np.std(residual) < _CLOCK_RESIDUAL_TOLERANCE_S:
             candidates.append({"channel_index": index, "scale": float(scale),
                                "correlation": float(corr), "residual_std_s": float(np.std(residual)),
                                "matched": len(bt)})
     candidates.sort(key=lambda item: (-item["correlation"], item["residual_std_s"]))
     if not candidates:
         return None, []
-    return float(np.median([item["scale"] for item in candidates[:4]])), candidates[:4]
+    # Trust the single most rhythm-correlated channel (ties broken by lowest
+    # residual) rather than a median across channels: when one channel tracks the
+    # pedal tightly and the rest drift, a median washes the good estimate out.
+    return candidates[0]["scale"], candidates[:4]
 
 
 def _circular_mean(degrees):

@@ -512,7 +512,9 @@
                 </div>
                 <div class="col-md-6"><label class="form-label mb-1" for="detail-angle-scale">手動時間比例</label><input
                     id="detail-angle-scale" class="form-control" type="number" name="angle_scale" min="0.8" max="1.2"
-                    step="0.00001" value="{{ request.args.get('angle_scale', '1') }}"></div>
+                    step="0.00001" value="{{ request.args.get('angle_scale', '1') }}">
+                  <div class="form-text">可輸入範圍 0.8–1.2。{% if angle_result and angle_result.sync %}本次使用比例 <strong>{{ '%.5f'|format(angle_result.sync.scale) }}</strong>（{{ angle_result.sync.state }}）。{% endif %}</div>
+                </div>
                 <div class="col-md-6">
                   <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch"
                       id="detail-auto-offset" name="angle_auto_offset" {% if request.args.get('angle_settings') !='1' or
@@ -524,7 +526,7 @@
                 <div class="col-md-6"><label class="form-label mb-1" for="detail-angle-offset">手動起點偏移 / 秒</label><input
                     id="detail-angle-offset" class="form-control" type="number" name="angle_offset_s" min="-30" max="30"
                     step="0.001" value="{{ request.args.get('angle_offset_s', '0') }}">
-                  <div class="form-text">關閉自動估算後，可輸入已量測的偏移值。</div>
+                  <div class="form-text">關閉自動估算後，可輸入已量測的偏移值。{% if angle_result and angle_result.sync %}本次使用起點偏移 <strong>{{ '%+.3f'|format(angle_result.sync.offset_s) }}</strong> 秒。{% endif %}</div>
                 </div>
               </div>
             </div>
