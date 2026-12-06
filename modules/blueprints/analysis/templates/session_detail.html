@@ -52,7 +52,7 @@
         </div>
         <div class="analysis-fact analysis-fact--time">
           <dt><i class="bi bi-calendar3" aria-hidden="true"></i>測試時間</dt>
-          <dd>{{ record.started_at[:19]|replace('T', ' ') }}</dd>
+          <dd>{{ record.started_at|datetime_tw }}</dd>
         </div>
       </dl>
     </section>
@@ -87,7 +87,7 @@
                   accept=".csv,text/csv"></div>{% endfor %}</div>
           </div>
           <div class="modal-footer"><button type="button" class="btn btn-outline-secondary"
-              data-bs-dismiss="modal">取消</button><button type="submit" class="btn btn-warning">匯入並重新分析</button></div>
+              data-bs-dismiss="modal">取消</button><button type="submit" class="btn btn-primary">匯入並重新分析</button></div>
         </form>
       </div>
     </div>
@@ -108,7 +108,7 @@
             <tr>
               <td><strong>{{ record.patient_name or record.patient_id }}</strong></td>
               <td>{{ record.patient_id }}</td>
-              <td><strong>{{ record.started_at[:19]|replace('T', ' ') }}</strong></td>
+              <td><strong>{{ record.started_at|datetime_tw }}</strong></td>
               <td><strong>{{ test_duration_label }}</strong></td>
               <td><span class="status-pill">完成</span></td>
               <td><strong>EMG {{ analysis.emg|length }} 個通道</strong><small class="d-block text-secondary">踏板 {{
@@ -129,6 +129,9 @@
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'angle' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='angle') }}{{ angle_query_suffix }}">踏板角度分析</a>
         </li>
+        <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'video' else '' }}"
+            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='video') }}{{ angle_query_suffix }}">影片</a>
+        </li>
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'files' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='files') }}{{ angle_query_suffix }}">原始資料</a>
         </li>
@@ -136,8 +139,8 @@
       <div class="analysis-page-actions analysis-page-actions-right">
         <div class="analysis-action-buttons"><a class="btn btn-secondary"
             href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">返回</a><button
-            class="btn btn-warning" type="button" data-bs-toggle="modal"
-            data-bs-target="#detail-angle-settings">角度分析設定</button><button class="btn btn-warning" type="button"
+            class="btn btn-primary" type="button" data-bs-toggle="modal"
+            data-bs-target="#detail-angle-settings">角度分析設定</button><button class="btn btn-primary" type="button"
             data-bs-toggle="modal" data-bs-target="#raw-data-import">匯入原始資料</button><a class="btn btn-dark"
             href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
           <form method="post" action="{{ url_for('analysis.delete_session', session_id=record.session_id) }}"
@@ -334,7 +337,8 @@
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='angle', angle_section=key) }}{{ angle_query_suffix }}">{{
             title }}</a>{% endfor %}
         </nav>
-        <section class="surface form-panel angle-view-content" data-section-title="{{ dict(angle_sections)[angle_section] }}">
+        <section class="surface form-panel angle-view-content"
+          data-section-title="{{ dict(angle_sections)[angle_section] }}">
           {% if not angle_result %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
             <p class="fw-semibold mb-2">等待原始資料以完成分析</p>
@@ -410,7 +414,8 @@
               <div id="angle-cycle-right" class="qt-chart qt-chart-large"></div>
             </div>
           </div>
-          <p class="text-secondary small mt-3 mb-0">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5 圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
+          <p class="text-secondary small mt-3 mb-0">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5
+            圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
           {% elif angle_section == 'comparison' %}
           <h4 class="angle-report-heading">前後段數值比較</h4>
           <div class="table-responsive angle-table">
@@ -528,6 +533,116 @@
           </form>
         </div>
       </div>
+      {% if selected_view == 'video' %}
+      <section class="tab-pane analysis-pane is-active video-review-page" id="video-tab">
+        <section class="download-section">
+          <div class="video-grid">
+            {% for kind, label in [('video1', '攝影機 1'), ('video2', '攝影機 2')] %}
+            {% set video = session_videos.get(kind) %}
+            {% set state = video.state if video else 'empty' %}
+            <article class="video-card" data-video-slot="{{ kind }}"
+              data-video-status-url="{{ url_for('analysis.video_status', session_id=record.session_id, kind=kind) }}"
+              data-video-state="{{ state }}">
+              <div class="video-card-header"><span class="download-file-type">{{ label }}</span>
+                {% if video and video.name %}<span class="video-filename" title="{{ video.name }}">{{ video.name
+                  }}</span>{% endif %}
+              </div>
+              {% if state == 'ready' %}
+              <div class="video-frame">
+                <video class="session-video" controls playsinline webkit-playsinline preload="metadata">
+                  <source src="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}"
+                    type="video/mp4">
+                  您的瀏覽器不支援內嵌影片播放，請改用較新版本的瀏覽器。
+                </video>
+              </div>
+              <div class="video-actions">
+                <a class="btn btn-outline-dark btn-sm"
+                  href="{{ url_for('analysis.download_video', session_id=record.session_id, kind=kind) }}"><i
+                    class="bi bi-download" aria-hidden="true"></i>下載</a>
+                <form class="video-upload-form" method="post" enctype="multipart/form-data"
+                  action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
+                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                  <label class="btn btn-outline-dark btn-sm video-pick"><i class="bi bi-arrow-repeat"
+                      aria-hidden="true"></i>更換影片<input type="file" name="video" accept="video/*" hidden
+                      onchange="this.form.submit()"></label>
+                </form>
+                <form method="post"
+                  action="{{ url_for('analysis.delete_video', session_id=record.session_id, kind=kind) }}"
+                  data-confirm-delete data-confirm-message="確定要刪除這段影片嗎？此操作無法復原。">
+                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                  <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"
+                      aria-hidden="true"></i>刪除</button>
+                </form>
+              </div>
+              {% elif state == 'processing' %}
+              <div class="video-frame video-frame--processing">
+                <span class="video-processing-hint"><span class="spinner-border spinner-border-sm" role="status"
+                    aria-hidden="true"></span>影片轉檔中，完成後會自動顯示播放器…</span>
+              </div>
+              <div class="video-actions">
+                <span class="text-muted small">可離開此頁，轉檔會在背景繼續進行。</span>
+              </div>
+              {% elif state == 'error' %}
+              <div class="video-frame video-frame--error">
+                <span class="video-error-hint"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>影片轉檔失敗{% if
+                  video.message %}：{{ video.message }}{% endif %}</span>
+              </div>
+              <div class="video-actions">
+                <form class="video-upload-form" method="post" enctype="multipart/form-data"
+                  action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
+                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                  <label class="btn btn-primary btn-sm video-pick"><i class="bi bi-arrow-repeat"
+                      aria-hidden="true"></i>重新上傳<input type="file" name="video" accept="video/*" hidden
+                      onchange="this.form.submit()"></label>
+                </form>
+                <form method="post"
+                  action="{{ url_for('analysis.delete_video', session_id=record.session_id, kind=kind) }}">
+                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                  <button type="submit" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-lg"
+                      aria-hidden="true"></i>清除</button>
+                </form>
+              </div>
+              {% else %}
+              <div class="video-frame video-frame--empty">
+                <span class="video-empty-hint"><i class="bi bi-camera-video" aria-hidden="true"></i>尚未上傳此攝影機影片</span>
+              </div>
+              <div class="video-actions">
+                <form class="video-upload-form" method="post" enctype="multipart/form-data"
+                  action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
+                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                  <label class="btn btn-primary btn-sm video-pick"><i class="bi bi-upload"
+                      aria-hidden="true"></i>補傳影片<input type="file" name="video" accept="video/*" hidden
+                      onchange="this.form.submit()"></label>
+                </form>
+              </div>
+              {% endif %}
+            </article>
+            {% endfor %}
+          </div>
+          <p class="video-upload-note">支援 MP4／MOV 等常見格式；上傳後會在背景轉檔，過程中可離開此頁，完成後播放器會自動出現。</p>
+          <script>
+            (function () {
+              var cards = document.querySelectorAll('.video-card[data-video-state="processing"]');
+              cards.forEach(function (card) {
+                var url = card.getAttribute('data-video-status-url');
+                if (!url) return;
+                var timer = setInterval(function () {
+                  fetch(url, { headers: { 'Accept': 'application/json' } })
+                    .then(function (r) { return r.json(); })
+                    .then(function (s) {
+                      if (s.state && s.state !== 'processing') {
+                        clearInterval(timer);
+                        window.location.reload();
+                      }
+                    })
+                    .catch(function () { /* transient; keep polling */ });
+                }, 4000);
+              });
+            })();
+          </script>
+        </section>
+      </section>
+      {% endif %}
       {% if selected_view == 'files' %}
       <section class="tab-pane analysis-pane is-active data-download-page" id="files-tab">
         <section class="download-section download-section--processed">

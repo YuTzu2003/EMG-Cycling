@@ -14,7 +14,12 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from modules.services import auth as _auth
 
-from .analysis.views import _list_sessions, analysis_bp
+from .analysis.views import (
+    MAX_VIDEO_UPLOAD_BYTES,
+    VIDEO_UPLOAD_ENDPOINT,
+    _list_sessions,
+    analysis_bp,
+)
 from .api import api_bp
 from .auth import auth_bp
 from .patient import patient_bp
@@ -26,23 +31,18 @@ PUBLIC_ENDPOINTS = {"auth.login", "static"}
 
 ROOT = Path(__file__).resolve().parents[2]
 general_bp = Blueprint("general", __name__)
-TAIPEI_TIMEZONE = ZoneInfo("Asia/Taipei")
-
-
 def _format_datetime(value: object, empty: str = "—") -> str:
     """Render database timestamps in a concise Taiwan-local display format."""
-    if not value:
-        return empty
     if isinstance(value, str):
         try:
             value = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
-            return value
+            return empty
     if not isinstance(value, datetime):
-        return str(value)
-    if value.tzinfo is not None:
-        value = value.astimezone(TAIPEI_TIMEZONE)
-    return value.strftime("%Y/%m/%d %H:%M")
+        return empty
+    local = (value.replace(tzinfo=ZoneInfo("Asia/Taipei")) if value.tzinfo is None
+             else value.astimezone(ZoneInfo("Asia/Taipei")))
+    return local.strftime("%Y/%m/%d %H:%M")
 
 
 @general_bp.get("/")
@@ -114,6 +114,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         # 裝置 API 以 Authorization: Bearer token 驗證，不走 cookie/CSRF
         if request.path.startswith("/api/"):
             return None
+        # 影片補傳可能有數 GB：必須在下方 CSRF 讀取（＝解析並限制）請求內容前，
+        # 先把這條端點的大小上限提高，否則會被全站 256MB 擋下。
+        if request.endpoint == VIDEO_UPLOAD_ENDPOINT:
+            request.max_content_length = MAX_VIDEO_UPLOAD_BYTES
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             expected = session.get("csrf_token", "")
             supplied = request.form.get("csrf", "")

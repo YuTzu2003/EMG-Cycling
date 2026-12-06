@@ -18,6 +18,7 @@ import re
 from flask import Blueprint, Response, abort, render_template_string
 
 from modules.services import auth, pg
+from modules.services.normalized_sessions import format_local_datetime_seconds
 
 raw_download_bp = Blueprint("raw_download", __name__, url_prefix="/raw")
 
@@ -71,7 +72,7 @@ def index() -> str:
         )
         rows = [
             {"session_id": r[0], "patient": r[1], "capture_id": r[2],
-             "started_at": r[3].strftime("%Y-%m-%d %H:%M:%S") if r[3] else "",
+             "started_at": format_local_datetime_seconds(r[3]),
              "test_time_sec": r[4], "channels": r[5]}
             for r in cur.fetchall()
         ]

@@ -1,13 +1,11 @@
-"""刪除病人與其所有測試（含網站管理的本地原始檔與分析快取）。PostgreSQL 版。"""
 from __future__ import annotations
 
-import hashlib
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from modules.services import analysis_cache, pg
+from modules.services import pg
 from modules.services.normalized_sessions import _purge_session, _source_root
 
 
@@ -18,13 +16,7 @@ class PatientDeletion:
 
 
 def delete_patient(patient_id: str) -> PatientDeletion | None:
-    """先把本站管理的目錄搬到暫存區，再刪資料庫；失敗則還原目錄。
-
-    只刪每個測試自己的來源目錄與雜湊命名的分析快取目錄；SourceFiles 指到的
-    其他路徑一律不碰。
-    """
     source_root = _source_root().resolve()
-    cache_root = analysis_cache.CACHE_ROOT.resolve()
     staged: list[tuple[Path, Path]] = []
     result = PatientDeletion([])
 
@@ -68,10 +60,8 @@ def delete_patient(patient_id: str) -> PatientDeletion | None:
                     result.warnings.append("有來源檔位於網站管理範圍外，需另行刪除。")
                     break
 
-            for (sid, capture_id), folder in zip(sessions, owned):
-                stage_directory(folder, source_root)
-                cache_folder = cache_root / hashlib.sha256(str(capture_id).encode("utf-8")).hexdigest()
-                stage_directory(cache_folder, cache_root)
+            for (sid, _capture_id), folder in zip(sessions, owned):
+                stage_directory(folder, source_root)  # 含原始檔、影片與分析快取
                 _purge_session(cur, sid)  # 刪 hypertable 資料 + session（含 FK cascade）
 
             cur.execute("DELETE FROM patient WHERE patient_id = %s", (patient_pk,))

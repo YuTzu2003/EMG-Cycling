@@ -1,6 +1,4 @@
-﻿"""Temporary upload-file handling for website workflows."""
-from __future__ import annotations
-
+﻿from __future__ import annotations
 import os
 import logging
 import re
@@ -16,7 +14,6 @@ logger = logging.getLogger(__name__)
 _LEGACY_FILE = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}_[^/\\]+\.csv$", re.I)
 _WORK_DIRECTORY = re.compile(r"^\.work-[0-9a-f]{32}$")
 
-
 def _lock(stream) -> None:
     stream.seek(0)
     if os.name == "nt":
@@ -28,11 +25,8 @@ def _lock(stream) -> None:
 
 
 def cleanup_temporary_files(*, include_legacy: bool = True) -> None:
-    """Remove abandoned workspaces, skipping jobs held by any live worker."""
     _cleanup_directory(temporary_root(create=False), include_legacy=include_legacy)
     if include_legacy:
-        # Retire the previous project-local temporary directory without
-        # recreating it, and leave unrelated files untouched.
         legacy_root = ROOT / "data" / "tmp"
         _cleanup_directory(legacy_root, include_legacy=True)
         try:
@@ -52,8 +46,6 @@ def _cleanup_directory(root: Path, *, include_legacy: bool) -> None:
             continue
         try:
             if include_legacy and path.is_file() and _LEGACY_FILE.fullmatch(path.name):
-                # Flat files are from the previous implementation. Run startup
-                # cleanup before requests are accepted by the new application.
                 path.unlink(missing_ok=True)
             elif path.is_dir() and _WORK_DIRECTORY.fullmatch(path.name):
                 lease = path / ".lease"

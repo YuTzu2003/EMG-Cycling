@@ -1,16 +1,14 @@
-"""Versioned, device-independent cycling session analysis."""
 from __future__ import annotations
-
 import json
 import math
 from bisect import bisect_left
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from statistics import mean
 
 VERSION = 1
-
 
 def finite(value):
     try:
@@ -36,7 +34,7 @@ def compare_rms(current_mv, baseline_mv):
 
 def new_session(subject: dict, baselines: dict, sample_rate_hz: float | None = None) -> dict:
     return {"version": VERSION, "subject": subject, "baselines": baselines,
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M:%S"),
             "sample_rate_hz": sample_rate_hz, "feature": "causal_filtered_200ms_sliding_rms_mv",
             "clock": "GUI monotonic receipt; approximate across devices",
             "emg": [], "pedal": [], "trainer": [], "raw_files": {}, "warnings": []}
@@ -66,12 +64,6 @@ def _stats(values):
 
 
 def rms_envelope(rows: list[dict], window_s: float = 1.0) -> list[tuple[float, float]]:
-    """Return a trailing moving-average envelope for recorded RMS points.
-
-    RMS values are already produced from filtered EMG by the acquisition path.  This
-    deliberately smooths those feature values (rather than the raw waveform) so an
-    archived ``.analysis.json`` has everything needed to reproduce the chart.
-    """
     window_s = finite(window_s)
     if window_s is None or window_s <= 0:
         raise ValueError("window_s must be a positive finite number")
@@ -95,12 +87,6 @@ def rms_envelope(rows: list[dict], window_s: float = 1.0) -> list[tuple[float, f
 
 
 def peak_envelope(rows: list[dict], window_s: float = 1.0) -> list[tuple[float, float]]:
-    """Return one highest recorded RMS value for each consecutive time window.
-
-    This is a peak envelope of the archived RMS feature: it does not recreate a
-    peak envelope directly from the raw EMG waveform.  Empty time windows are
-    omitted rather than converted into zero-valued muscle activity.
-    """
     window_s = finite(window_s)
     if window_s is None or window_s <= 0:
         raise ValueError("window_s must be a positive finite number")

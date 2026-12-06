@@ -12,7 +12,7 @@ from modules.blueprints.analysis.emg.sensor_mapping import loadMappings
 from modules.blueprints.analysis.emg.session_analysis import add_point, new_session
 from modules.services import auth, pg
 from modules.services.file_storage import temporary_files
-from modules.services.normalized_sessions import save as _save
+from modules.services.normalized_sessions import format_local_datetime_seconds, save as _save
 
 api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
 ROOT = Path(__file__).resolve().parents[3]
@@ -169,7 +169,7 @@ def baseline_sessions():
         protocol = (protocols or "").strip(" /") or (action_type or "")
         payload.append({
             "test_id": capture_id,
-            "created_at": created_at.isoformat() if created_at else "",
+            "created_at": format_local_datetime_seconds(created_at),
             "action_type": protocol,
             "muscle_count": int(muscle_count),
             "metadata": _baseline_metadata(sample_rate_hz, filter_version,
@@ -240,7 +240,7 @@ def baseline_rows(capture_id: str):
                                   if filters else filter_version,
                                   serials or sids)
     return jsonify({"ok": True, "test_id": capture_id,
-                    "created_at": created_at.isoformat() if created_at else "",
+                    "created_at": format_local_datetime_seconds(created_at),
                     "metadata": metadata, "rows": payload, "count": len(payload)})
 
 

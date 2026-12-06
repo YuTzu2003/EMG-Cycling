@@ -5,7 +5,8 @@ import json
 import math
 from bisect import bisect_left
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from statistics import mean
 
@@ -36,7 +37,7 @@ def compare_rms(current_mv, baseline_mv):
 
 def new_session(subject: dict, baselines: dict, sample_rate_hz: float | None = None) -> dict:
     return {"version": VERSION, "subject": subject, "baselines": baselines,
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M:%S"),
             "sample_rate_hz": sample_rate_hz, "feature": "causal_filtered_200ms_sliding_rms_mv",
             "clock": "GUI monotonic receipt; approximate across devices",
             "emg": [], "pedal": [], "trainer": [], "raw_files": {}, "warnings": []}

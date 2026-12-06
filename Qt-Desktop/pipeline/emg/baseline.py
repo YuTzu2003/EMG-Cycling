@@ -5,8 +5,9 @@ import os
 import tempfile
 import csv
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import numpy as np
 
 SETTINGS_VERSION = 1
@@ -220,15 +221,15 @@ class BaselineManager:
     def set_manual(self, slot: int, rms_mv: float, mapping_name: str, sensor_serial: str, sample_rate_hz: float, settings: FilterSettings, reason: str) -> None:
         if not math.isfinite(rms_mv) or rms_mv <= 0:
             raise ValueError("Baseline RMS must be greater than zero.")
-        self.records[slot] = BaselineRecord(slot, rms_mv, mapping_name, sensor_serial, datetime.now(timezone.utc).isoformat(), sample_rate_hz, asdict(settings), source="manual", protocol=self.protocol, reason=reason)
+        self.records[slot] = BaselineRecord(slot, rms_mv, mapping_name, sensor_serial, datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M:%S"), sample_rate_hz, asdict(settings), source="manual", protocol=self.protocol, reason=reason)
         self.save()
 
     def set_measured(self, slot: int, rms_mv: float, mapping_name: str, sensor_serial: str, sample_rate_hz: float, settings: FilterSettings) -> None:
-        self.records[slot] = BaselineRecord(slot, rms_mv, mapping_name, sensor_serial, datetime.now(timezone.utc).isoformat(), sample_rate_hz, asdict(settings), protocol=self.protocol)
+        self.records[slot] = BaselineRecord(slot, rms_mv, mapping_name, sensor_serial, datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M:%S"), sample_rate_hz, asdict(settings), protocol=self.protocol)
 
     def set_imported(self, slot: int, rms_mv: float, mapping_name: str, sample_rate_hz: float, settings: FilterSettings, source_path: str) -> None:
         self.records[slot] = BaselineRecord(
-            slot, rms_mv, mapping_name, "Imported CSV", datetime.now(timezone.utc).isoformat(),
+            slot, rms_mv, mapping_name, "Imported CSV", datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y-%m-%d %H:%M:%S"),
             sample_rate_hz, asdict(settings), source="imported_csv", protocol=self.protocol,
             reason=source_path,
         )

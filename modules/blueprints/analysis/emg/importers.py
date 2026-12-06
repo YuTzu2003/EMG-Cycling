@@ -1,16 +1,11 @@
-"""CSV ingestion shared by the website and desktop application."""
 from __future__ import annotations
-
 from dataclasses import asdict
 from pathlib import Path
-
 import numpy as np
-
 from modules.blueprints.analysis.emg.baseline import EMGPreprocessor, FilterSettings, RMSFeatureExtractor, load_raw_emg_csv
 from modules.blueprints.analysis.emg.sensor_mapping import SensorMapping, matchesCsvColumn
 from modules.blueprints.analysis.pedal.csv_import import load_pedal_csv
 from modules.blueprints.analysis.emg.session_analysis import add_point, compare_rms, new_session
-
 
 def import_emg_csv(path: Path, mappings: list[SensorMapping], subject: dict,
                    baselines: dict | None = None, settings: FilterSettings | None = None) -> dict:

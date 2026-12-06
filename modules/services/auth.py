@@ -1,21 +1,10 @@
-"""登入授權與稽核（PostgreSQL）。
-
-- 網站使用者：`app_user`，密碼以 werkzeug 雜湊儲存（不存明碼）。
-- 裝置 token：`app_user.api_token`（儲存 SHA-256 雜湊），每個帳號一組，可重發或撤銷；完整金鑰僅在發放當下顯示一次。
-- 稽核：`audit_log`，記錄誰在何時對哪筆資料做了什麼。
-
-沒有自助註冊：帳號由管理頁面或 manage.py 建立，建立後即可登入或領取 token。
-"""
 from __future__ import annotations
-
 import hashlib
 import os
 import secrets
 from functools import wraps
-
 from flask import abort, g, redirect, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
-
 from modules.services import pg
 
 SESSION_KEY = "auth_user"
@@ -44,10 +33,6 @@ def create_user(username: str, password: str, display_name: str | None = None,
 
 
 def bootstrap_admin(username: str, password: str, display_name: str | None = None) -> bool:
-    """Create the deployment's first administrator when the user table is empty.
-
-    Once any user exists, startup leaves all accounts unchanged.
-    """
     username = (username or "").strip()
     if not username or not password:
         return False

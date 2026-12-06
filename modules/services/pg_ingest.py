@@ -1,37 +1,15 @@
-"""原始 EMG CSV 入庫到 PostgreSQL + TimescaleDB（Model B）。
-
-流程：讀原始 CSV → COPY 原始波形進 ``emg_sample`` → 沿用現有濾波 / RMS 核心
-算 200ms 臨床 RMS → COPY 進 ``emg_feature`` → 建 ``source_file`` → 交易內校驗列數
-→ ``session`` 轉 ``ready``。全程單一交易，失敗自動回滾。
-
-★ 單位慣例（對應 schema 註解 E1）★
-原始 CSV 的值視為「伏特」。``emg_sample.value_mv`` 存 ``伏特 × 1000``（毫伏）；
-``emg_feature.rms_mv`` 直接沿用 ``RMSFeatureExtractor``（內部已 × 1000），與現有
-``import_emg_csv`` 產生的數值一致。日後若要從 ``emg_sample`` 重算特徵，需先 ÷1000
-還原成伏特再濾波。
-"""
 from __future__ import annotations
-
 import hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
 import numpy as np
-
-from modules.blueprints.analysis.emg.baseline import (
-    EMGPreprocessor,
-    FilterSettings,
-    RMSFeatureExtractor,
-    load_raw_emg_csv,
-)
+from modules.blueprints.analysis.emg.baseline import (EMGPreprocessor,FilterSettings,RMSFeatureExtractor,load_raw_emg_csv,)
 from modules.services import pg
 
 PARSER_VERSION = "pg_ingest.v1"
 RMS_WINDOW_SECONDS = 0.2
 
-
 def _filter_version(settings: FilterSettings) -> str:
-    """由實際濾波參數確定性推出版本字串（Codex 審查：版本要能對應參數）。"""
     parts = [f"hp{settings.highpass_hz:g}", f"lp{settings.lowpass_hz:g}"]
     if settings.notch_hz:
         parts.append(f"notch{settings.notch_hz:g}")
@@ -47,21 +25,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def ingest_emg_csv(
-    csv_path: str | Path,
-    *,
-    patient_code: str,
-    patient_name: str | None = None,
-    action_type: str = "ride",
-    capture_id: str | None = None,
-    started_at: datetime | None = None,
-    settings: FilterSettings | None = None,
-) -> dict:
-    """把一份原始 EMG CSV 入庫，回傳摘要 dict。
-
-    通道對應：以 CSV 欄位順序作為 ``channel_no`` 0..N-1，欄名作為肌肉名稱與標籤
-    （正式系統改由上傳 manifest 提供對照）。
-    """
+def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | None = None,action_type: str = "ride",capture_id: str | None = None,started_at: datetime | None = None,settings: FilterSettings | None = None,) -> dict:
     csv_path = Path(csv_path)
     if not csv_path.is_file():
         raise FileNotFoundError(csv_path)
@@ -85,9 +49,6 @@ def ingest_emg_csv(
 
     with pg.transaction() as conn:
         with conn.cursor() as cur:
-            # 冪等 / 恢復（Codex 審查）：
-            #  - 已 ready：核對內容 sha256，相符才短路，不符則拒絕（不暗中覆蓋）。
-            #  - 非 ready（失敗殘留）：清掉後重做。
             cur.execute("SELECT session_id, state FROM session WHERE capture_id = %s", (capture_id,))
             existing = cur.fetchone()
             if existing:
@@ -100,12 +61,10 @@ def ingest_emg_csv(
                     if cur.fetchone():
                         return {"status": "exists", "session_id": existing_id, "capture_id": capture_id}
                     raise RuntimeError("capture_id 已存在但內容不同（sha256 不符），拒絕覆蓋。")
-                # 失敗殘留：清掉 hypertable 資料與 session（FK cascade 清關聯表）後重做
                 for table in ("emg_sample", "emg_feature", "pedal_sample", "trainer_sample"):
                     cur.execute(f"DELETE FROM {table} WHERE session_id = %s", (existing_id,))
                 cur.execute("DELETE FROM session WHERE session_id = %s", (existing_id,))
 
-            # 病人：既有則只取 id、不覆蓋姓名（Codex 審查）
             cur.execute(
                 """INSERT INTO patient (patient_id, name) VALUES (%s, %s)
                    ON CONFLICT (patient_id) DO UPDATE SET name = patient.name
@@ -165,15 +124,8 @@ def ingest_emg_csv(
                                         float(value), float(value)))
                         feature_count += 1
 
-            # 上傳檔記錄
-            cur.execute(
-                """INSERT INTO source_file
-                     (session_id, kind, original_filename, sha256, rel_path, byte_size, row_count)
-                   VALUES (%s,'emg',%s,%s,%s,%s,%s)""",
-                (session_id, csv_path.name, sha, csv_path.name, byte_size, n_samples),
-            )
+            cur.execute("""INSERT INTO source_file (session_id, kind, original_filename, sha256, rel_path, byte_size, row_count) VALUES (%s,'emg',%s,%s,%s,%s,%s)""",(session_id, csv_path.name, sha, csv_path.name, byte_size, n_samples),)
 
-            # 交易內校驗（Codex 審查：原始列數 + 特徵列數都要核對）
             cur.execute("SELECT count(*) FROM emg_sample WHERE session_id = %s", (session_id,))
             raw_rows = cur.fetchone()[0]
             expected = n_samples * n_channels
@@ -184,11 +136,7 @@ def ingest_emg_csv(
             if feat_rows != feature_count:
                 raise RuntimeError(f"特徵列數不符：預期 {feature_count}，實得 {feat_rows}")
 
-            # 轉 ready
-            cur.execute(
-                "UPDATE session SET state='ready', ready_at=now() WHERE session_id = %s",
-                (session_id,),
-            )
+            cur.execute("UPDATE session SET state='ready', ready_at=now() WHERE session_id = %s",(session_id,),)
 
     return {
         "status": "ready",
