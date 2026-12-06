@@ -11,12 +11,11 @@ DelsysAPI.key
 DelsysAPI.lic
 
 # Captured biosignal data
-recordings/
-data/
 *.csv
 *.pptx
 *.txt
 *.lock
+*.spec
 .python-version
 cohn_db.json
 
@@ -29,3 +28,5 @@ cohn_db.json
 .agents/
 pyside6-fluent-ui/
 .hallmark/
+recordings/
+data/
