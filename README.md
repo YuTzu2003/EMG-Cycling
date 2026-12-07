@@ -14,7 +14,7 @@
 2. 啟動資料庫並安裝網站套件：
 
    ```powershell
-   docker compose --project-directory . --env-file .env -f docs/docker-compose.init.yml up -d
+   docker compose --project-directory . --env-file .env -f docs/docker-compose.yml up -d
    uv sync
    ```
 
