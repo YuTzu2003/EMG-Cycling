@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: "Postgres123456"
-      POSTGRES_DB: postgres
+      POSTGRES_DB: emg_cycling
       TZ: Asia/Taipei
     ports:
       - "127.0.0.1:5432:5432"
@@ -17,7 +17,7 @@ services:
       # Applied automatically only when the data volume is first created.
       - ./docs/database.sql:/docker-entrypoint-initdb.d/01-database.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres -h 127.0.0.1"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d emg_cycling -h 127.0.0.1"]
       interval: 10s
       timeout: 5s
       retries: 10
