@@ -1,25 +1,16 @@
-"""Flask application factory and feature Blueprint registration."""
 from __future__ import annotations
-
+import logging
 import os
 import secrets
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
-
 from dotenv import load_dotenv
 from flask import Blueprint, Flask, abort, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
-
 from modules.services import auth as _auth
-
-from .analysis.views import (
-    MAX_VIDEO_UPLOAD_BYTES,
-    VIDEO_UPLOAD_ENDPOINT,
-    _list_sessions,
-    analysis_bp,
-)
+from .analysis.views import (MAX_VIDEO_UPLOAD_BYTES,VIDEO_UPLOAD_ENDPOINT,_list_sessions,analysis_bp,)
 from .api import api_bp
 from .auth import auth_bp
 from .patient import patient_bp
@@ -67,8 +58,14 @@ def dashboard():
     )
 
 
+def _configure_logging() -> None:
+    level_name = os.environ.get("WEB_LOG_LEVEL", "INFO").upper()
+    logging.basicConfig(level=getattr(logging, level_name, logging.INFO),format="%(asctime)s | %(levelname)s | %(message)s",datefmt="%Y-%m-%d %H:%M:%S",force=True,)
+
+
 def create_app(test_config: dict | None = None) -> Flask:
     load_dotenv(ROOT / ".env", override=False)
+    _configure_logging()
     _auth.bootstrap_admin(
         os.environ.get("BOOTSTRAP_ADMIN_USERNAME", "Admin"),
         os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "Admin123@@@"),
@@ -111,11 +108,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     def protect_requests():
         if app.config["REQUIRE_HTTPS"] and not request.is_secure:
             abort(403, "HTTPS proxy is required for this site.")
-        # 裝置 API 以 Authorization: Bearer token 驗證，不走 cookie/CSRF
         if request.path.startswith("/api/"):
             return None
-        # 影片補傳可能有數 GB：必須在下方 CSRF 讀取（＝解析並限制）請求內容前，
-        # 先把這條端點的大小上限提高，否則會被全站 256MB 擋下。
         if request.endpoint == VIDEO_UPLOAD_ENDPOINT:
             request.max_content_length = MAX_VIDEO_UPLOAD_BYTES
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
