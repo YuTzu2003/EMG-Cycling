@@ -5,17 +5,6 @@
     else '—' }}{{ unit }}</strong><small>最高 {{ '%.2f'|format(stats.max) if stats and stats.max is not none else '—' }}{{
     unit }}</small></div>
 {%- endmacro %}
-{% macro angle_report_table(title, headers, rows) -%}
-<h4 class="angle-report-heading">【{{ title }}】</h4>
-<div class="table-responsive angle-table">
-  <table class="table table-sm data-table angle-qt-table">
-    <thead>
-      <tr>{% for header in headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr>
-    </thead>
-    <tbody>{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-  </table>
-</div>
-{%- endmacro %}
 {% block content %}
 <div class="analysis-workbench">
   <aside class="analysis-workbench-sidebar" aria-label="測試資訊">
@@ -238,6 +227,19 @@
       {% endif %}
       {% if selected_view == 'emg' %}
       <section class="tab-pane analysis-pane is-active" id="emg-tab">
+        <nav class="angle-view-nav mb-3" aria-label="肌電分析項目">
+          <a class="angle-view-link {{ 'active' if emg_section != 'features' else '' }}"
+            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section='overview') }}{{ angle_query_suffix }}">肌電RMS</a>
+          <a class="angle-view-link {{ 'active' if emg_section == 'features' else '' }}"
+            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section='features') }}{{ angle_query_suffix }}">肌電特徵</a>
+        </nav>
+        {% if emg_section == 'features' %}
+        {% if feature_report_html %}
+          {{ feature_report_html }}
+        {% else %}
+          <div class="surface empty">{{ feature_error or '此測試沒有可分析的原始 EMG 資料。' }}</div>
+        {% endif %}
+        {% else %}
         {% if emg_bars %}
         <div class="row g-3 mb-4 emg-chart-row">
           <div class="col-xl-6">
@@ -326,6 +328,7 @@
             </tbody>
           </table>
         </div>
+        {% endif %}
         {% endif %}
       </section>
       {% endif %}
@@ -416,53 +419,6 @@
           </div>
           <p class="text-secondary small mt-3 mb-0">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5
             圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
-          {% elif angle_section == 'comparison' %}
-          <h4 class="angle-report-heading">前後段數值比較</h4>
-          <div class="table-responsive angle-table">
-            <table class="table table-sm data-table angle-qt-table">
-              <thead>
-                <tr>{% for heading in ['肌肉／側別', '前段圈數', '後段圈數', '前段 RMS µV', '後段 RMS µV', 'RMS 變化 %', '前段峰值 °', '後段峰值
-                  °',
-                  '峰值位移 °', 'MDF 變化 Hz'] %}<th scope="col">{{ heading }}</th>{% endfor %}</tr>
-              </thead>
-              <tbody>{% for row in qt_angle_report.comparison %}<tr class="angle-comparison-row"
-                  data-channel="{{ qt_angle_report.comparison_channels[loop.index0] }}" tabindex="0" title="開啟肌肉曲線">{%
-                  for
-                  value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-            </table>
-          </div>
-          {% elif angle_section == 'values' %}
-          <div class="angle-chart-controls"><label for="angle-value-muscle">肌肉</label><select id="angle-value-muscle"
-              class="form-select"></select></div>
-          <p class="text-secondary">每個角度為 ±15° 視窗平均；Δ = 後段 − 前段。</p>
-          <div class="table-responsive angle-table">
-            <table class="table table-sm data-table angle-qt-table">
-              <thead>
-                <tr>{% for heading in ['踩踏角度', '左前段', '左後段', '左 Δ', '右前段', '右後段', '右 Δ'] %}<th scope="col">{{ heading }}
-                  </th>{% endfor %}</tr>
-              </thead>
-              <tbody id="angle-value-rows"></tbody>
-            </table>
-          </div>
-          {% elif angle_section == 'interpretation' %}
-          {{ angle_report_table('測試與同步', ['項目', '數值'], qt_angle_report.sync) }}
-          {{ angle_report_table('通道與貼片對應', ['肌肉 / 部位', '通道'], qt_angle_report.mapping) }}
-          {{ angle_report_table('重點結果', ['項目', '結果'], qt_angle_report.highlights) }}
-          {{ angle_report_table('通道前後段數值', ['肌肉 / 通道', 'RMS 前→後 (µV)', 'RMS %', 'MDF 前→後 (Hz)', '峰值角度變化', '判讀提示'],
-          qt_angle_report.channels) }}
-          <h4 class="angle-report-heading">【判讀限制】</h4>
-          <div class="table-responsive angle-table">
-            <table class="table table-sm data-table angle-qt-table">
-              <thead>
-                <tr>
-                  <th scope="col">注意事項</th>
-                </tr>
-              </thead>
-              <tbody>{% for note in qt_angle_report.limitations %}<tr>
-                  <td>{{ note }}</td>
-                </tr>{% endfor %}</tbody>
-            </table>
-          </div>
           {% endif %}
         </section>
       </section>

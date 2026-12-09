@@ -257,7 +257,7 @@ def _circular_mean(degrees):
 def _side_name(name: str, side: str | None) -> str:
     if side not in {"L", "R"}:
         return name
-    if re.match(r"^(%s:[LR]_)%sS\d+(%s:_[LR])%s_", name, flags=re.IGNORECASE):
+    if re.match(r"^(?:[LR]_)?S\d+(?:_[LR])?_", name, flags=re.IGNORECASE):
         return name
     return re.sub(r"_[RL]$", "", name, flags=re.IGNORECASE) + f"_{side}"
 

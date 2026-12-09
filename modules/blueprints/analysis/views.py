@@ -25,7 +25,7 @@ from modules.services.normalized_sessions import (
     replace as _normalized_replace,
     save as _normalized_save,
 )
-from modules.blueprints.analysis.emg.sensor_mapping import loadMappings, recordingChannelSides
+from modules.blueprints.analysis.emg.sensor_mapping import loadMappings, matchesCsvColumn, recordingChannelSides
 from modules.blueprints.analysis.emg.importers import attach_pedal_csv, import_emg_csv
 from modules.blueprints.analysis.pedal.angle_emg import AngleSettings, analyze_angle_emg
 from modules.blueprints.analysis.pedal.analysis import (
@@ -33,7 +33,9 @@ from modules.blueprints.analysis.pedal.analysis import (
 )
 from modules.blueprints.analysis.emg.session_analysis import add_point, analyze, new_session, peak_envelope, summary_lines
 from modules.blueprints.analysis.emg.session_compare import compare_sessions, comparison_charts
-from modules.blueprints.analysis.emg.visuals import angle_profile_charts
+from modules.blueprints.analysis.emg.visuals import angle_profile_charts, feature_report
+from modules.blueprints.analysis.emg.features import (
+    FeatureSettings, extract_features, fatigue_trends, mains_rate_check)
 from modules.blueprints.analysis.pdf_report import build_session_pdf
 from modules.services.browser_pdf import render_pdf as _render_browser_pdf
 
@@ -491,13 +493,15 @@ def session_detail(session_id: str):
     selected_view = request.args.get("view", "emg")
     if selected_view not in {"pedal", "emg", "angle", "files", "video"}:
         abort(404)
+    emg_section = request.args.get("emg_section", "overview")
+    if emg_section not in {"overview", "features"}:
+        emg_section = "overview"
     angle_sections = (
         ("overview", "分析重點"), ("fatigue", "前後段疲勞變化"),
         ("fatigue_trend", "逐圈疲勞趨勢"), ("muscle", "肌肉曲線"),
         ("phase", "指定角度"), ("heatmap", "全肌肉熱圖"),
         ("profiles", "肌肉角度曲線"), ("polar", "圓形角度圖"),
-        ("cycle8", "逐圈 8 角度"), ("comparison", "前後段數值"),
-        ("values", "前後段表格"), ("interpretation", "數值與判讀"),
+        ("cycle8", "逐圈 8 角度"),
     )
     angle_section = request.args.get("angle_section", "overview")
     if angle_section not in {key for key, _ in angle_sections}:
@@ -534,6 +538,8 @@ def session_detail(session_id: str):
     angle_result = None
     qt_angle_report = None
     angle_error = None
+    feature_report_html = None
+    feature_error = None
     if selected_view == "angle" and ({"emg", "pedal"} <= source_kinds or {"emg", "angle"} <= source_kinds):
         try:
             with temporary_files() as temp_path:
@@ -558,6 +564,34 @@ def session_detail(session_id: str):
             qt_angle_report = _qt_angle_report(angle_result)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             angle_error = str(exc)
+    if selected_view == "emg" and emg_section == "features":
+        if "emg" not in source_kinds:
+            feature_error = "這筆測試尚未保存原始 EMG CSV，無法計算肌電特徵。"
+        else:
+            try:
+                emg_file = _get_file(session_id, "emg")
+                if emg_file is None:
+                    raise ValueError("原始 EMG CSV 不在伺服器上（紀錄存在但檔案遺失），無法計算肌電特徵。")
+                with temporary_files() as temp_path:
+                    emg_path = temp_path("emg.csv")
+                    emg_path.write_bytes(emg_file[1])
+                    settings = FeatureSettings()
+                    features = extract_features(emg_path, settings)
+                    trends = fatigue_trends(features, settings)
+                    mains = mains_rate_check(emg_path)
+                # Label every channel with the muscle it was recorded from, so the
+                # charts read "右股外側肌" rather than the raw CSV column name. The
+                # 16-channel mapping (sensor_mapping.json / defaultMappings) already
+                # carries side-specific Chinese names; match each column to it.
+                feature_mappings = loadMappings(ROOT / "sensor_mapping.json")
+                feature_labels = {
+                    column: next((item.chinese_name for item in feature_mappings
+                                  if item.chinese_name and matchesCsvColumn(item, column)), None)
+                    for column in features["channels"]
+                }
+                feature_report_html = feature_report(features, trends, mains, feature_labels)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                feature_error = str(exc)
     mappings = loadMappings(ROOT / "sensor_mapping.json")
     mapping_by_code = {mapping.abbreviation.strip().upper(): mapping for mapping in mappings if mapping.abbreviation.strip()}
     emg_channel_names = {}
@@ -632,7 +666,9 @@ def session_detail(session_id: str):
                            angle_chart_payload=angle_chart_payload,
                            angle_query_suffix=angle_query_suffix,
                            session_videos=video_store.present(session_id),
-                           qt_angle_report=qt_angle_report)
+                           qt_angle_report=qt_angle_report,
+                           feature_report_html=feature_report_html,
+                           feature_error=feature_error, emg_section=emg_section)
 
 
 @analysis_bp.post("/sessions/<session_id>/delete")

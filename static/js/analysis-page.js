@@ -93,7 +93,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('click', async (event) => {
     const link = event.target.closest('.angle-view-link');
-    if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    // The EMG overview and feature links share the visual navigation class,
+    // but only links inside the angle report support the in-place replacement
+    // below.  Intercepting the EMG link left its page unchanged because there
+    // is no #angle-tab in that response to replace.
+    if (!link || !link.closest('#angle-tab') || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const targetUrl = link.href;
     const panel = document.getElementById('angle-tab');
