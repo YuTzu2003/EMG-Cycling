@@ -42,7 +42,7 @@ analysis_bp = Blueprint("analysis", __name__, template_folder="templates")
 
 REPORT_SECTIONS = (
     ("pedal", "踏板分析"), ("emg", "肌電分析"),
-    ("angle_overview", "角度：分析重點"), ("angle_fatigue", "角度：疲勞摘要"),
+    ("angle_overview", "角度：分析重點"), ("angle_fatigue", "角度：前後段疲勞變化"),
     ("angle_fatigue_trend", "角度：逐圈疲勞趨勢"), ("angle_muscle", "角度：肌肉曲線"),
     ("angle_phase", "角度：指定角度"), ("angle_heatmap", "角度：全肌肉熱圖"),
     ("angle_profiles", "角度：肌肉角度曲線"), ("angle_polar", "角度：圓形角度圖"),
@@ -492,7 +492,7 @@ def session_detail(session_id: str):
     if selected_view not in {"pedal", "emg", "angle", "files", "video"}:
         abort(404)
     angle_sections = (
-        ("overview", "分析重點"), ("fatigue", "疲勞摘要"),
+        ("overview", "分析重點"), ("fatigue", "前後段疲勞變化"),
         ("fatigue_trend", "逐圈疲勞趨勢"), ("muscle", "肌肉曲線"),
         ("phase", "指定角度"), ("heatmap", "全肌肉熱圖"),
         ("profiles", "肌肉角度曲線"), ("polar", "圓形角度圖"),

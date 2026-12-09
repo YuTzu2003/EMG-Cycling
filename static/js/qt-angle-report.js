@@ -95,10 +95,10 @@
           const row = summary.find(item => item.muscle === muscle);
           return `${row.location_zh.slice(1)}\n(${muscle})`;
         });
-        for (const [instance, field, title, unit] of [[rmsChart, 'rms_change_percent', 'RMS 變化（後段比前段）', '%'], [mdfChart, 'mdf_change_hz', 'MDF 變化（後段減前段）', 'Hz']]) {
+        for (const [instance, field, title, unit] of [[rmsChart, 'rms_change_percent', '各肌肉前後段 RMS 變化（%）', '%'], [mdfChart, 'mdf_change_hz', '各肌肉前後段 MDF 變化（Hz）', 'Hz']]) {
           if (!instance) continue;
           instance.setOption({
-            title: { text: `${sectionTitle}（${field === 'rms_change_percent' ? 'RMS' : 'MDF'}）`, left: 'center' },
+            title: { text: title, left: 'center' },
             toolbox: toolbox(instance, title), tooltip: { trigger: 'axis' },
             legend: { top: 42 }, grid: { left: 65, right: 25, top: 78, bottom: 76, containLabel: true },
             xAxis: { type: 'category', data: labels, axisLabel: { interval: 0, formatter: value => value.replace('\n', '\n') } },
