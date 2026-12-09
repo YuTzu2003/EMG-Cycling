@@ -269,8 +269,8 @@ def _detail_angle_settings(emg_path: Path, pedal_path: Path, duration_s: float |
             duration = min(emg_duration, pedal_duration)
         if duration < 35:
             raise ValueError("角度分析至少需要 35 秒的共同 EMG 與踏板資料。")
-        window = min(60.0, max(10.0, (duration - 5.0) / 3.0))
-        start, end = (5.0, round(5.0 + window, 2)), (round(duration - window, 2), round(duration, 2))
+        midpoint = round(5.0 + (duration - 5.0) / 2.0, 2)
+        start, end = (5.0, midpoint), (midpoint, round(duration, 2))
     else:
         start = (float(values.get("angle_start_a", 5)), float(values.get("angle_start_b", 65)))
         end = (float(values.get("angle_end_a", 240)), float(values.get("angle_end_b", 300)))
@@ -595,7 +595,20 @@ def session_detail(session_id: str):
         "maximum_cadence_rpm": pedal_summary.get("maximum_cadence_rpm") if pedal_summary else None,
     }
     angle_chart_payload = _angle_chart_payload(angle_result)
+    # Default front/back window shown in the settings modal: mirror the automatic
+    # "half-split from 5 s to end" so the displayed times match what analysis uses,
+    # even on tabs where the angle report has not been computed yet.
+    _emg_duration = max((float(row.get("time_s", 0) or 0) for row in document.get("emg", [])), default=0)
+    _pedal_duration = max((float(row.get("time_s", 0) or 0) for row in document.get("pedal", [])), default=0)
+    _common_duration = (min(_emg_duration, _pedal_duration) if _emg_duration and _pedal_duration
+                        else float(record.get("duration_seconds") or 0))
+    angle_default_window = None
+    if _common_duration > 5:
+        _midpoint = round(5.0 + (_common_duration - 5.0) / 2.0, 2)
+        angle_default_window = {"start_a": 5.0, "start_b": _midpoint,
+                                "end_a": _midpoint, "end_b": round(_common_duration, 2)}
     return render_template("session_detail.html", record=record, files=files, analysis=result,
+                           angle_default_window=angle_default_window,
                            selected_view=selected_view, angle_sections=angle_sections, angle_section=angle_section,
                            lines=summary_lines(result),
                            analysis_sections=_analysis_sections(document, result, pedal_performance, source_kinds),
@@ -706,9 +719,9 @@ def download_pdf_report(session_id: str):
                     if duration < 35:
                         raise ValueError("EMG 與踏板共同資料不足 35 秒，無法建立前後段角度分析。")
                     if request.args.get("automatic_range") == "on":
-                        window = min(60.0, max(10.0, (duration - 5.0) / 3.0))
-                        start = (5.0, round(5.0 + window, 2))
-                        end = (round(duration - window, 2), round(duration, 2))
+                        midpoint = round(5.0 + (duration - 5.0) / 2.0, 2)
+                        start = (5.0, midpoint)
+                        end = (midpoint, round(duration, 2))
                     else:
                         start = (float(request.args.get("start_a", 5)), float(request.args.get("start_b", 65)))
                         end = (float(request.args.get("end_a", 240)), float(request.args.get("end_b", 300)))
@@ -997,8 +1010,8 @@ def angle(session_id: str):
                 if duration < 35:
                     raise ValueError("EMG 與踏板共同資料不足 35 秒，無法建立前後段角度分析。")
                 if values["automatic_range"]:
-                    window = min(60.0, max(10.0, (duration - 5.0) / 3.0))
-                    start, end = (5.0, round(5.0 + window, 2)), (round(duration - window, 2), round(duration, 2))
+                    midpoint = round(5.0 + (duration - 5.0) / 2.0, 2)
+                    start, end = (5.0, midpoint), (midpoint, round(duration, 2))
                 else:
                     start = (float(values["start_a"]), float(values["start_b"]))
                     end = (float(values["end_a"]), float(values["end_b"]))
