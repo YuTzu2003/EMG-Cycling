@@ -44,12 +44,11 @@ analysis_bp = Blueprint("analysis", __name__, template_folder="templates")
 
 REPORT_SECTIONS = (
     ("pedal", "踏板分析"), ("emg", "肌電分析"),
-    ("angle_overview", "角度：分析重點"), ("angle_fatigue", "角度：前後段疲勞變化"),
-    ("angle_fatigue_trend", "角度：逐圈疲勞趨勢"), ("angle_muscle", "角度：肌肉曲線"),
+    ("angle_overview", "角度：分析重點"), ("angle_fatigue", "角度：疲勞變化"),
+    ("angle_muscle", "角度：肌肉曲線"),
     ("angle_phase", "角度：指定角度"), ("angle_heatmap", "角度：全肌肉熱圖"),
     ("angle_profiles", "角度：肌肉角度曲線"), ("angle_polar", "角度：圓形角度圖"),
-    ("angle_cycle8", "角度：逐圈 8 角度"), ("angle_comparison", "角度：前後段數值"),
-    ("angle_values", "角度：前後段表格"), ("angle_interpretation", "角度：數值與判讀"),
+    ("angle_cycle8", "角度：逐圈 8 角度"),
 )
 
 
@@ -497,8 +496,8 @@ def session_detail(session_id: str):
     if emg_section not in {"overview", "features"}:
         emg_section = "overview"
     angle_sections = (
-        ("overview", "分析重點"), ("fatigue", "前後段疲勞變化"),
-        ("fatigue_trend", "逐圈疲勞趨勢"), ("muscle", "肌肉曲線"),
+        ("overview", "分析重點"), ("fatigue", "疲勞變化"),
+        ("muscle", "肌肉曲線"),
         ("phase", "指定角度"), ("heatmap", "全肌肉熱圖"),
         ("profiles", "肌肉角度曲線"), ("polar", "圓形角度圖"),
         ("cycle8", "逐圈 8 角度"),

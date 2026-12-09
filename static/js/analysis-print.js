@@ -74,8 +74,8 @@
 
   const variants = {
     emg: 'envelope-muscle', angle_muscle: 'angle-detail-muscle',
-    angle_fatigue_trend: 'angle-fatigue-muscle', angle_profiles: 'angle-profile-muscle',
-    angle_cycle8: 'angle-cycle-muscle', angle_values: 'angle-value-muscle',
+    angle_fatigue: 'angle-fatigue-muscle', angle_profiles: 'angle-profile-muscle',
+    angle_cycle8: 'angle-cycle-muscle',
   };
 
   async function build() {

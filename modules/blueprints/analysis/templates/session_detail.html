@@ -340,7 +340,7 @@
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='angle', angle_section=key) }}{{ angle_query_suffix }}">{{
             title }}</a>{% endfor %}
         </nav>
-        <section class="surface form-panel angle-view-content"
+        <section class="surface form-panel angle-view-content {{ 'angle-view-content--fatigue' if angle_section == 'fatigue' else '' }}"
           data-section-title="{{ dict(angle_sections)[angle_section] }}">
           {% if not angle_result %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
@@ -358,19 +358,31 @@
           <p id="angle-detail-label" class="text-secondary mt-3"></p>
           <p class="text-secondary small mb-0">藍線＝前段，紅線＝後段；垂直虛線＝各段峰值相位。肌電訊號強度不等於施力大小。</p>
           {% elif angle_section == 'fatigue' %}
-          <div class="angle-chart-scroll mb-4">
-            <div id="angle-rms-change" class="qt-chart qt-chart-large"></div>
+          <div class="angle-fatigue-chart-grid">
+            <article class="surface analysis-chart-card angle-fatigue-card">
+              <div class="angle-chart-scroll">
+                <div id="angle-rms-change" class="qt-chart qt-chart-large"></div>
+              </div>
+            </article>
+            <article class="surface analysis-chart-card angle-fatigue-card">
+              <div class="angle-chart-scroll">
+                <div id="angle-mdf-change" class="qt-chart qt-chart-large"></div>
+              </div>
+            </article>
           </div>
-          <div class="angle-chart-scroll">
-            <div id="angle-mdf-change" class="qt-chart qt-chart-large"></div>
-          </div>
-          <p class="text-secondary small mt-3 mb-0">每個肌肉一組直向長條；藍色為左腳、橘色為右腳。</p>
-          {% elif angle_section == 'fatigue_trend' %}
+          <p class="text-secondary small angle-fatigue-note">每個肌肉一組直向長條；藍色為左腳、橘色為右腳。</p>
+          <div class="angle-trend-divider" aria-hidden="true"></div>
           <div class="angle-chart-controls"><label for="angle-fatigue-muscle">肌肉</label><select
               id="angle-fatigue-muscle" class="form-select form-select-sm"></select></div>
-          <div id="angle-fatigue-rms" class="qt-chart qt-chart-large"></div>
-          <div id="angle-fatigue-mdf" class="qt-chart qt-chart-large"></div>
-          <p class="text-secondary small mt-3 mb-0">每條線為一側肌肉，以 9 圈移動平均顯示逐圈變化。</p>
+          <div class="angle-fatigue-chart-grid">
+            <article class="surface analysis-chart-card angle-fatigue-card">
+              <div id="angle-fatigue-rms" class="qt-chart qt-chart-large"></div>
+            </article>
+            <article class="surface analysis-chart-card angle-fatigue-card">
+              <div id="angle-fatigue-mdf" class="qt-chart qt-chart-large"></div>
+            </article>
+          </div>
+          <p class="text-secondary small angle-fatigue-note mb-0">每條線為一側肌肉，以 9 圈移動平均顯示逐圈變化。</p>
           {% elif angle_section == 'phase' %}
           <div class="angle-chart-controls"><label for="angle-phase-input">查看踩踏相位</label><input id="angle-phase-input"
               class="form-control angle-phase-input" type="number" min="0" max="359" step="15" value="0"><span>°</span>
