@@ -168,18 +168,52 @@
       const chart = echarts.init(element, null, { renderer: 'canvas' });
       const draw = () => {
         const item = envelopes.find(value => value.slot === select.value) || envelopes[0];
-        const option = base('肌肉 RMS 峰值包絡', chart);
-        delete option.legend;
+        const option = base('肌肉原始波形與 RMS 峰值包絡', chart);
         option.toolbox = chartToolbox(chart, `EMG RMS Peak ${item.label}`);
-        option.grid = { left: 55, right: 26, top: 55, bottom: 68, containLabel: true };
-        option.xAxis = { type: 'value', name: '騎乘時間（s）', nameLocation: 'middle', nameGap: 32 };
-        option.yAxis = { type: 'value', name: 'RMS（mV）' };
-        const colorIndex = Math.max(0, envelopes.findIndex(value => value.slot === item.slot));
-        option.series = [{
-          name: item.label, type: 'line', showSymbol: false, smooth: false,
-          lineStyle: { width: 2, color: palette[colorIndex % palette.length] },
-          itemStyle: { color: palette[colorIndex % palette.length] }, data: item.data
-        }];
+        option.grid = { left: 55, right: 26, top: 70, bottom: 68, containLabel: true };
+        const pointTimes = [...(item.raw || []), ...(item.data || [])]
+          .map(point => Number(point?.[0]))
+          .filter(Number.isFinite);
+        const lastPointS = pointTimes.length ? Math.max(...pointTimes) : 0;
+        const durationS = Number(item.duration_s);
+        // Keep both slider handles inside the recorded time span.  Users can
+        // drag either handle to resize the visible time range, or drag the
+        // selected region to pan it.
+        const maxTimeS = Number.isFinite(durationS) && durationS > 0 ? durationS : lastPointS;
+        option.xAxis = {
+          type: 'value', min: 0, max: maxTimeS || undefined,
+          name: '騎乘時間（s）', nameLocation: 'middle', nameGap: 32,
+        };
+        option.dataZoom = [
+          { type: 'inside', xAxisIndex: 0, filterMode: 'none', moveOnMouseMove: true, zoomOnMouseWheel: true,
+            startValue: 0, endValue: maxTimeS || undefined },
+          { type: 'slider', xAxisIndex: 0, height: 16, bottom: 16, filterMode: 'none',
+            startValue: 0, endValue: maxTimeS || undefined,
+            labelFormatter: value => `${Number(value).toFixed(1)} s` },
+        ];
+        option.yAxis = { type: 'value', name: '振幅／RMS（mV）' };
+        const series = [];
+        const hasRaw = Array.isArray(item.raw) && item.raw.length;
+        if (hasRaw) {
+          series.push({
+            name: '原始波形', type: 'line', showSymbol: false, smooth: false,
+            sampling: 'lttb', z: 1, silent: true,
+            // itemStyle supplies the legend icon colour; lineStyle supplies
+            // the plotted waveform colour.
+            itemStyle: { color: '#525862' },
+            lineStyle: { width: 0.8, color: '#525862', opacity: 0.72 },
+            data: item.raw,
+          });
+        }
+        series.push({
+          name: 'RMS 包絡', type: 'line', showSymbol: false, smooth: false, z: 3,
+          lineStyle: { width: 2, color: '#d13438' }, itemStyle: { color: '#d13438' }, data: item.data,
+        });
+        option.series = series;
+        option.legend = hasRaw
+          ? { show: true, top: 40, left: 'center', data: ['原始波形', 'RMS 包絡'] }
+          : undefined;
+        if (!hasRaw) delete option.legend;
         chart.setOption(option, true);
       };
       select.addEventListener('change', draw);

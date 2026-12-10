@@ -1,4 +1,5 @@
 from __future__ import annotations
+import hashlib
 import json
 import logging
 import re
@@ -88,6 +89,47 @@ def get_web_path(test_id: str, slot: str) -> Path | None:
     return _slot_path(test_id, slot)
 
 
+def _analysis_clips_dir(test_id: str) -> Path:
+    return _videos_dir(test_id) / ".clips"
+
+
+def make_analysis_clip(test_id: str, slot: str, start_s: float, end_s: float) -> str:
+    """Create or reuse a clip bounded by two verified pedal-cycle landmarks."""
+    source = _slot_path(test_id, slot)
+    if source is None:
+        raise ValueError("找不到可分析的影片。")
+    stat = source.stat()
+    key = f"{source.name}:{stat.st_size}:{stat.st_mtime_ns}:{start_s:.3f}:{end_s:.3f}"
+    clip_id = f"{stat.st_mtime_ns:x}-{hashlib.sha256(key.encode('utf-8')).hexdigest()[:16]}"
+    destination = _analysis_clips_dir(test_id) / f"{slot}-{clip_id}.mp4"
+    if not destination.is_file():
+        video_transcode.make_trimmed_clip(source, destination, start_s, end_s)
+    _clear_analysis_clips(test_id, slot, keep=destination)
+    return clip_id
+
+
+def get_analysis_clip_path(test_id: str, slot: str, clip_id: str) -> Path | None:
+    source = _slot_path(test_id, slot)
+    if (source is None or not re.fullmatch(r"[0-9a-f]+-[0-9a-f]{16}", clip_id)
+            or clip_id.split("-", 1)[0] != f"{source.stat().st_mtime_ns:x}"):
+        return None
+    path = _analysis_clips_dir(test_id) / f"{slot}-{clip_id}.mp4"
+    return path if path.is_file() else None
+
+
+def _clear_analysis_clips(test_id: str, slot: str, *, keep: Path | None = None) -> None:
+    directory = _analysis_clips_dir(test_id)
+    if directory.is_dir():
+        for path in directory.glob(f"{slot}-*.mp4"):
+            if path == keep:
+                continue
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("無法移除舊分析影片：%s", path)
+        _prune_empty(directory)
+
+
 def has_video(test_id: str, slot: str) -> bool:
     return _slot_path(test_id, slot) is not None
 
@@ -163,6 +205,7 @@ def _transcode_job(test_id: str, slot: str, source: Path, web: Path) -> None:
         source.unlink(missing_ok=True)
         _prune_empty(_incoming_dir(test_id))
     # Drop any previous file for this slot that has a different name.
+    _clear_analysis_clips(test_id, slot)
     for old in web.parent.glob(f"{slot}.*.mp4"):
         if old != web and old.is_file():
             try:
@@ -184,6 +227,7 @@ def delete(test_id: str, slot: str) -> bool:
             return True
         return False
     try:
+        _clear_analysis_clips(test_id, slot)
         path.unlink(missing_ok=True)
     except OSError:
         logger.warning("影片檔案暫時無法刪除（可能正在播放）：%s", path)

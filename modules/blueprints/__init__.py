@@ -78,16 +78,19 @@ def create_app(test_config: dict | None = None) -> Flask:
         template_folder=str(Path(__file__).resolve().parent / "templates"),
         static_folder=str(ROOT / "static"),
     )
-    app.add_template_filter(_format_datetime, "datetime_tw")
     app.config.update(
         SECRET_KEY=os.environ.get("WEB_SECRET_KEY") or secrets.token_hex(32),
         MAX_CONTENT_LENGTH=256 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         REQUIRE_HTTPS=os.environ.get("WEB_BEHIND_HTTPS_PROXY") == "1",
+        # The local analysis UI is edited while the server stays running.
+        # Recheck template mtimes so a saved layout is visible on the next request.
+        TEMPLATES_AUTO_RELOAD=True,
     )
     if test_config:
         app.config.update(test_config)
+    app.add_template_filter(_format_datetime, "datetime_tw")
     app.config["SESSION_COOKIE_SECURE"] = bool(app.config["REQUIRE_HTTPS"])
     if app.config["REQUIRE_HTTPS"]:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)

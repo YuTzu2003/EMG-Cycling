@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+import math
 import os
 import re
 import shutil
@@ -111,6 +112,33 @@ def make_web_playable(source: str | Path, destination: str | Path | None = None,
         raise RuntimeError(f"影片轉碼失敗（{mode}）：{' / '.join(tail) or '未知錯誤'}")
     os.replace(temp, destination)
     return destination
+
+
+def make_trimmed_clip(source: str | Path, destination: str | Path, start_s: float,
+                      end_s: float, *, ffmpeg: str | None = None) -> Path:
+    """Create a frame-accurate browser-playable clip beginning at a cycle boundary."""
+    source, destination = Path(source), Path(destination)
+    if not source.is_file() or not math.isfinite(start_s) or not math.isfinite(end_s) or not 0 <= start_s < end_s:
+        raise ValueError("影片裁切時間無效。")
+    ffmpeg = ffmpeg or find_ffmpeg()
+    if not ffmpeg:
+        raise RuntimeError("找不到 ffmpeg，無法裁切分析影片。")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temp = destination.with_name(f"{destination.stem}.{uuid.uuid4().hex[:8]}.tmp.mp4")
+    command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+               "-ss", f"{start_s:.3f}", "-i", str(source), "-t", f"{end_s-start_s:.3f}",
+               "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast",
+               "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+               "-movflags", "+faststart", str(temp)]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, errors="replace")
+        if result.returncode != 0 or not temp.is_file():
+            tail = (result.stderr or "").strip().splitlines()[-5:]
+            raise RuntimeError(f"影片裁切失敗：{' / '.join(tail) or '未知錯誤'}")
+        os.replace(temp, destination)
+        return destination
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def _main(argv: list[str]) -> int:

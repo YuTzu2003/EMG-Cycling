@@ -33,9 +33,11 @@ from modules.blueprints.analysis.pedal.analysis import (
 )
 from modules.blueprints.analysis.emg.session_analysis import add_point, analyze, new_session, peak_envelope, summary_lines
 from modules.blueprints.analysis.emg.session_compare import compare_sessions, comparison_charts
-from modules.blueprints.analysis.emg.visuals import angle_profile_charts, feature_report
+from modules.blueprints.analysis.emg.visuals import angle_profile_charts, feature_report, cycle_report, continuous_report
 from modules.blueprints.analysis.emg.features import (
-    FeatureSettings, extract_features, fatigue_trends, mains_rate_check)
+    FeatureSettings, extract_features, fatigue_trends, mains_rate_check, quality_report)
+from modules.blueprints.analysis.pedal.cycle_emg import CycleSettings, analyze_cycle_emg
+from modules.blueprints.analysis.pedal.continuous_emg import ContinuousSettings, analyze_continuous_emg
 from modules.blueprints.analysis.pdf_report import build_session_pdf
 from modules.services.browser_pdf import render_pdf as _render_browser_pdf
 
@@ -209,15 +211,76 @@ def _emg_ride_charts(document: dict, result: dict) -> tuple[list[dict], list[dic
         label = channels.get(str(slot), {}).get("label") or channels.get(str(slot), {}).get("mapping_name") or f"S{slot}"
         display = f"S{int(slot):02d} {label}" if str(slot).isdigit() else str(label)
         rows = [row for row in document.get("emg", []) if str(row.get("slot")) == str(slot)]
-        # Qt uses the same archived RMS feature for the bars and the one
-        # second peak envelope.  A separately archived RMS Peak field is not
-        # interchangeable with Qt's max(rms_mv).
-        bars.append({"label": display, "mean": stats.get("mean"), "peak": stats.get("max")})
+        # Use p95 as the "burst level" instead of max — matches the teacher's
+        # DataLake plots.py `muscles` chart and shrugs off single-sample spikes
+        # from electrode pops that would otherwise dominate the bar height.
+        peak = stats.get("p95")
+        if peak is None:
+            peak = stats.get("max")
+        bars.append({"label": display, "mean": stats.get("mean"), "peak": peak})
         points = peak_envelope(rows)
         stride = max(1, len(points) // 2000)
         envelopes.append({"slot": str(slot), "label": display,
                           "data": [[time_s, value] for time_s, value in points[::stride]]})
     return bars, envelopes
+
+
+def _attach_waveform_overlay(session_id: str, document: dict, envelopes: list[dict],
+                             target_bins: int = 1800) -> None:
+    """Overlay the original EMG waveform behind each RMS envelope.
+
+    The archived raw EMG CSV is converted to mV only; it is deliberately not
+    filtered or otherwise transformed.  Each channel is decimated to min/max
+    points so a whole recording remains responsive in the browser while still
+    retaining the original waveform's peaks.  Leaves envelopes untouched when
+    the raw CSV is unavailable or unreadable.
+    """
+    if not envelopes:
+        return
+    emg_file = _get_file(session_id, "emg")
+    if emg_file is None:
+        return
+    import numpy as np
+    from modules.blueprints.analysis.emg.baseline import load_raw_emg_csv
+    from modules.blueprints.analysis.emg.features import MV_PER_VOLT
+    try:
+        with temporary_files() as temp_path:
+            emg_path = temp_path("emg.csv")
+            emg_path.write_bytes(emg_file[1])
+            times, columns, fs = load_raw_emg_csv(emg_path, limit_seconds=None)
+    except (ValueError, OSError):
+        return
+    # slot -> raw CSV column, mirroring import_emg_csv's channel matching.
+    mappings = loadMappings(ROOT / "sensor_mapping.json")
+    column_for_slot: dict[str, str] = {}
+    for index, mapping in enumerate(mappings):
+        header = next((name for name in columns if matchesCsvColumn(mapping, name)), None)
+        if header is not None:
+            column_for_slot[str(index + 1)] = header
+    if not column_for_slot:
+        return
+    n = len(times)
+    bin_size = max(1, n // max(1, target_bins))
+    duration_s = round(float(times[-1]), 3)
+    for item in envelopes:
+        header = column_for_slot.get(str(item.get("slot")))
+        if header is None:
+            continue
+        signal = columns[header] * MV_PER_VOLT
+        band: list[list[float]] = []
+        for start in range(0, n, bin_size):
+            end = min(n, start + bin_size)
+            segment = signal[start:end]
+            lo = int(np.argmin(segment)) + start
+            hi = int(np.argmax(segment)) + start
+            first, second = (lo, hi) if lo <= hi else (hi, lo)
+            band.append([round(float(times[first]), 3), round(float(signal[first]), 4)])
+            if second != first:
+                band.append([round(float(times[second]), 3), round(float(signal[second]), 4)])
+        item["raw"] = band
+        # The time range must be the actual recording duration, rather than
+        # the last one-second RMS envelope sample.
+        item["duration_s"] = duration_s
 
 
 def _telemetry_chart_series(document: dict, stream: str, field: str, name: str) -> list[dict]:
@@ -252,8 +315,12 @@ def _pedal_chart_series(performance: dict | None) -> tuple[list[dict], list[dict
 
 
 
-def _detail_angle_settings(emg_path: Path, pedal_path: Path, duration_s: float | None = None) -> AngleSettings:
-    """Read the Qt-equivalent angle options submitted by the detail-page modal."""
+def _detail_angle_settings(emg_path: Path, pedal_path: Path, duration_s: float | None = None,
+                           default_crank_angle: float = 17.6) -> AngleSettings:
+    """Read the Qt-equivalent angle options submitted by the detail-page modal.
+
+    ``default_crank_angle`` is the crank-event-to-TDC angle used when the user has
+    not overridden it: the configured 17.6 degree reference."""
     values = request.args
     custom = values.get("angle_settings") == "1"
     automatic_range = not custom or values.get("angle_automatic_range") == "on"
@@ -275,9 +342,32 @@ def _detail_angle_settings(emg_path: Path, pedal_path: Path, duration_s: float |
     else:
         start = (float(values.get("angle_start_a", 5)), float(values.get("angle_start_b", 65)))
         end = (float(values.get("angle_end_a", 240)), float(values.get("angle_end_b", 300)))
+    try:
+        crank_angle = float(values.get("angle_crank_event_deg", default_crank_angle))
+    except (TypeError, ValueError):
+        crank_angle = default_crank_angle
+    if not 0 <= crank_angle < 360:
+        crank_angle = default_crank_angle
     return AngleSettings(start=start, end=end,
                          scale=None if (not custom or values.get("angle_auto_scale") == "on") else float(values.get("angle_scale", 1)),
-                         offset_s=None if custom and values.get("angle_auto_offset") == "on" else float(values.get("angle_offset_s", 0)))
+                         offset_s=None if custom and values.get("angle_auto_offset") == "on" else float(values.get("angle_offset_s", 0)),
+                         crank_event_angle_deg=crank_angle)
+
+
+def _resolve_crank_angle(session_id: str, values) -> float:
+    """Single source of truth for the crank-event angle every angle analysis uses.
+
+    Priority: an explicit, valid request override, else the 17.6 degree default. Accepts the new parameter name
+    ``crank_event_angle_deg`` and, temporarily, the legacy ``angle_crank_event_deg``."""
+    raw = values.get("crank_event_angle_deg", values.get("angle_crank_event_deg"))
+    if raw is not None:
+        try:
+            v = float(raw)
+            if 0 <= v < 360:
+                return v
+        except (TypeError, ValueError):
+            pass
+    return 17.6
 
 
 def _angle_chart_payload(result: dict | None) -> dict | None:
@@ -320,10 +410,12 @@ def _qt_angle_report(result: dict) -> dict:
     highlights = [
         ("RMS 上升通道", f"{rms_up}/{len(rows)}"),
         ("MDF 下降通道", f"{mdf_down}/{len(rows)}"),
-        ("最大 RMS 變化", f"{top_rms.location_zh} ({top_rms.channel_label}) {top_rms.rms_change_percent:+.1f}% ({top_rms.rms_uv_start:.1f} → {top_rms.rms_uv_end:.1f} µV)"),
+        ("最大 RMS 變化", f"{top_rms.location_zh} ({top_rms.channel_label}) {top_rms.rms_change_percent:+.1f}% ({top_rms.rms_mv_start:.3f} → {top_rms.rms_mv_end:.3f} mV)"),
         ("最大 MDF 下降", f"{lowest_mdf.location_zh} ({lowest_mdf.channel_label}) {lowest_mdf.mdf_change_hz:+.1f} Hz ({lowest_mdf.mdf_start:.1f} → {lowest_mdf.mdf_end:.1f} Hz)"),
     ]
-    weak = rows[rows.norm_uv < 10]
+    # Weak-signal cue: normalization reference below ~10 µV = 0.01 mV; well under
+    # a healthy burst, so the % profile gets noisy.
+    weak = rows[rows.norm_mv < 0.01]
     limitations = []
     if not sync["angle_calibrated"]:
         limitations.append("目前為相對踩踏相位；若要解釋 TDC 絕對角度，需加入可重現的影片或曲柄同步校正。")
@@ -342,10 +434,10 @@ def _qt_angle_report(result: dict) -> dict:
                 "RMS↑；MDF未下降" if rms_up_channel else
                 "MDF↓；RMS未上升" if mdf_down_channel else "前後變化不一致")
         channels.append((f"{row.location_zh} / {row.channel_label}",
-                         f"{row.rms_uv_start:.1f} → {row.rms_uv_end:.1f}", f"{row.rms_change_percent:+.1f}%",
+                         f"{row.rms_mv_start:.3f} → {row.rms_mv_end:.3f}", f"{row.rms_change_percent:+.1f}%",
                          f"{row.mdf_start:.1f} → {row.mdf_end:.1f}", f"{row.peak_angle_shift:+.0f}°", hint))
         comparison.append((f"{row.location_zh} · {row.channel_label}", str(row.n_start), str(row.n_end),
-                           f"{row.rms_uv_start:.1f}", f"{row.rms_uv_end:.1f}", f"{row.rms_change_percent:+.1f}",
+                           f"{row.rms_mv_start:.3f}", f"{row.rms_mv_end:.3f}", f"{row.rms_change_percent:+.1f}",
                            f"{row.peak_angle_start:.0f}", f"{row.peak_angle_end:.0f}",
                            f"{row.peak_angle_shift:+.0f}", f"{row.mdf_change_hz:+.1f}"))
     return {"sync": sync_rows,
@@ -490,7 +582,10 @@ def session_detail(session_id: str):
         abort(404)
     record, document = found
     selected_view = request.args.get("view", "emg")
-    if selected_view not in {"pedal", "emg", "angle", "files", "video"}:
+    legacy_section = selected_view if selected_view in {"cycle", "continuous"} else None
+    if selected_view in {"angle", "cycle", "continuous"}:
+        selected_view = "combined"
+    if selected_view not in {"pedal", "emg", "combined", "files", "video"}:
         abort(404)
     emg_section = request.args.get("emg_section", "overview")
     if emg_section not in {"overview", "features"}:
@@ -501,8 +596,10 @@ def session_detail(session_id: str):
         ("phase", "指定角度"), ("heatmap", "全肌肉熱圖"),
         ("profiles", "肌肉角度曲線"), ("polar", "圓形角度圖"),
         ("cycle8", "逐圈 8 角度"),
+        ("cycle", "逐圈 EMG"),
+        ("continuous", "連續踏板＋EMG"),
     )
-    angle_section = request.args.get("angle_section", "overview")
+    angle_section = request.args.get("angle_section", legacy_section or "overview")
     if angle_section not in {key for key, _ in angle_sections}:
         abort(404)
     # Keep a submitted Qt-equivalent configuration while users move between
@@ -533,13 +630,19 @@ def session_detail(session_id: str):
     files = _list_files(session_id)
     source_kinds = {item["kind"] for item in files}
     emg_bars, emg_envelopes = _emg_ride_charts(document, result)
+    if selected_view == "emg" and "emg" in source_kinds:
+        _attach_waveform_overlay(session_id, document, emg_envelopes)
     pedal_power_series, pedal_cadence_series, pedal_balance_series = _pedal_chart_series(pedal_performance)
     angle_result = None
     qt_angle_report = None
     angle_error = None
     feature_report_html = None
     feature_error = None
-    if selected_view == "angle" and ({"emg", "pedal"} <= source_kinds or {"emg", "angle"} <= source_kinds):
+    cycle_report_html = None
+    cycle_error = None
+    continuous_report_html = None
+    continuous_error = None
+    if selected_view == "combined" and angle_section not in {"cycle", "continuous"} and ({"emg", "pedal"} <= source_kinds or {"emg", "angle"} <= source_kinds):
         try:
             with temporary_files() as temp_path:
                 emg_path = temp_path("emg.csv")
@@ -578,6 +681,7 @@ def session_detail(session_id: str):
                     features = extract_features(emg_path, settings)
                     trends = fatigue_trends(features, settings)
                     mains = mains_rate_check(emg_path)
+                    quality = quality_report(emg_path, settings)
                 # Label every channel with the muscle it was recorded from, so the
                 # charts read "右股外側肌" rather than the raw CSV column name. The
                 # 16-channel mapping (sensor_mapping.json / defaultMappings) already
@@ -588,9 +692,70 @@ def session_detail(session_id: str):
                                   if item.chinese_name and matchesCsvColumn(item, column)), None)
                     for column in features["channels"]
                 }
-                feature_report_html = feature_report(features, trends, mains, feature_labels)
+                feature_report_html = feature_report(features, trends, mains, feature_labels, quality=quality)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 feature_error = str(exc)
+    if selected_view == "combined" and angle_section == "cycle":
+        if not ({"emg", "pedal"} <= source_kinds or {"emg", "angle"} <= source_kinds):
+            cycle_error = "逐圈分析需要原始 EMG CSV 與踏板 CSV（或校正角度 CSV）。"
+        else:
+            try:
+                emg_file = _get_file(session_id, "emg")
+                pedal_file = _get_file(session_id, "angle" if "angle" in source_kinds else "pedal")
+                if emg_file is None or pedal_file is None:
+                    raise ValueError("原始 EMG 或踏板 CSV 不在伺服器上（紀錄存在但檔案遺失），無法做逐圈分析。")
+                with temporary_files() as temp_path:
+                    emg_path = temp_path("emg.csv")
+                    pedal_path = temp_path("pedal.csv")
+                    emg_path.write_bytes(emg_file[1])
+                    pedal_path.write_bytes(pedal_file[1])
+                    with emg_path.open(encoding="utf-8-sig", newline="") as stream:
+                        headers = next(csv.reader(stream), [])
+                    sides, _ = recordingChannelSides(
+                        emg_path, headers, loadMappings(ROOT / "sensor_mapping.json"),
+                        document.get("channels", {}),
+                    )
+                    cycle_result = analyze_cycle_emg(emg_path, pedal_path, sides, CycleSettings())
+                # Re-use the same column→muscle labelling as the EMG-feature tab.
+                cycle_mappings = loadMappings(ROOT / "sensor_mapping.json")
+                cycle_labels = {
+                    name: next((item.chinese_name for item in cycle_mappings
+                                if item.chinese_name and matchesCsvColumn(item, name)), None)
+                    for name in cycle_result["summary"].channel
+                }
+                cycle_report_html = cycle_report(cycle_result, cycle_labels)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                cycle_error = str(exc)
+    if selected_view == "combined" and angle_section == "continuous":
+        if not ({"emg", "pedal"} <= source_kinds or {"emg", "angle"} <= source_kinds):
+            continuous_error = "連續分析需要原始 EMG CSV 與踏板 CSV（或校正角度 CSV）。"
+        else:
+            try:
+                emg_file = _get_file(session_id, "emg")
+                pedal_file = _get_file(session_id, "angle" if "angle" in source_kinds else "pedal")
+                if emg_file is None or pedal_file is None:
+                    raise ValueError("原始 EMG 或踏板 CSV 不在伺服器上（紀錄存在但檔案遺失），無法做連續分析。")
+                with temporary_files() as temp_path:
+                    emg_path = temp_path("emg.csv")
+                    pedal_path = temp_path("pedal.csv")
+                    emg_path.write_bytes(emg_file[1])
+                    pedal_path.write_bytes(pedal_file[1])
+                    with emg_path.open(encoding="utf-8-sig", newline="") as stream:
+                        headers = next(csv.reader(stream), [])
+                    sides, _ = recordingChannelSides(
+                        emg_path, headers, loadMappings(ROOT / "sensor_mapping.json"),
+                        document.get("channels", {}),
+                    )
+                    continuous_result = analyze_continuous_emg(emg_path, pedal_path, sides, ContinuousSettings())
+                continuous_mappings = loadMappings(ROOT / "sensor_mapping.json")
+                continuous_labels = {
+                    ch["channel"]: next((item.chinese_name for item in continuous_mappings
+                                         if item.chinese_name and matchesCsvColumn(item, ch["channel"])), None)
+                    for ch in continuous_result["channels"]
+                }
+                continuous_report_html = continuous_report(continuous_result, continuous_labels)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                continuous_error = str(exc)
     mappings = loadMappings(ROOT / "sensor_mapping.json")
     mapping_by_code = {mapping.abbreviation.strip().upper(): mapping for mapping in mappings if mapping.abbreviation.strip()}
     emg_channel_names = {}
@@ -667,7 +832,9 @@ def session_detail(session_id: str):
                            session_videos=video_store.present(session_id),
                            qt_angle_report=qt_angle_report,
                            feature_report_html=feature_report_html,
-                           feature_error=feature_error, emg_section=emg_section)
+                           feature_error=feature_error, emg_section=emg_section,
+                           cycle_report_html=cycle_report_html, cycle_error=cycle_error,
+                           continuous_report_html=continuous_report_html, continuous_error=continuous_error)
 
 
 @analysis_bp.post("/sessions/<session_id>/delete")
@@ -765,6 +932,7 @@ def download_pdf_report(session_id: str):
                         percentile=float(request.args.get("percentile", 99)),
                         scale=None if request.args.get("auto_scale") == "on" else float(request.args.get("scale", 1)),
                         offset_s=None if request.args.get("auto_offset") == "on" else float(request.args.get("offset_s", 0)),
+                        crank_event_angle_deg=_resolve_crank_angle(session_id, request.args),
                     )
                     settings.validate()
                 sides, _ = recordingChannelSides(
@@ -838,6 +1006,20 @@ def download_video(session_id: str, kind: str):
                      download_name=video_store.download_name(session_id, kind))
 
 
+@analysis_bp.get("/sessions/<session_id>/video/<kind>/clip/<clip_id>")
+def watch_analysis_clip(session_id: str, kind: str, clip_id: str):
+    """Stream the bounded analysis clip; preserve browser range seeking."""
+    if _get_session(session_id) is None:
+        abort(404)
+    path = video_store.get_analysis_clip_path(session_id, kind, clip_id)
+    if path is None:
+        abort(404)
+    response = send_file(path, mimetype="video/mp4", conditional=True, as_attachment=False)
+    response.headers["Accept-Ranges"] = "bytes"
+    response.headers["Cache-Control"] = "private, no-cache"
+    return response
+
+
 # A long GoPro recording can be many gigabytes. This high ceiling is applied
 # ONLY to the video-upload endpoint, and it must be set in ``before_request``
 # (see modules/blueprints/__init__.py) because the CSRF check reads — and thus
@@ -887,6 +1069,60 @@ def video_status(session_id: str, kind: str):
         abort(404)
     status = video_store.slot_status(session_id, kind)
     return jsonify(status or {"slot": kind, "state": "empty"})
+
+
+@analysis_bp.get("/sessions/<session_id>/video/<kind>/joint-angles")
+def video_joint_angles(session_id: str, kind: str):
+    """On-demand 2D joint angle analysis for an archived session video."""
+    found = _get_session(session_id)
+    if found is None or kind not in video_store.SLOTS:
+        abort(404)
+    path = video_store.get_web_path(session_id, kind)
+    if path is None:
+        abort(404)
+    from modules.blueprints.analysis.pedal.video_joint_angles import analyze_video_angles, estimate_emg_anchor
+    try:
+        roi = {key: float(request.args[f"roi_{key}"]) for key in ("x", "y", "w", "h")}
+        result = analyze_video_angles(path, request.args.get("side", "R"), roi=roi)
+        clip_id = video_store.make_analysis_clip(session_id, kind, result["source_start_s"], result["source_end_s"])
+        result["clip_url"] = url_for("analysis.watch_analysis_clip", session_id=session_id,
+                                     kind=kind, clip_id=clip_id)
+        channels = found[1].get("channels", {})
+        grouped = {}
+        for point in found[1].get("emg", []):
+            try:
+                slot = str(point["slot"])
+                t, rms = float(point["time_s"]), float(point["rms_mv"])
+                if math.isfinite(t) and math.isfinite(rms):
+                    grouped.setdefault(slot, []).append([round(t, 3), round(rms, 5)])
+            except (KeyError, TypeError, ValueError):
+                continue
+        mappings = loadMappings(ROOT / "sensor_mapping.json")
+        mapping_by_code = {item.abbreviation.strip().upper(): item for item in mappings
+                           if item.abbreviation.strip() and item.chinese_name.strip()}
+
+        def chinese_muscle_name(slot: str) -> str:
+            channel = channels.get(slot, {})
+            identity = str(channel.get("mapping_name") or "")
+            code = identity.rsplit("|", 1)[-1].strip().upper()
+            mapping = mapping_by_code.get(code)
+            if mapping:
+                return mapping.chinese_name
+            label = str(channel.get("label") or "")
+            return label if any("\u4e00" <= char <= "\u9fff" for char in label) else f"肌電通道 {slot}"
+
+        result["emg_series"] = [
+            {"slot": slot,
+             "name": chinese_muscle_name(slot),
+             "data": sorted(values)} for slot, values in sorted(grouped.items())
+        ]
+        result["emg_alignment"] = estimate_emg_anchor(result["cycles"],
+                                                        found[1].get("pedal", []), found[1].get("emg", []))
+        return jsonify(result)
+    except (KeyError, ValueError, OSError, ImportError, RuntimeError) as exc:
+        return jsonify({"error": str(exc)}), 422
+
+
 
 
 @analysis_bp.post("/sessions/<session_id>/video/<kind>/delete")
@@ -1053,7 +1289,8 @@ def angle(session_id: str):
                 settings = AngleSettings(start=start, end=end, bins=int(values["bins"]),
                                          percentile=float(values["percentile"]),
                                          scale=None if values["auto_scale"] else float(values["scale"]),
-                                         offset_s=None if values["auto_offset"] else float(values["offset_s"]))
+                                         offset_s=None if values["auto_offset"] else float(values["offset_s"]),
+                                         crank_event_angle_deg=_resolve_crank_angle(session_id, values))
                 settings.validate()
                 values.update({"start_a": start[0], "start_b": start[1], "end_a": end[0], "end_b": end[1]})
                 sides, _ = recordingChannelSides(emg, headers, loadMappings(ROOT / "sensor_mapping.json"), record[1].get("channels", {}))

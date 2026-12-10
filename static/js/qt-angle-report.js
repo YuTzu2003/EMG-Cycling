@@ -112,26 +112,116 @@
         }
       }
 
-      selection('angle-fatigue-muscle', summary, muscle => {
-        for (const [id, field, unit] of [['angle-fatigue-rms', 'rms_uv', 'µV'], ['angle-fatigue-mdf', 'mdf_hz', 'Hz']]) {
+      // 參照老師 DataLake webapp/plots.py 的 `fatigue`：
+      //  - MDF：10 秒時間桶內平均；且只計肌肉「在用力」的圈（rms > 自己的中位數）
+      //  - RMS：連續視窗平滑，顯示 marker
+      //  - 疲勞率 = 線性回歸斜率 × 60，單位 Hz/min 或 mV/min，疊在圖標題後
+      const median = values => {
+        const sorted = values.filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b);
+        if (!sorted.length) return null;
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      };
+      const regressionSlope = points => {
+        const pts = points.filter(p => p[0] != null && p[1] != null && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+        if (pts.length < 3) return null;
+        const n = pts.length;
+        const sumX = pts.reduce((s, [x]) => s + x, 0);
+        const sumY = pts.reduce((s, [, y]) => s + y, 0);
+        const sumXY = pts.reduce((s, [x, y]) => s + x * y, 0);
+        const sumX2 = pts.reduce((s, [x]) => s + x * x, 0);
+        const denom = n * sumX2 - sumX * sumX;
+        return denom === 0 ? null : (n * sumXY - sumX * sumY) / denom;
+      };
+      const bucketAverage = (points, bucketSize) => {
+        const buckets = new Map();
+        for (const [x, y] of points) {
+          if (x == null || y == null) continue;
+          const key = Math.floor(x / bucketSize);
+          const bucket = buckets.get(key) || { xs: [], ys: [] };
+          bucket.xs.push(x); bucket.ys.push(y);
+          buckets.set(key, bucket);
+        }
+        return [...buckets.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([, { xs, ys }]) => [average(xs), average(ys)]);
+      };
+      const fatigueMode = document.getElementById('angle-fatigue-mode');
+      const rmsMode = () => fatigueMode?.value === 'normalized' ? ['rms_norm_pct', '%'] : ['rms_mv', 'mV'];
+      const drawFatigue = muscle => {
+        const [rmsField, rmsUnit] = rmsMode();
+        for (const [id, field, unit] of [['angle-fatigue-rms', rmsField, rmsUnit], ['angle-fatigue-mdf', 'mdf_hz', 'Hz']]) {
           const instance = chart(id); if (!instance) continue;
+          const isMdf = field === 'mdf_hz';
+          const perSide = [];
           const series = [['L', '左腳', BLUE], ['R', '右腳', ORANGE]].map(([side, label, color]) => {
             const rows = cycles.filter(row => row.side === side && row.muscle === muscle).sort((a, b) => a.time_s - b.time_s);
-            const values = rolling(rows.map(row => finite(row[field])), 9, 3);
+            // MDF: keep only cycles where this channel was actively firing (rms > median)
+            let active = rows;
+            if (isMdf) {
+              const rmsMedian = median(rows.map(row => finite(row.rms_mv)));
+              if (rmsMedian != null) active = rows.filter(row => finite(row.rms_mv) != null && finite(row.rms_mv) > rmsMedian);
+            }
+            let points = active
+              .map(row => [finite(row.time_s), finite(row[field])])
+              .filter(point => point[0] != null && point[1] != null);
+            if (isMdf) {
+              // 10-second buckets (老師 time_bucket('10 seconds', ...))
+              points = bucketAverage(points, 10);
+            } else {
+              // RMS: light smoothing over 9 adjacent cycles, like before
+              const smoothed = rolling(active.map(row => finite(row.rms_mv)), 9, 3);
+              points = smoothed.map((value, index) => [finite(active[index]?.time_s), value])
+                .filter(point => point[0] != null && point[1] != null);
+            }
+            // regr_slope × 60 -> per-minute rate
+            const slopePerSecond = regressionSlope(points);
+            const slopePerMin = slopePerSecond == null ? null : slopePerSecond * 60;
+            perSide.push({ label, slope: slopePerMin });
             return {
-              name: label, type: 'line', showSymbol: false, lineStyle: { color, width: 2 },
-              data: values.map((value, index) => [index + 1, value])
+              name: label, type: 'line', showSymbol: true, symbolSize: 6,
+              lineStyle: { color, width: 2 }, itemStyle: { color },
+              data: points,
             };
           });
-          const title = `${muscle}：逐圈 ${field === 'rms_uv' ? 'RMS' : 'MDF'} 趨勢`;
+          const slopeUnit = isMdf ? 'Hz/min' : `${unit}/min`;
+          const slopeLines = perSide
+            .filter(entry => entry.slope != null)
+            .map(entry => `${entry.label} ${signed(entry.slope)} ${slopeUnit}`);
+          const title = `${sectionTitle}（${isMdf ? 'MDF' : 'RMS'}）`;
+          const toolboxTitle = `${muscle}：${isMdf ? 'MDF' : 'RMS'} 疲勞趨勢`;
+          const slopeGraphic = slopeLines.length ? {
+            type: 'group', right: 12, bottom: 24, z: 10,
+            children: [
+              { type: 'rect', shape: { width: 10 + slopeLines.reduce((max, line) => Math.max(max, line.length * 7), 56), height: 16 + slopeLines.length * 18 },
+                style: { fill: 'rgba(255,255,255,0.88)', stroke: '#d0d4da', lineWidth: 1 } },
+              { type: 'text', left: 8, top: 6,
+                style: { text: `疲勞率\n${slopeLines.join('\n')}`, font: '12px sans-serif', fill: '#1f2933', lineHeight: 16 } },
+            ],
+          } : null;
           instance.setOption({
-            title: { text: `${sectionTitle}（${field === 'rms_uv' ? 'RMS' : 'MDF'}）`, left: 'center' },
-            toolbox: toolbox(instance, title),
-            tooltip: { trigger: 'axis' }, legend: { top: 58 }, grid: { left: 65, right: 24, top: 94, bottom: 60, containLabel: true },
-            xAxis: { type: 'value', name: '踩踏圈數', min: 1, nameLocation: 'middle', nameGap: 32 },
-            yAxis: { type: 'value', name: unit }, series
+            title: { text: title, left: 'center' },
+            toolbox: toolbox(instance, toolboxTitle),
+            tooltip: {
+              trigger: 'axis',
+              formatter: params => params.map(p => {
+                if (p.value[1] == null) return `${p.marker}${p.seriesName}：${Number(p.value[0]).toFixed(1)} s｜—`;
+                const digits = unit === 'mV' ? 3 : 1;  // mV: 0.001 precision; Hz/%: 0.1
+                return `${p.marker}${p.seriesName}：${Number(p.value[0]).toFixed(1)} s｜${Number(p.value[1]).toFixed(digits)} ${unit}`;
+              }).join('<br>'),
+            },
+            legend: { top: 58 }, grid: { left: 65, right: 24, top: 94, bottom: 60, containLabel: true },
+            xAxis: { type: 'value', name: '收集時間（s）', min: 0, nameLocation: 'middle', nameGap: 32 },
+            yAxis: { type: 'value', name: unit, scale: true },
+            graphic: slopeGraphic ? [slopeGraphic] : [],
+            series,
           }, true);
         }
+      };
+      selection('angle-fatigue-muscle', summary, drawFatigue);
+      fatigueMode?.addEventListener('change', () => {
+        const muscleSelect = document.getElementById('angle-fatigue-muscle');
+        if (muscleSelect) drawFatigue(muscleSelect.value);
       });
 
       const detailSelect = document.getElementById('angle-detail-muscle');
@@ -143,7 +233,7 @@
           const entry = summary.find(row => row.channel === detailSelect.value);
           if (!entry) return;
           sessionStorage.setItem(`angle-muscle:${location.pathname}`, entry.channel);
-          document.getElementById('angle-detail-label').textContent = `${entry.location_zh}｜前段 ${entry.n_start} 圈、後段 ${entry.n_end} 圈。RMS：${entry.rms_uv_start.toFixed(1)} → ${entry.rms_uv_end.toFixed(1)} µV（${signed(entry.rms_change_percent)}%）；峰值：${entry.peak_angle_start.toFixed(0)}° → ${entry.peak_angle_end.toFixed(0)}°（${signed(entry.peak_angle_shift, 0)}°）。`;
+          document.getElementById('angle-detail-label').textContent = `${entry.location_zh}｜前段 ${entry.n_start} 圈、後段 ${entry.n_end} 圈。RMS：${entry.rms_mv_start.toFixed(3)} → ${entry.rms_mv_end.toFixed(3)} mV（${signed(entry.rms_change_percent)}%）；峰值：${entry.peak_angle_start.toFixed(0)}° → ${entry.peak_angle_end.toFixed(0)}°（${signed(entry.peak_angle_shift, 0)}°）。`;
           const series = [['start', '前段', entry.peak_angle_start], ['end', '後段', entry.peak_angle_end]].map(([phase, label, peak]) => ({
             ...chartSeries(byChannel(entry.channel, phase), phase, `${label} ${phase === 'start' ? entry.n_start : entry.n_end} 圈，峰值 ${peak.toFixed(0)}°`),
             markLine: { silent: true, symbol: 'none', label: { show: false }, data: [{ xAxis: peak, lineStyle: { type: 'dashed', color: phase === 'start' ? BLUE : RED } }] },
@@ -310,11 +400,11 @@
           });
           return row;
         });
-        for (const [label, first, last, unit] of [['RMS', 'rms_uv_start', 'rms_uv_end', ' µV'], ['MDF', 'mdf_start', 'mdf_end', ' Hz']]) {
+        for (const [label, first, last, unit, digits] of [['RMS', 'rms_mv_start', 'rms_mv_end', ' mV', 3], ['MDF', 'mdf_start', 'mdf_end', ' Hz', 1]]) {
           const row = [label];
           sides.forEach(entry => {
             if (!entry) { row.push('—', '—', '—'); return; }
-            row.push(`${entry[first].toFixed(1)}${unit}`, `${entry[last].toFixed(1)}${unit}`, `${signed(entry[last] - entry[first])}${unit}`);
+            row.push(`${entry[first].toFixed(digits)}${unit}`, `${entry[last].toFixed(digits)}${unit}`, `${signed(entry[last] - entry[first], digits)}${unit}`);
           }); values.push(row);
         }
         body.replaceChildren(...values.map(valuesRow => {

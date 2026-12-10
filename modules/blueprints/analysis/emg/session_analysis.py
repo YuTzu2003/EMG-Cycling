@@ -57,10 +57,29 @@ def add_point(session: dict, stream: str, point: dict) -> None:
     session[stream].append(clean)
 
 
+def _percentile(values, fraction):
+    """Linear-interpolated percentile of a list; avoids a numpy import here."""
+    sorted_values = sorted(values)
+    if not sorted_values:
+        return None
+    if fraction <= 0:
+        return sorted_values[0]
+    if fraction >= 1:
+        return sorted_values[-1]
+    position = fraction * (len(sorted_values) - 1)
+    lower, upper = int(position), min(int(position) + 1, len(sorted_values) - 1)
+    return sorted_values[lower] + (sorted_values[upper] - sorted_values[lower]) * (position - lower)
+
+
 def _stats(values):
     numbers = [number for value in values if (number := finite(value)) is not None]
+    # `p95` is the robust "burst amplitude" (teacher's DataLake plots.py does the
+    # same): less sensitive to a single outlier spike than `max`, so it tracks
+    # the muscle's working level rather than any one glitch.
     return {"mean": mean(numbers) if numbers else None,
-            "max": max(numbers) if numbers else None, "count": len(numbers)}
+            "max": max(numbers) if numbers else None,
+            "p95": _percentile(numbers, 0.95),
+            "count": len(numbers)}
 
 
 def rms_envelope(rows: list[dict], window_s: float = 1.0) -> list[tuple[float, float]]:

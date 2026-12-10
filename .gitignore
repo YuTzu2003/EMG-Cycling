@@ -30,3 +30,4 @@ pyside6-fluent-ui/
 .hallmark/
 recordings/
 data/
+yolo26n-pose.pt

@@ -29,13 +29,23 @@ class AngleSettings:
     end: tuple[float, float] = (240.0, 300.0)
     bins: int = 24
     percentile: float = 99.0
-    scale: float | None = None 
-    offset_s: float | None = 0.0 
+    scale: float | None = None
+    offset_s: float | None = 0.0
+    # Absolute crank angle at which the power-meter revolution counter ticks.
+    # The integer crank_revolutions boundary is NOT top-dead-centre: the sensor
+    # fires at a fixed physical crank position, measured by the teacher's video as
+    # right pedal 17.6 deg (circular std 12 deg). Adding it turns the relative
+    # crank-event phase into true pedal angle. The setting can be adjusted
+    # manually for a known sensor position. Only applied to the raw Pedal CSV (a calibrated-angle CSV
+    # already carries true angles).
+    crank_event_angle_deg: float = 17.6
     def validate(self) -> None:
         if not (0 <= self.start[0] < self.start[1] <= self.end[0] < self.end[1]):
             raise ValueError("前段和後段須依時間排序、不可重疊。")
         if not 8 <= self.bins <= 72 or not 50 <= self.percentile < 100:
             raise ValueError("角度區間或正規化百分位設定不正確。")
+        if not 0 <= self.crank_event_angle_deg < 360:
+            raise ValueError("曲柄事件角度須介於 0 到 360 度。")
         if self.scale is not None and not 0.8 <= self.scale <= 1.2:
             raise ValueError("EMG 時間比例須介於 0.8 和 1.2。")
 
@@ -63,7 +73,7 @@ def _emg(path: Path):
     return t, values, names, fs, clock
 
 
-def _angles(path: Path):
+def _angles(path: Path, crank_event_angle_deg: float = 0.0):
     frame = pd.read_csv(path, encoding="utf-8-sig")
     calibrated = {"t_session_s", "right_pedal_deg", "left_pedal_deg", "crank_revolutions", "pedaling"}
     if calibrated <= set(frame):
@@ -108,7 +118,10 @@ def _angles(path: Path):
         raise ValueError("踏板沒有完整的連續踩踏圈。")
     t = np.concatenate(times)
     r = np.concatenate(revolutions)
-    phase = (r % 1) * 360
+    # Shift the relative crank-event phase (0 deg = counter tick) to true pedal
+    # angle using the measured crank-event angle. Event timing is untouched
+    # (it comes from crank_revolutions, not this angle), so EMG sync is unaffected.
+    phase = ((r % 1) * 360 + crank_event_angle_deg) % 360
     return pd.DataFrame({"t_session_s": t, "right_pedal_deg": phase,
                          "left_pedal_deg": (phase + 180) % 360,
                          "crank_revolutions": r, "pedaling": 1}), False
@@ -193,6 +206,7 @@ def _fit_clock(t, envelope, event_t, fs):
         residual = bt - (scale * et + intercept)
         if .8 <= scale <= 1.2 and np.std(residual) < _CLOCK_RESIDUAL_TOLERANCE_S:
             candidates.append({"channel_index": index, "scale": float(scale),
+                               "intercept": float(intercept),
                                "correlation": float(corr), "residual_std_s": float(np.std(residual)),
                                "matched": len(bt)})
     candidates.sort(key=lambda item: (-item["correlation"], item["residual_std_s"]))
@@ -276,7 +290,7 @@ def analysis_summary_text(result: dict) -> str:
         f"前段／後段每通道約 {int(summary.n_start.median())}／{int(summary.n_end.median())} 圈。\n"
         f"RMS 在後段較高的通道：{increased}/{len(summary)}。最大變化："
         f"{largest.location_zh} {largest.rms_change_percent:+.1f}%（"
-        f"{largest.rms_uv_start:.1f} → {largest.rms_uv_end:.1f} µV）。\n"
+        f"{largest.rms_mv_start:.3f} → {largest.rms_mv_end:.3f} mV）。\n"
         f"最大峰值相位位移：{shifted.location_zh} {shifted.peak_angle_shift:+.0f}°"
         f"（前段 {shifted.peak_angle_start:.0f}° → 後段 {shifted.peak_angle_end:.0f}°）。\n"
         f"相位基準：{sync['angle_label']}；時鐘比例 {sync['scale']:.5f}，"
@@ -319,7 +333,7 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
     """Return dataframes and metadata; keep this call on a worker thread."""
     settings.validate()
     t, raw, names, fs, emg_clock = _emg(emg_path)
-    angle, calibrated = _angles(pedal_path)
+    angle, calibrated = _angles(pedal_path, settings.crank_event_angle_deg)
     filtered, envelope = _filter(raw, fs)
     events = _events(angle)
     if len(events) < 6:
@@ -427,13 +441,20 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
             segment = filtered[first:last + 1, index]
             frequency, power = welch(segment, fs, nperseg=min(1024, len(segment)))
             mdf = float(frequency[np.searchsorted(np.cumsum(power), power.sum() / 2)])
-            match = re.match(r"(%s:[LR]_)%sS(\d+)(%s:_[LR])%s", name, flags=re.IGNORECASE)
+            match = re.match(r"(?:[LR]_)?S(\d+)(?:_[LR])?", name, flags=re.IGNORECASE)
             short = f"S{int(match.group(1)):02d}" if match else name
+            rms_mv = float(np.sqrt(np.mean(segment ** 2)) * 1e3)
+            # Cross-trial normalization: %-of-own-peak lets the fatigue chart
+            # compare different people / days (teacher's load_dataset()
+            # divides by quantile(0.95) within trial). We keep the raw mV
+            # alongside so absolute amplitude is still legible.
+            rms_norm_pct = (rms_mv / (reference * 1e3) * 100) if reference > 0 else None
             rows.append({"channel": name, "channel_label": _side_name(name, side),
                          "slot": short, "muscle": muscle, "location_zh": location_zh,
                          "side": side, "side_zh": side_zh,
                          "cycle": int(cid),
-                         "time_s": float(np.mean(session_t[mask])), "rms_uv": float(np.sqrt(np.mean(segment ** 2)) * 1e6),
+                         "time_s": float(np.mean(session_t[mask])), "rms_mv": rms_mv,
+                         "rms_norm_pct": rms_norm_pct,
                          "mdf_hz": mdf, "mean_percent": float(np.mean(profile)),
                          "peak_percent": float(np.max(profile)), "peak_angle_deg": peak,
                          "activation_center_deg": activation_center,
@@ -460,15 +481,15 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
                                  "sd_percent": float(subset[bin_columns[k]].std())})
         if len(start) < 5 or len(end) < 5:
             continue
-        a, b = start.rms_uv.mean(), end.rms_uv.mean()
+        a, b = start.rms_mv.mean(), end.rms_mv.mean()
         peak_a, peak_b = _circular_mean(start.peak_angle_deg), _circular_mean(end.peak_angle_deg)
-        trend_rms = linregress(channel.time_s, channel.rms_uv) if len(channel) > 2 else None
+        trend_rms = linregress(channel.time_s, channel.rms_mv) if len(channel) > 2 else None
         trend_mdf = linregress(channel.time_s, channel.mdf_hz) if len(channel) > 2 else None
         summary.append({"channel": name, "channel_label": channel.channel_label.iloc[0],
                         "muscle": channel.muscle.iloc[0], "location_zh": channel.location_zh.iloc[0],
                         "side": channel.side.iloc[0], "side_zh": channel.side_zh.iloc[0],
                         "n_start": len(start), "n_end": len(end),
-                        "norm_uv": norms[name] * 1e6, "rms_uv_start": a, "rms_uv_end": b,
+                        "norm_mv": norms[name] * 1e3, "rms_mv_start": a, "rms_mv_end": b,
                         "rms_change_percent": (b / a - 1) * 100 if a else np.nan,
                         "mean_percent_start": start.mean_percent.mean(), "mean_percent_end": end.mean_percent.mean(),
                         "peak_percent_start": start.peak_percent.mean(), "peak_percent_end": end.peak_percent.mean(),
@@ -479,7 +500,7 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
                         "mdf_change_hz": end.mdf_hz.mean() - start.mdf_hz.mean(),
                         "p_mean": mannwhitneyu(start.mean_percent, end.mean_percent).pvalue,
                         "p_mdf": mannwhitneyu(start.mdf_hz, end.mdf_hz).pvalue,
-                        "rms_slope_percent_per_min": trend_rms.slope * 60 / channel.rms_uv.mean() * 100 if trend_rms else np.nan,
+                        "rms_slope_percent_per_min": trend_rms.slope * 60 / channel.rms_mv.mean() * 100 if trend_rms else np.nan,
                         "rms_slope_p": trend_rms.pvalue if trend_rms else np.nan,
                         "mdf_slope_hz_per_min": trend_mdf.slope * 60 if trend_mdf else np.nan,
                         "mdf_slope_p": trend_mdf.pvalue if trend_mdf else np.nan})
@@ -493,7 +514,9 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
             "channel_locations_zh": dict(zip(cycles.channel, cycles.location_zh)),
             "leg_assignment": {_side_name(name, sides[name]): sides[name] for name in names if name in sides},
             "references": clock_refs,
-            "angle_calibrated": calibrated, "angle_label": "踏板角度" if calibrated else "相對踩踏相位",
+            "angle_calibrated": calibrated,
+            "angle_label": "踏板角度" if (calibrated or settings.crank_event_angle_deg) else "相對踩踏相位",
+            "crank_event_angle_deg": float(settings.crank_event_angle_deg),
             "valid_cycles": int(cycles.cycle.nunique()), "fs_file_hz": fs, "fs_corrected_hz": fs * scale,
             "emg_file": str(emg_path), "pedal_file": str(pedal_path)}}
     result["overview"] = analysis_summary_text(result)
@@ -568,9 +591,9 @@ def export_angle_emg(result: dict, directory: Path, include_raw: bool = True,
     fig.suptitle("逐圈趨勢｜陰影區為前段與後段比較時窗", fontweight="bold")
     for channel in channels:
         sub = cycles[cycles.channel == channel]
-        axes[0].plot(sub.time_s, sub.rms_uv.rolling(9, min_periods=3, center=True).mean(), label=plot_name(channel))
+        axes[0].plot(sub.time_s, sub.rms_mv.rolling(9, min_periods=3, center=True).mean(), label=plot_name(channel))
         axes[1].plot(sub.time_s, sub.mdf_hz.rolling(9, min_periods=3, center=True).mean(), label=plot_name(channel))
-    axes[0].set_ylabel("cycle RMS (uV)"); axes[1].set_ylabel("median frequency (Hz)")
+    axes[0].set_ylabel("cycle RMS (mV)"); axes[1].set_ylabel("median frequency (Hz)")
     axes[1].set_xlabel("騎乘時間 (秒)"); axes[0].legend(ncol=2, fontsize=7)
     for ax in axes:
         ax.axvspan(*result["settings"]["start"], color="tab:blue", alpha=.08, label="前段比較時窗")

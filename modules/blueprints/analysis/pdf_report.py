@@ -235,7 +235,7 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
             summary = angle_result.get('summary')
             if hasattr(summary, 'to_dict'):
                 angle_rows = [(row.get('channel_label') or row.get('channel'),
-                               _number(row.get('rms_uv_start'), ' μV'), _number(row.get('rms_uv_end'), ' μV'),
+                               _number(row.get('rms_mv_start'), ' mV', 3), _number(row.get('rms_mv_end'), ' mV', 3),
                                _number(row.get('rms_change_percent'), ' %'),
                                _number(row.get('peak_angle_start'), '°', 0),
                                _number(row.get('peak_angle_end'), '°', 0))

@@ -189,13 +189,29 @@ def quality_report(emg_path: Path, settings: FeatureSettings = FeatureSettings()
     mains = settings.notch_hz or 60.0
     rows = []
     for index, channel in enumerate(channels):
+        offset_mv = float(raw[:, index].mean())
+        below_20hz_pct = float(share(0.0, 20.0)[index])
+        mains_pct = float(share(mains - 2.0, mains + 2.0)[index])
+        burst_ratio = float(p95[index] / max(p10[index], 1e-12))
+        flat = bool(raw[:, index].std() < 1e-9)
+        # Rule-based flags, matching DataLake W02 check_quality.py thresholds.
+        warnings = []
+        if flat:
+            warnings.append(("danger", "訊號不變動（感測器未接或損壞）"))
+        if mains_pct > 20:
+            warnings.append(("danger", f"市電干擾過強（{mains_pct:.0f}% 功率在 {mains:.0f} Hz）"))
+        if below_20hz_pct > 30:
+            warnings.append(("warning", f"低頻偏多（{below_20hz_pct:.0f}% 功率 <20 Hz）：可能是動作偽影或電極鬆動"))
+        if burst_ratio < 5:
+            warnings.append(("warning", f"收放對比低（burst ratio {burst_ratio:.1f}）：肌肉切換不明顯或接觸不良"))
         rows.append({
             "channel": channel,
-            "offset_mv": float(raw[:, index].mean()),
-            "below_20hz_pct": float(share(0.0, 20.0)[index]),
-            "mains_pct": float(share(mains - 2.0, mains + 2.0)[index]),
-            "burst_ratio": float(p95[index] / max(p10[index], 1e-12)),
-            "flat": bool(raw[:, index].std() < 1e-9),
+            "offset_mv": offset_mv,
+            "below_20hz_pct": below_20hz_pct,
+            "mains_pct": mains_pct,
+            "burst_ratio": burst_ratio,
+            "flat": flat,
+            "warnings": warnings,
         })
     return rows
 
