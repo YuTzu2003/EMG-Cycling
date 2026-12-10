@@ -421,6 +421,9 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
             continue
         norms[name] = reference
         normalized = envelope[:, index] / reference * 100
+        # On-time threshold: 15 % of the trial-internal peak envelope is the
+        # usual clinical cutoff for an active cycling muscle burst.
+        on_threshold = reference * .15
         for cid in np.unique(cycle[valid]):
             mask = valid & (cycle == cid)
             positions = np.flatnonzero(mask)
@@ -439,6 +442,8 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
             activation_center = (float(np.degrees(np.angle(np.sum(weight * np.exp(1j * np.radians(centers))))) % 360)
                                  if weight.sum() else peak)
             segment = filtered[first:last + 1, index]
+            envelope_segment = envelope[first:last + 1, index]
+            on_time_pct = float(np.mean(envelope_segment > on_threshold) * 100)
             frequency, power = welch(segment, fs, nperseg=min(1024, len(segment)))
             mdf = float(frequency[np.searchsorted(np.cumsum(power), power.sum() / 2)])
             match = re.match(r"(?:[LR]_)?S(\d+)(?:_[LR])?", name, flags=re.IGNORECASE)
@@ -455,7 +460,8 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
                          "cycle": int(cid),
                          "time_s": float(np.mean(session_t[mask])), "rms_mv": rms_mv,
                          "rms_norm_pct": rms_norm_pct,
-                         "mdf_hz": mdf, "mean_percent": float(np.mean(profile)),
+                         "mdf_hz": mdf, "on_time_pct": on_time_pct,
+                         "mean_percent": float(np.mean(profile)),
                          "peak_percent": float(np.max(profile)), "peak_angle_deg": peak,
                          "activation_center_deg": activation_center,
                          "active_fraction": float(np.mean(profile > profile.min() + .2 * np.ptp(profile))),
@@ -498,6 +504,9 @@ def analyze_angle_emg(emg_path: Path, pedal_path: Path, sides: dict[str, str],
                         "active_fraction_start": start.active_fraction.mean(), "active_fraction_end": end.active_fraction.mean(),
                         "mdf_start": start.mdf_hz.mean(), "mdf_end": end.mdf_hz.mean(),
                         "mdf_change_hz": end.mdf_hz.mean() - start.mdf_hz.mean(),
+                        "on_time_pct": float(channel.on_time_pct.mean()),
+                        "on_time_pct_start": float(start.on_time_pct.mean()),
+                        "on_time_pct_end": float(end.on_time_pct.mean()),
                         "p_mean": mannwhitneyu(start.mean_percent, end.mean_percent).pvalue,
                         "p_mdf": mannwhitneyu(start.mdf_hz, end.mdf_hz).pvalue,
                         "rms_slope_percent_per_min": trend_rms.slope * 60 / channel.rms_mv.mean() * 100 if trend_rms else np.nan,

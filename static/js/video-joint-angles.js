@@ -6,11 +6,8 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
   const ankleTarget = panel.querySelector('.video-ankle-chart');
   const player = panel.querySelector('.video-joint-player');
   const overlay = panel.querySelector('.video-joint-overlay');
-  const anchor = panel.querySelector('.video-emg-anchor');
   const summaryTarget = panel.querySelector('.video-summary-cards');
   const postureTarget = panel.querySelector('.video-posture-summary');
-  const emgTarget = panel.querySelector('.video-emg-summary');
-  const anchorHelp = panel.querySelector('.video-emg-anchor-help');
   const color = name => getComputedStyle(panel).getPropertyValue(name).trim();
   const kneeFlexion = angle => angle == null ? null : 180 - angle;
   let ankleChart, analysis, roi, dragStart, draft, requestId = 0;
@@ -21,12 +18,9 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
     analysis = null;
     summaryTarget.replaceChildren();
     postureTarget.replaceChildren();
-    emgTarget.replaceChildren();
     ankleChart?.clear();
     currentCycleText = '尚未分析';
     currentKneeText = '膝彎曲角度 —';
-    if (anchor) { anchor.value = ''; anchor.oninput = null; }
-    if (anchorHelp) anchorHelp.textContent = '';
   }
   function keepPlayerInAnalyzedRange() {
     if (!analysis) return;
@@ -287,71 +281,6 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
     postureTarget.append(narrative);
   }
 
-  function renderEmgSummary() {
-    emgTarget.replaceChildren();
-    const cycles = analysis.cycles || [];
-    const streams = analysis.emg_series || [];
-    const emgZero = Number(anchor.value);
-    const heading = document.createElement('div');
-    heading.className = 'video-analysis-section-head';
-    heading.innerHTML = '<h4>肌肉表現</h4><p>依保留影片的踩踏週期計算；原影片第 1 圈不納入。</p>';
-    emgTarget.append(heading);
-    if (!cycles.length || !streams.length) {
-      const note = document.createElement('p');
-      note.className = 'video-summary-empty';
-      note.textContent = '這段影片沒有可對齊的肌電資料。';
-      emgTarget.append(note);
-      return;
-    }
-    if (!anchor.value.trim() || !Number.isFinite(emgZero) || emgZero < 0) {
-      const note = document.createElement('p');
-      note.className = 'video-summary-empty';
-      note.textContent = '請先確認保留影片起點對應的肌電時間。';
-      emgTarget.append(note);
-      return;
-    }
-    const grid = document.createElement('div');
-    grid.className = 'video-muscle-grid';
-    const muscles = streams.map(stream => {
-      const perCycle = cycles.map(([start, end]) => {
-        const emgStart = emgZero + start, emgEnd = emgZero + end;
-        const values = stream.data.filter(([t]) => emgStart <= t && t < emgEnd).map(([, rms]) => rms);
-        return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-      });
-      const allRms = cycles.flatMap(([start, end]) => {
-        const emgStart = emgZero + start, emgEnd = emgZero + end;
-        return stream.data.filter(([t]) => emgStart <= t && t < emgEnd).map(([, rms]) => rms);
-      });
-      const mean = allRms.length ? allRms.reduce((a, b) => a + b, 0) / allRms.length : null;
-      const peak = allRms.length ? allRms.reduce((hi, v) => Math.max(hi, v), -Infinity) : null;
-      return {name: stream.name, mean, peak, first: perCycle[0], last: perCycle[perCycle.length - 1]};
-    });
-    muscles.forEach(muscle => {
-      const card = document.createElement('div');
-      card.className = 'video-muscle-card';
-      const title = document.createElement('h5');
-      title.textContent = muscle.name;
-      const numbers = document.createElement('div');
-      numbers.className = 'video-muscle-numbers';
-      const average = document.createElement('span');
-      average.textContent = `平均肌電振幅 ${muscle.mean == null ? '—' : muscle.mean.toFixed(3)} mV`;
-      const peak = document.createElement('span');
-      peak.textContent = `最高肌電振幅 ${muscle.peak == null ? '—' : muscle.peak.toFixed(3)} mV`;
-      numbers.append(average, peak);
-      const change = muscle.first == null || muscle.last == null || muscle.first === 0
-        ? null : (muscle.last - muscle.first) / muscle.first * 100;
-      const trend = document.createElement('div');
-      trend.className = `video-muscle-trend video-muscle-trend--${change == null ? 'flat' : change > 5 ? 'up' : change < -5 ? 'down' : 'flat'}`;
-      trend.textContent = change == null ? '圈間資料不足' :
-        change > 5 ? `肌電振幅上升（+${change.toFixed(0)}%）` :
-        change < -5 ? `肌電振幅下降（${change.toFixed(0)}%）` :
-        `肌電振幅大致穩定（${change >= 0 ? '+' : ''}${change.toFixed(0)}%）`;
-      card.append(title, numbers, trend);
-      grid.append(card);
-    });
-    emgTarget.append(grid);
-  }
-
   button.addEventListener('click', async () => {
     if (!roi) { status.textContent = '請先在側面影片上框選病人'; return; }
     clearAnalysis();
@@ -370,15 +299,6 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
       player.pause();
       player.src = result.clip_url;
       player.load();
-      const alignment = result.emg_alignment || {state: 'unavailable'};
-      if (alignment.state === 'automatic') {
-        anchor.value = alignment.anchor_s.toFixed(2);
-        const offset = alignment.anchor_s - result.source_start_s;
-        if (anchorHelp) anchorHelp.textContent = `已自動對齊：影片與肌電時間偏移 ${offset >= 0 ? '+' : ''}${offset.toFixed(2)} 秒。${alignment.reason} 比對 ${alignment.matched_cycles} 圈，平均踏頻誤差 ${alignment.cadence_error_rpm} 轉／分鐘。可在上方手動修正。`;
-      } else {
-        anchor.value = '';
-        if (anchorHelp) anchorHelp.textContent = `${alignment.reason || '無法可靠自動對齊。'} 請輸入原影片第 2 圈起點在肌電資料中的秒數；原影片此處為 ${result.source_start_s.toFixed(2)} 秒，僅在兩者同時開始錄製時才可直接使用。`;
-      }
       if (!ankleChart) {
         ankleChart = echarts.init(ankleTarget);
         if (window.ResizeObserver) new ResizeObserver(() => ankleChart.resize()).observe(ankleTarget);
@@ -406,8 +326,7 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
             symbolSize: 10, itemStyle: { color: color('--video-marker') } },
         ],
       }, true);
-      renderRideSummary(); renderPostureSummary(); renderEmgSummary(); drawOverlay();
-      anchor.oninput = renderEmgSummary;
+      renderRideSummary(); renderPostureSummary(); drawOverlay();
       status.textContent = `分析完成：已略過原影片第 1 圈，保留 ${result.cycles.length} 個完整圈、${result.sampled_frames} 個有效影格。`;
     } catch (error) {
       if (currentRequest === requestId) status.textContent = error.message;

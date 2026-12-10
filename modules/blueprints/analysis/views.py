@@ -1080,44 +1080,13 @@ def video_joint_angles(session_id: str, kind: str):
     path = video_store.get_web_path(session_id, kind)
     if path is None:
         abort(404)
-    from modules.blueprints.analysis.pedal.video_joint_angles import analyze_video_angles, estimate_emg_anchor
+    from modules.blueprints.analysis.pedal.video_joint_angles import analyze_video_angles
     try:
         roi = {key: float(request.args[f"roi_{key}"]) for key in ("x", "y", "w", "h")}
         result = analyze_video_angles(path, request.args.get("side", "R"), roi=roi)
         clip_id = video_store.make_analysis_clip(session_id, kind, result["source_start_s"], result["source_end_s"])
         result["clip_url"] = url_for("analysis.watch_analysis_clip", session_id=session_id,
                                      kind=kind, clip_id=clip_id)
-        channels = found[1].get("channels", {})
-        grouped = {}
-        for point in found[1].get("emg", []):
-            try:
-                slot = str(point["slot"])
-                t, rms = float(point["time_s"]), float(point["rms_mv"])
-                if math.isfinite(t) and math.isfinite(rms):
-                    grouped.setdefault(slot, []).append([round(t, 3), round(rms, 5)])
-            except (KeyError, TypeError, ValueError):
-                continue
-        mappings = loadMappings(ROOT / "sensor_mapping.json")
-        mapping_by_code = {item.abbreviation.strip().upper(): item for item in mappings
-                           if item.abbreviation.strip() and item.chinese_name.strip()}
-
-        def chinese_muscle_name(slot: str) -> str:
-            channel = channels.get(slot, {})
-            identity = str(channel.get("mapping_name") or "")
-            code = identity.rsplit("|", 1)[-1].strip().upper()
-            mapping = mapping_by_code.get(code)
-            if mapping:
-                return mapping.chinese_name
-            label = str(channel.get("label") or "")
-            return label if any("\u4e00" <= char <= "\u9fff" for char in label) else f"肌電通道 {slot}"
-
-        result["emg_series"] = [
-            {"slot": slot,
-             "name": chinese_muscle_name(slot),
-             "data": sorted(values)} for slot, values in sorted(grouped.items())
-        ]
-        result["emg_alignment"] = estimate_emg_anchor(result["cycles"],
-                                                        found[1].get("pedal", []), found[1].get("emg", []))
         return jsonify(result)
     except (KeyError, ValueError, OSError, ImportError, RuntimeError) as exc:
         return jsonify({"error": str(exc)}), 422

@@ -1533,8 +1533,7 @@
     border-bottom: 1px solid var(--video-line);
 }
 
-.video-analysis-settings label,
-.video-analysis-emg label {
+.video-analysis-settings label {
     display: grid;
     gap: 4px;
     min-width: 0;
@@ -1542,8 +1541,7 @@
     font-size: .84rem;
 }
 
-.video-analysis-settings select,
-.video-analysis-emg input {
+.video-analysis-settings select {
     min-height: 38px;
     color: var(--video-ink);
 }
@@ -1649,8 +1647,7 @@
 }
 
 .video-analysis-trace,
-.video-posture-summary,
-.video-analysis-emg {
+.video-posture-summary {
     margin-top: 24px;
     padding-top: 20px;
     border-top: 1px solid var(--video-line);
@@ -1710,83 +1707,6 @@
     color: var(--video-ink);
     font-weight: 600;
 }
-
-.video-muscle-grid {
-    display: grid;
-    gap: 12px;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-}
-
-.video-muscle-card {
-    display: grid;
-    gap: 10px;
-    padding: 14px 16px;
-    background: color-mix(in srgb, var(--video-ink) 4%, transparent);
-    border: 1px solid var(--video-line);
-    border-radius: 10px;
-}
-
-.video-muscle-card h5 {
-    margin: 0;
-    font-size: .98rem;
-    color: var(--video-ink);
-}
-
-.video-muscle-numbers {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
-    font-variant-numeric: tabular-nums;
-}
-
-.video-muscle-numbers span {
-    display: flex;
-    flex-direction: column;
-    font-size: 1rem;
-    color: var(--video-ink);
-    font-weight: 600;
-}
-
-.video-muscle-numbers em {
-    font-style: normal;
-    font-size: .74rem;
-    font-weight: 400;
-    color: var(--video-muted);
-    margin-bottom: 2px;
-}
-
-.video-muscle-trend {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 999px;
-    font-size: .84rem;
-    width: fit-content;
-}
-
-.video-muscle-arrow {
-    font-weight: 700;
-    font-size: 1rem;
-}
-
-.video-muscle-trend--up { background: color-mix(in srgb, #dc2626 14%, transparent); color: #b91c1c; }
-.video-muscle-trend--down { background: color-mix(in srgb, #059669 14%, transparent); color: #047857; }
-.video-muscle-trend--flat { background: color-mix(in srgb, var(--video-muted) 16%, transparent); color: var(--video-muted); }
-
-.video-analysis-emg label {
-    width: min(360px, 100%);
-    margin-bottom: 6px;
-}
-
-.video-emg-anchor-help {
-    max-width: 72ch;
-    margin: 0 0 16px;
-    color: var(--video-muted);
-    font-size: .82rem;
-    line-height: 1.5;
-}
-
 
 @media (max-width: 950px) {
     .video-analysis-workbench {
