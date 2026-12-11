@@ -132,14 +132,3 @@ def analyze_pedal_records(records: Iterable[Mapping], ftp_w: int) -> dict:
             "peak_5s_w": max(full_window_means(5), default=None),
             "peak_60s_w": max(full_window_means(60), default=None)}
 
-def pedal_analysis_lines(records: Iterable[Mapping], ftp_w: int) -> list[str]:
-    """Format advanced training values with their dependency on user-set FTP."""
-    analysis = analyze_pedal_records(records, ftp_w)
-    def value(key: str, unit: str, digits: int = 1) -> str:
-        number = analysis[key]
-        return "--" if number is None else f"{float(number):.{digits}f} {unit}"
-    lines = [f"累積踩踏輸出：{value('energy_kj', 'kJ')}",
-             f"短時間最高平均：5 秒 {value('peak_5s_w', 'W')}｜60 秒 {value('peak_60s_w', 'W')}",
-             f"資料完整度：{analysis['observed_seconds']}／{analysis['observed_seconds'] + analysis['missing_seconds']} 秒（{value('coverage_percent', '%', 0)}）｜未收到 {analysis['missing_seconds']} 秒",
-             f"零功率時間：{analysis['coasting_seconds']} 秒"]
-    return lines

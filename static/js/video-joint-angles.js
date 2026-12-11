@@ -8,19 +8,166 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
   const overlay = panel.querySelector('.video-joint-overlay');
   const summaryTarget = panel.querySelector('.video-summary-cards');
   const postureTarget = panel.querySelector('.video-posture-summary');
+  const anchorInput = panel.querySelector('.video-emg-anchor');
+  const alignmentTarget = panel.querySelector('.video-emg-alignment');
+  const emgMessage = panel.querySelector('.video-emg-message');
+  const emgTable = panel.querySelector('.video-emg-table');
+  const adjustPanel = panel.querySelector('.video-emg-adjust');
+  anchorInput.addEventListener('input', () => { anchorInput.dataset.autofilled = 'false'; });
   const color = name => getComputedStyle(panel).getPropertyValue(name).trim();
   const kneeFlexion = angle => angle == null ? null : 180 - angle;
   let ankleChart, analysis, roi, dragStart, draft, requestId = 0;
   let currentCycleText = '尚未分析', currentKneeText = '膝彎曲角度 —';
 
+  // Heatmap, polar chart and its picker belong to one EMG result; never leave a previous one on screen.
+  // Same rule as the EMG analysis: this cycle's lowest points are 180°, the
+  // measured ankle track (analysis.crank) gives the angle in between.
+  function crankAngleAt(time, [start, end]) {
+    const track = analysis?.crank;
+    const interp = x => {
+      const t = track.t, a = track.angle;
+      let hi = t.findIndex(value => value >= x);
+      if (hi <= 0) return a[Math.max(hi, 0)] ?? a[a.length - 1];
+      return a[hi - 1] + (a[hi] - a[hi - 1]) * (x - t[hi - 1]) / (t[hi] - t[hi - 1]);
+    };
+    let progress = (time - start) / (end - start);
+    if (track?.t?.length) {
+      // Same acceptance test as the EMG analysis (cycle_angles), so the readout
+      // and the EMG curves always use the same angle for a cycle.
+      const near = track.t.flatMap((value, index) => value >= start - .1 && value <= end + .1 ? [index] : []);
+      let ok = near.length >= 8;
+      for (let k = 1; ok && k < near.length; k += 1) {
+        const i = near[k], j = near[k - 1];
+        ok = track.t[i] - track.t[j] <= .3 && track.angle[i] - track.angle[j] > -10;
+      }
+      const a = interp(start), b = interp(end);
+      if (ok && Math.abs(b - a - 360) < 60) progress = (interp(time) - a) / (b - a);
+    }
+    return (180 + 360 * Math.min(Math.max(progress, 0), 1)) % 360;
+  }
+  function clearEmgCharts() {
+    emgTable.replaceChildren();
+    for (const selector of ['.video-emg-heatmap', '.video-emg-polar']) {
+      const node = panel.querySelector(selector);
+      if (node && window.echarts) echarts.getInstanceByDom(node)?.clear();
+    }
+    panel.querySelector('.video-emg-polar-select')?.remove();
+  }
   function clearAnalysis() {
     requestId += 1;
     analysis = null;
     summaryTarget.replaceChildren();
     postureTarget.replaceChildren();
+    clearEmgCharts();
+    emgMessage.textContent = '需要影片與 EMG 對齊後才能分析。';
     ankleChart?.clear();
     currentCycleText = '尚未分析';
     currentKneeText = '膝彎曲角度 —';
+  }
+
+  const METHOD_LABELS = { pedal_count: '踏板圈數自動對齊', video_creation_time: '影片建立時間粗略對齊',
+    manual: '手動對齊', none: '未對齊' };
+  const CONFIDENCE_LABELS = { high: '可信度高', medium: '可信度中', low: '可信度低', user: '手動', none: '' };
+  let alignment = {};
+
+  function renderVideoEmg(result) {
+    alignment = result.emg_alignment || {};
+    const label = [METHOD_LABELS[alignment.method] || alignment.method, CONFIDENCE_LABELS[alignment.confidence]]
+      .filter(Boolean).join('・');
+    const pedalDetail = alignment.method === 'pedal_count' && Number.isFinite(alignment.anchor_s)
+      ? `保留影片 0 秒對應 EMG ${Number(alignment.anchor_s).toFixed(3)} 秒；`
+        + `模型估計時間不確定度約 ±${Math.round((alignment.uncertainty_s || 0) * 1000)} ms，未經獨立同步訊號驗證。`
+        + (alignment.confidence === 'medium' ? '相鄰一圈仍可能錯配，請核對同步事件。' : '')
+      : null;
+    alignmentTarget.textContent = `${label ? `【${label}】` : ''}${pedalDetail || alignment.reason || '需要 EMG 對齊'}`;
+    alignmentTarget.classList.toggle('text-danger', !Number.isFinite(alignment.anchor_s));
+    // Mirror the anchor actually in use; an empty field means "automatic".
+    anchorInput.value = Number.isFinite(alignment.anchor_s) ? Number(alignment.anchor_s).toFixed(3) : '';
+    anchorInput.dataset.autofilled = alignment.method === 'manual' ? 'false' : 'true';
+    // Open the adjust panel only when automatic alignment could not decide.
+    adjustPanel.open = !Number.isFinite(alignment.anchor_s);
+    clearEmgCharts();
+    if (!result.emg_cycles) {
+      emgMessage.textContent = result.emg_error || alignment.reason || '需要影片與 EMG 對齊後才能分析。';
+      return;
+    }
+    const report = result.emg_cycles;
+    const summary = report.summary || [];
+    const rate = Number.isFinite(report.sync.fs_real_hz) ? `；EMG 實際取樣率 ${report.sync.fs_real_hz.toFixed(2)} Hz` : '';
+    emgMessage.textContent = `影片 BDC 週期 ${report.sync.valid_cycles} 圈；RMS 單位 mV${rate}。${summary.length ? '' : ' 起終區間各需至少兩圈才能計算比較。'}`;
+    const table = document.createElement('table');
+    table.className = 'table table-sm';
+    const header = table.createTHead().insertRow();
+    ['肌肉', '前段 RMS mV', '後段 RMS mV', 'RMS 變化 %', 'MDF 變化 Hz', '活化區間（前段）', '活化區間（後段）', '活化比例 %',
+      'RMS 斜率 %/min', 'MDF 斜率 Hz/min', 'p (EMG)', 'p (MDF)'].forEach(label => {
+      const cell = document.createElement('th'); cell.textContent = label; header.append(cell);
+    });
+    const fmt = (value, digits = 2) => value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toFixed(digits);
+    const interval = (row, suffix) => row[`active_onset_deg${suffix}`] == null || row[`active_offset_deg${suffix}`] == null ? '—'
+      : `${fmt(row[`active_onset_deg${suffix}`], 0)}°–${fmt(row[`active_offset_deg${suffix}`], 0)}°`;
+    const body = table.createTBody();
+    summary.forEach(row => {
+      const tr = body.insertRow();
+      [row.location_zh || row.channel_label, fmt(row.rms_mv_start, 3), fmt(row.rms_mv_end, 3),
+        fmt(row.rms_change_percent), fmt(row.mdf_change_hz), interval(row, '_start'), interval(row, '_end'),
+        fmt(row.active_duty_pct, 1), fmt(row.rms_slope_percent_per_min), fmt(row.mdf_slope_hz_per_min),
+        fmt(row.p_mean, 4), fmt(row.p_mdf, 4)].forEach(value => {
+        const td = tr.insertCell(); td.textContent = value;
+      });
+    });
+    emgTable.replaceChildren(table);
+    if (!window.echarts || !report.profiles?.length) return;
+    const channels = [...new Set(report.profiles.map(row => row.channel))];
+    // Chinese muscle names from the summary rows (location_zh), raw column as fallback.
+    const names = Object.fromEntries((report.cycles || []).concat(summary)
+      .filter(row => row.channel && row.location_zh).map(row => [row.channel, row.location_zh]));
+    const muscleName = channel => names[channel] || channel;
+    const leg = report.sync?.video_reference_side === 'L' ? '左' : '右';
+    const phaseName = `曲柄角度 °（0 = ${leg}腳上死點，180 = ${leg}腳下死點）`;
+    const bins = report.settings.bins;
+    const heat = panel.querySelector('.video-emg-heatmap');
+    const heatChart = echarts.getInstanceByDom(heat) || echarts.init(heat);
+    heatChart.setOption({
+      title: { text: 'EMG 曲柄角度熱圖', subtext: '顏色 = 該肌肉在這個角度的平均活化，相對它自己整圈最高點的 %（100% = 該肌肉最用力的角度）', left: 'center' },
+      tooltip: { formatter: params => `${muscleName(channels[params.value[1]])}<br>${Math.round(params.value[0] * 360 / bins)}°–${Math.round((params.value[0] + 1) * 360 / bins)}°：自身峰值的 ${fmt(params.value[2], 1)}%` },
+      grid: { left: 130, right: 80, top: 80, bottom: 70 },
+      xAxis: { type: 'category', name: phaseName, nameLocation: 'middle', nameGap: 35,
+        data: Array.from({ length: bins }, (_, k) => `${Math.round(k * 360 / bins)}°`) },
+      yAxis: { type: 'category', data: channels.map(muscleName) },
+      visualMap: { min: 0, max: 100, calculable: true, orient: 'vertical', right: 0, top: 80, text: ['100%', '0%'] },
+      series: [{ type: 'heatmap', data: report.profiles.filter(row => row.phase === 'all').map(row =>
+        [Math.max(0, Math.min(bins - 1, Math.floor(row.angle_deg * bins / 360))), channels.indexOf(row.channel), row.mean_percent]) }]
+    }, true);
+    const polar = panel.querySelector('.video-emg-polar');
+    let picker = panel.querySelector('.video-emg-polar-select');
+    if (!picker) {
+      picker = document.createElement('select');
+      picker.className = 'form-select form-select-sm video-emg-polar-select';
+      picker.style.maxWidth = '260px';
+      picker.setAttribute('aria-label', '圓形圖肌肉');
+      polar.before(picker);
+    }
+    const previous = picker.value;
+    picker.replaceChildren(...channels.map(channel => new Option(muscleName(channel), channel)));
+    if (channels.includes(previous)) picker.value = previous;
+    const polarChart = echarts.getInstanceByDom(polar) || echarts.init(polar);
+    const drawPolar = () => {
+      const selected = picker.value;
+      polarChart.setOption({
+        title: { text: `曲柄角度圓形圖：${muscleName(selected)}` }, legend: { top: 35 },
+        tooltip: { trigger: 'item', formatter: params => `${params.seriesName}：自身峰值的 ${fmt(params.value[0], 1)}%（${fmt(params.value[1] % 360, 1)}°）` },
+        polar: { radius: '65%' }, angleAxis: { type: 'value', min: 0, max: 360, interval: 45, startAngle: 90, clockwise: true, axisLabel: { formatter: '{value}°' } },
+        radiusAxis: { min: 0, max: 100 },
+        series: [['start', '前段'], ['end', '後段']].map(([phase, name]) => {
+          const points = report.profiles.filter(row => row.channel === selected && row.phase === phase)
+            .map(row => [row.mean_percent, row.angle_deg]);
+          if (points.length) points.push([points[0][0], points[0][1] + 360]);
+          return { name, type: 'line', coordinateSystem: 'polar', showSymbol: false, data: points };
+        })
+      }, true);
+    };
+    picker.onchange = drawPolar;
+    drawPolar();
   }
   function keepPlayerInAnalyzedRange() {
     if (!analysis) return;
@@ -34,11 +181,51 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
   function chooseVideo() {
     player.src = source.selectedOptions[0].dataset.videoUrl;
     clearAnalysis();
+    anchorInput.value = '';
+    anchorInput.dataset.autofilled = 'false';
     status.textContent = '等待分析';
     roi = null;
     overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
+    loadSaved();
   }
   source.addEventListener('change', chooseVideo);
+
+  // Re-align from the saved video cycles: fast, no pose tracking. One request
+  // at a time, so the screen and the saved report always match.
+  const adjustButtons = [...panel.querySelectorAll('.video-emg-adjust button')];
+  async function realign(anchor) {
+    if (!analysis) { status.textContent = '請先分析影片'; return; }
+    if (adjustButtons.some(control => control.disabled)) return;
+    adjustButtons.forEach(control => { control.disabled = true; });
+    const url = new URL(source.selectedOptions[0].dataset.alignUrl, location.href);
+    if (anchor != null) url.searchParams.set('anchor_s', Number(anchor).toFixed(3));
+    const currentRequest = requestId;
+    alignmentTarget.textContent = '正在重新對齊…';
+    try {
+      const response = await fetch(url);
+      const result = await response.json();
+      if (currentRequest !== requestId) return;
+      if (!response.ok) throw new Error(result.error || '重新對齊失敗');
+      renderVideoEmg(result);
+    } catch (error) {
+      if (currentRequest === requestId) alignmentTarget.textContent = error.message;
+    } finally {
+      adjustButtons.forEach(control => { control.disabled = false; });
+    }
+  }
+  panel.querySelectorAll('[data-anchor-shift]').forEach(control => control.addEventListener('click', () => {
+    const current = Number(anchorInput.value);
+    const choices = (alignment.alternatives || []).map(Number).filter(Number.isFinite);
+    if (!Number.isFinite(current) || choices.length < 2) { alignmentTarget.textContent = '沒有可用的相鄰圈候選，請手動輸入秒數。'; return; }
+    const period = (Math.max(...choices) - Math.min(...choices)) / 2;
+    realign(current + Number(control.dataset.anchorShift) * period);
+  }));
+  panel.querySelector('[data-anchor-apply]').addEventListener('click', () => {
+    const value = Number(anchorInput.value);
+    if (anchorInput.value.trim() === '' || !Number.isFinite(value)) { alignmentTarget.textContent = '請輸入對齊秒數'; return; }
+    realign(value);
+  });
+  panel.querySelector('[data-anchor-auto]').addEventListener('click', () => realign(null));
   panel.querySelector('.video-joint-side').addEventListener('change', () => {
     clearAnalysis(); status.textContent = '已切換側別，請重新分析'; drawOverlay();
   });
@@ -126,6 +313,36 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
     ctx.fillText(currentKneeText, x + pad, y + pad * 0.8 + gap);
   }
 
+  // Current crank angle next to the ankle: a small dial (0° = TDC at the top,
+  // turning clockwise) and the value, kept inside the video frame.
+  function drawAnkleAngle(ctx, ankle, crank) {
+    const ax = ankle[0] * overlay.width, ay = ankle[1] * overlay.height;
+    const fontSize = Math.max(12, Math.round(overlay.height * 0.032));
+    const radius = Math.round(fontSize * .75), pad = Math.round(fontSize * .4);
+    const text = `曲柄 ${crank.toFixed(0)}°`;
+    ctx.font = `600 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+    const width = radius * 2 + pad * 3 + ctx.measureText(text).width;
+    const height = Math.max(radius * 2, fontSize) + pad * 2;
+    let x = ax + 14, y = ay - height - 10;
+    if (x + width > overlay.width - 4) x = ax - 14 - width;
+    if (y < 4) y = ay + 10;
+    x = Math.max(4, x); y = Math.min(Math.max(4, y), overlay.height - height - 4);
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    roundedRect(ctx, x, y, width, height, Math.min(8, pad * 2));
+    ctx.fill();
+    const cx = x + pad + radius, cy = y + height / 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.stroke();
+    const theta = (crank - 90) * Math.PI / 180;     // 0° points up, clockwise
+    ctx.strokeStyle = '#ffd100'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + radius * Math.cos(theta), cy + radius * Math.sin(theta)); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx + radius + pad, cy + 1);
+    ctx.restore();
+  }
+
   function drawOverlay() {
     const rect = player.getBoundingClientRect();
     overlay.width = Math.round(rect.width);
@@ -161,9 +378,11 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
         ctx.fill();
       });
       const cycleIndex = analysis.cycles.findIndex(([a, b]) => a <= player.currentTime && player.currentTime < b);
+      const crank = cycleIndex >= 0 ? crankAngleAt(player.currentTime, analysis.cycles[cycleIndex]) : null;
       currentCycleText = cycleIndex >= 0
-        ? `原影片第 ${cycleIndex + (analysis.first_cycle_number || 2)} 圈`
+        ? `原影片第 ${cycleIndex + (analysis.first_cycle_number || 2)} 圈${crank == null ? '' : `・曲柄 ${crank.toFixed(0)}°`}`
         : '週期間隔';
+      if (crank != null && points.ankle) drawAnkleAngle(ctx, points.ankle, crank);
       const flexion = kneeFlexion(row[2]);
       currentKneeText = flexion == null ? '膝彎曲角度 —' : `膝彎曲角度 ${flexion.toFixed(2)}°`;
     } else {
@@ -258,9 +477,12 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
     const scaleMax = Math.max(10, Math.ceil(Math.max(...maxima) / 10) * 10);
     const grid = document.createElement('div');
     grid.className = 'video-depth-bars';
+    // Highlight the deepest and shallowest cycles.
+    const top = Math.max(...maxima), bottom = Math.min(...maxima);
     perCycle.forEach((c, i) => {
       const bar = document.createElement('div');
-      bar.className = 'video-depth-bar';
+      bar.className = 'video-depth-bar' + (c && maxima.length > 1
+        ? (c.max === top ? ' is-max' : c.max === bottom ? ' is-min' : '') : '');
       if (!c) {
         bar.innerHTML = `<span class="video-depth-num">${i + (analysis.first_cycle_number || 2)}</span><span class="video-depth-fill" style="height:0"></span><span class="video-depth-value">—</span>`;
       } else {
@@ -277,8 +499,66 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
     const narrative = document.createElement('p');
     narrative.className = 'video-summary-narrative';
     const stability = variability < 3 ? '非常穩定' : variability < 6 ? '尚稱穩定' : '不太一致';
-    narrative.textContent = `每圈最大膝彎曲角度平均 ${mean.toFixed(2)}°，圈間標準差 ${variability.toFixed(2)}°，表示踩踏深度${stability}。長條以 0° 為起點，上限為 ${scaleMax}°。`;
+    const numberOf = value => perCycle.findIndex(c => c?.max === value) + (analysis.first_cycle_number || 2);
+    narrative.textContent = `每圈最大膝彎曲角度平均 ${mean.toFixed(2)}°，圈間標準差 ${variability.toFixed(2)}°，表示踩踏深度${stability}。`
+      + (maxima.length > 1 ? `最大：第 ${numberOf(top)} 圈 ${top.toFixed(2)}°（紅）；最小：第 ${numberOf(bottom)} 圈 ${bottom.toFixed(2)}°（藍）。` : '')
+      + `長條以 0° 為起點，上限為 ${scaleMax}°。`;
     postureTarget.append(narrative);
+  }
+
+  // Show one analysis result (fresh or saved) in every panel of the video page.
+  function showResult(result) {
+    analysis = result;
+    renderVideoEmg(result);
+    player.pause();
+    player.src = result.clip_url;
+    player.load();
+    if (!ankleChart) {
+      ankleChart = echarts.init(ankleTarget);
+      if (window.ResizeObserver) new ResizeObserver(() => ankleChart.resize()).observe(ankleTarget);
+      ankleChart.getZr().on('click', event => {
+        if (!analysis || !ankleChart.containPixel('grid', [event.offsetX, event.offsetY])) return;
+        const time = ankleChart.convertFromPixel({ xAxisIndex: 0 }, [event.offsetX, event.offsetY])[0];
+        if (Number.isFinite(time)) player.currentTime = Math.max(analysis.analysis_start_s,
+          Math.min(analysis.analysis_end_s, time));
+      });
+    }
+    ankleChart.setOption({
+      tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '無資料' : Number(value).toFixed(3) },
+      legend: { data: ['踝點軌跡', '週期最低點'] },
+      grid: { left: 54, right: 24, top: 48, bottom: 68 },
+      xAxis: { type: 'value', min: result.analysis_start_s, max: result.analysis_end_s, name: '影片時間（秒）' },
+      yAxis: { type: 'value', inverse: true, min: 0, max: 1, name: '踝點垂直位置' },
+      dataZoom: [{ type: 'inside' }, { type: 'slider', height: 16, bottom: 12 }],
+      series: [
+        { name: '踝點軌跡', type: 'line', data: result.ankle_trace,
+          showSymbol: false, connectNulls: false, itemStyle: { color: color('--video-trace') },
+          lineStyle: { color: color('--video-trace'), width: 2 },
+          markLine: { silent: true, symbol: 'none', label: { show: false },
+            data: result.cycles.map(([start]) => ({ xAxis: start, lineStyle: { color: color('--video-trace'), opacity: .22 } })) } },
+        { name: '週期最低點', type: 'scatter', data: result.cycle_peaks,
+          symbolSize: 10, itemStyle: { color: color('--video-marker') } },
+      ],
+    }, true);
+    renderRideSummary(); renderPostureSummary(); drawOverlay();
+  }
+
+  // Bring back the last saved analysis of the selected video.
+  async function loadSaved() {
+    const option = source.selectedOptions[0];
+    if (!option) return;
+    const currentRequest = requestId;
+    try {
+      const response = await fetch(new URL(option.dataset.savedUrl, location.href));
+      if (!response.ok || currentRequest !== requestId) return;
+      const result = await response.json();
+      if (currentRequest !== requestId) return;
+      if (result.side) panel.querySelector('.video-joint-side').value = result.side;
+      if (result.roi) roi = result.roi;
+      showResult(result);
+      const when = result.saved_at ? new Date(result.saved_at * 1000).toLocaleString('zh-TW', { hour12: false }) : '';
+      status.textContent = `已載入上次分析${when ? `（${when}）` : ''}：${result.cycles.length} 個完整圈。重新框選後可再分析。`;
+    } catch (error) { /* no saved analysis: keep the empty state */ }
   }
 
   button.addEventListener('click', async () => {
@@ -286,52 +566,26 @@ document.querySelectorAll('.video-joint-analysis').forEach(panel => {
     clearAnalysis();
     const currentRequest = requestId;
     button.disabled = true;
+    adjustButtons.forEach(control => { control.disabled = true; });
     status.textContent = '正在分析影片影格，請稍候…';
     try {
       const url = new URL(source.selectedOptions[0].dataset.analysisUrl, location.href);
       url.searchParams.set('side', panel.querySelector('.video-joint-side').value);
+      if (anchorInput.value.trim() !== '' && anchorInput.dataset.autofilled !== 'true') {
+        url.searchParams.set('anchor_s', anchorInput.value.trim());
+      }
       Object.entries(roi).forEach(([key, value]) => url.searchParams.set(`roi_${key}`, value.toFixed(4)));
       const response = await fetch(url);
       const result = await response.json();
       if (currentRequest !== requestId) return;
       if (!response.ok) throw new Error(result.error || '影片分析失敗');
-      analysis = result;
-      player.pause();
-      player.src = result.clip_url;
-      player.load();
-      if (!ankleChart) {
-        ankleChart = echarts.init(ankleTarget);
-        if (window.ResizeObserver) new ResizeObserver(() => ankleChart.resize()).observe(ankleTarget);
-        ankleChart.getZr().on('click', event => {
-          if (!analysis || !ankleChart.containPixel('grid', [event.offsetX, event.offsetY])) return;
-          const time = ankleChart.convertFromPixel({ xAxisIndex: 0 }, [event.offsetX, event.offsetY])[0];
-          if (Number.isFinite(time)) player.currentTime = Math.max(analysis.analysis_start_s,
-            Math.min(analysis.analysis_end_s, time));
-        });
-      }
-      ankleChart.setOption({
-        tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '無資料' : Number(value).toFixed(3) },
-        legend: { data: ['踝點軌跡', '週期最低點'] },
-        grid: { left: 54, right: 24, top: 48, bottom: 68 },
-        xAxis: { type: 'value', min: result.analysis_start_s, max: result.analysis_end_s, name: '影片時間（秒）' },
-        yAxis: { type: 'value', inverse: true, min: 0, max: 1, name: '踝點垂直位置' },
-        dataZoom: [{ type: 'inside' }, { type: 'slider', height: 16, bottom: 12 }],
-        series: [
-          { name: '踝點軌跡', type: 'line', data: result.ankle_trace,
-            showSymbol: false, connectNulls: false, itemStyle: { color: color('--video-trace') },
-            lineStyle: { color: color('--video-trace'), width: 2 },
-            markLine: { silent: true, symbol: 'none', label: { show: false },
-              data: result.cycles.map(([start]) => ({ xAxis: start, lineStyle: { color: color('--video-trace'), opacity: .22 } })) } },
-          { name: '週期最低點', type: 'scatter', data: result.cycle_peaks,
-            symbolSize: 10, itemStyle: { color: color('--video-marker') } },
-        ],
-      }, true);
-      renderRideSummary(); renderPostureSummary(); drawOverlay();
-      status.textContent = `分析完成：已略過原影片第 1 圈，保留 ${result.cycles.length} 個完整圈、${result.sampled_frames} 個有效影格。`;
+      showResult(result);
+      status.textContent = `分析完成：已略過原影片第 1 圈，保留 ${result.cycles.length} 個完整圈、${result.sampled_frames} 個有效影格。結果已儲存。`;
     } catch (error) {
       if (currentRequest === requestId) status.textContent = error.message;
     } finally {
       button.disabled = false;
+      adjustButtons.forEach(control => { control.disabled = false; });
     }
   });
 });

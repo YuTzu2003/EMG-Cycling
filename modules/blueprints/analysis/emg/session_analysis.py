@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 import math
 from bisect import bisect_left
-from collections import defaultdict, deque
+from collections import defaultdict
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -82,27 +82,6 @@ def _stats(values):
             "count": len(numbers)}
 
 
-def rms_envelope(rows: list[dict], window_s: float = 1.0) -> list[tuple[float, float]]:
-    window_s = finite(window_s)
-    if window_s is None or window_s <= 0:
-        raise ValueError("window_s must be a positive finite number")
-    samples = sorted(
-        ((time_s, value) for row in rows
-         if (time_s := finite(row.get("time_s"))) is not None
-         and (value := finite(row.get("rms_mv"))) is not None),
-        key=lambda point: point[0],
-    )
-    window: deque[tuple[float, float]] = deque()
-    total = 0.0
-    envelope = []
-    for time_s, value in samples:
-        window.append((time_s, value))
-        total += value
-        while window and window[0][0] < time_s - window_s:
-            _old_time, old_value = window.popleft()
-            total -= old_value
-        envelope.append((time_s, total / len(window)))
-    return envelope
 
 
 def peak_envelope(rows: list[dict], window_s: float = 1.0) -> list[tuple[float, float]]:
@@ -252,11 +231,6 @@ def analyze(session: dict, normalized: bool = False) -> dict:
             "warnings": sorted(set(warnings))}
 
 
-def save_session(path: Path, session: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(session, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
-    temporary.replace(path)
 
 
 def load_session(path: Path) -> dict:

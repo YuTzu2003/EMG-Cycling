@@ -17,25 +17,29 @@ def _fmt(value, digits=1, unit=""):
     return "--" if not isfinite(number) else f"{number:.{digits}f}{unit}"
 
 
-def _trend_svg(t, values, duration, color, *, width=340, height=120, pad=26):
-    """A small time-series panel as an SVG polyline, autoscaled to its own range."""
+def _trend_svg(t, values, duration, color, *, width=340, height=120, pad=26, start=0.0, labels=None):
+    """A small trend panel as an SVG polyline over x in [start, duration], autoscaled in y.
+
+    ``labels`` = (left, right) axis text; seconds by default.
+    """
     points = [(float(x), float(y)) for x, y in zip(t, values) if isfinite(float(y))]
-    if len(points) < 2 or duration <= 0:
+    if len(points) < 2 or duration <= start:
         return '<svg viewBox="0 0 %d %d" role="img"><text x="%d" y="%d" fill="#99a2ad">資料不足</text></svg>' % (
             width, height, pad, height // 2)
+    left, right = labels or (f"{start:.0f}s", f"{duration:.0f}s")
     ys = [y for _, y in points]
     lo, hi = min(ys), max(ys)
     span = (hi - lo) or 1.0
-    sx = lambda x: pad + x / duration * (width - pad - 6)
+    sx = lambda x: pad + (x - start) / (duration - start) * (width - pad - 6)
     sy = lambda y: height - pad - (y - lo) / span * (height - pad - 10)
     poly = " ".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y in points)
     return (f'<svg class="feature-trend" viewBox="0 0 {width} {height}" role="img" aria-label="趨勢">'
             f'<line x1="{pad}" y1="{height - pad}" x2="{width - 6}" y2="{height - pad}"/>'
             f'<line x1="{pad}" y1="10" x2="{pad}" y2="{height - pad}"/>'
-            f'<text x="2" y="16">{hi:.0f}</text>'
-            f'<text x="2" y="{height - pad}">{lo:.0f}</text>'
-            f'<text x="{pad}" y="{height - 6}">0s</text>'
-            f'<text x="{width - 28}" y="{height - 6}">{duration:.0f}s</text>'
+            f'<text x="2" y="16">{hi:.3g}</text>'
+            f'<text x="2" y="{height - pad}">{lo:.3g}</text>'
+            f'<text x="{pad}" y="{height - 6}">{left}</text>'
+            f'<text x="{width - 6}" y="{height - 6}" text-anchor="end">{right}</text>'
             f'<polyline fill="none" stroke="{color}" stroke-width="2.5" points="{poly}"/></svg>')
 
 
@@ -46,40 +50,11 @@ def _label(channel: str, labels: dict | None) -> str:
     return _muscle_label(channel)
 
 
-def _trend_cards(features: dict, trends: list[dict], feature: str, color: str,
-                 unit: str, labels: dict | None) -> str:
-    t = features["t_center"]
-    duration = features["duration_s"]
-    trend_by_channel = {row["channel"]: row for row in trends}
-    cards = []
-    for index, channel in enumerate(features["channels"]):
-        column = features["series"][feature][:, index]
-        info = trend_by_channel.get(channel, {}).get(feature, {})
-        caption = escape(_label(channel, labels))
-        note = ""
-        slope = info.get("slope_hz_per_min")
-        if slope is not None:
-            note = f'<span class="feature-slope">{slope:+.1f} Hz/min</span>'
-        elif info.get("percent") is not None:
-            note = f'<span class="feature-slope">{info["percent"]:+.0f}%</span>'
-        cards.append(f'<figure class="feature-card"><figcaption><span>{caption}</span>{note}</figcaption>'
-                     + _trend_svg(t, column, duration, color) + '</figure>')
-    return '<div class="feature-grid">' + "".join(cards) + '</div>'
+def feature_report(trends: list[dict], labels: dict | None = None) -> Markup:
+    """Numerical EMG feature summary paired with the interactive fatigue curves.
 
-
-def feature_report(features: dict, trends: list[dict], mains: dict,
-                   labels: dict | None = None, quality: list[dict] | None = None) -> Markup:
-    """Full HTML block for the 「肌電特徵」 sub-tab: mains check, fatigue table, trend
-    small-multiples (MDF then RMS) and a per-channel quality table.
-
-    ``labels`` maps each channel (raw CSV column name) to the muscle it was
-    recorded from, so the charts read "右股外側肌" rather than the column name.
-    ``quality`` is the per-channel quality_report() rows; when provided, its
-    rule-based warnings are rendered first so the reader sees acquisition
-    problems before interpreting fatigue metrics."""
-    # ``mains`` remains part of the computation for future exports, but this
-    # focused report intentionally does not surface acquisition diagnostics.
-    del mains
+    ``labels`` maps raw CSV columns to their recorded Chinese muscle names.
+    """
     parts: list[str] = ['<div class="feature-report">']
 
 
@@ -92,42 +67,33 @@ def feature_report(features: dict, trends: list[dict], mains: dict,
             sig = ' <span class="sig">*</span>'
         rows.append(
             f'<tr><td>{escape(_label(row["channel"], labels))}</td>'
-            f'<td>{_fmt(rms["start"], 1)} → {_fmt(rms["end"], 1)}</td>'
+            f'<td>{_fmt(rms["start"], 3)} → {_fmt(rms["end"], 3)}</td>'
             f'<td>{_fmt(rms["percent"], 0, "%")}</td>'
             f'<td>{_fmt(mdf["start"], 1)} → {_fmt(mdf["end"], 1)}{sig}</td>'
-            f'<td>{_fmt(mdf.get("slope_hz_per_min"), 1)}</td>'
             f'<td>{_fmt(mnf["start"], 1)} → {_fmt(mnf["end"], 1)}</td></tr>')
     parts.append(
         '<section class="feature-section feature-section--summary">'
         '<header class="feature-section-header"><div><p class="feature-eyebrow">變化總覽</p>'
-        '<h3>疲勞摘要</h3></div><p>前段與後段比較；MDF 下降與 RMS 上升可作為疲勞觀察指標。</p></header>'
+        '<h3>肌電特徵總覽</h3></div><p>前後段 RMS、MDF 與 MNF 比較；數值變化是疲勞趨勢線索，需搭配下方時間曲線判讀。* 表示 MDF 前後比較 p &lt; 0.01。</p></header>'
         '<div class="table-responsive feature-table-wrap"><table class="table table-sm feature-table">'
         '<thead><tr><th>肌肉</th><th>RMS (mV)</th><th>RMS Δ</th><th>MDF (Hz)</th>'
-        '<th>MDF 斜率 (Hz/min)</th><th>MNF (Hz)</th></tr></thead>'
+        '<th>MNF (Hz)</th></tr></thead>'
         '<tbody>' + "".join(rows) + '</tbody></table></div></section>')
-
-    parts.append('<section class="feature-section"><header class="feature-section-header">'
-                 '<div><p class="feature-eyebrow">頻譜</p><h3>中位頻率 MDF 趨勢</h3></div>'
-                 '</header>'
-                 + _trend_cards(features, trends, "mdf_hz", "#176b62", "Hz", labels) + '</section>')
-    parts.append('<section class="feature-section"><header class="feature-section-header">'
-                 '<div><p class="feature-eyebrow">振幅</p><h3>RMS 趨勢</h3></div>'
-                 '</header>'
-                 + _trend_cards(features, trends, "rms_mv", "#2380eb", "mV", labels) + '</section>')
 
     parts.append('</div>')
     return Markup("".join(parts))
 
 
-def _profile_svg(centers, start_vals, end_vals, *, width=340, height=130, pad=26):
-    """Ensemble activation shape over 0-100 % of the cycle: start (blue) vs end (red)."""
+def _profile_svg(centers, start_vals, end_vals, *, width=340, height=130, pad=26,
+                 span=100.0, labels=("0%", "100%")):
+    """Ensemble activation shape over one cycle (0..span on x): start (blue) vs end (red)."""
     series = [("start", "#1479df", start_vals), ("end", "#c0392b", end_vals)]
     allvals = [v for _, _, vs in series for v in vs if isfinite(float(v))]
     if len(allvals) < 2:
         return ('<svg viewBox="0 0 %d %d" role="img"><text x="%d" y="%d" fill="#99a2ad">資料不足</text></svg>'
                 % (width, height, pad, height // 2))
     hi = max(allvals) or 1.0
-    sx = lambda x: pad + x / 100.0 * (width - pad - 6)
+    sx = lambda x: pad + x / span * (width - pad - 6)
     sy = lambda y: height - pad - y / hi * (height - pad - 12)
     lines = []
     for _, color, vals in series:
@@ -137,8 +103,8 @@ def _profile_svg(centers, start_vals, end_vals, *, width=340, height=130, pad=26
     return (f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="週期活化波形">'
             f'<line x1="{pad}" y1="{height - pad}" x2="{width - 6}" y2="{height - pad}" stroke="#cbd2db"/>'
             f'<line x1="{pad}" y1="10" x2="{pad}" y2="{height - pad}" stroke="#cbd2db"/>'
-            f'<text x="{pad}" y="{height - 6}" fill="#8a929d" font-size="10">0%</text>'
-            f'<text x="{width - 34}" y="{height - 6}" fill="#8a929d" font-size="10">100%</text>'
+            f'<text x="{pad}" y="{height - 6}" fill="#8a929d" font-size="10">{labels[0]}</text>'
+            f'<text x="{width - 34}" y="{height - 6}" fill="#8a929d" font-size="10">{labels[1]}</text>'
             + "".join(lines) + '</svg>')
 
 
@@ -147,62 +113,69 @@ def _stat(label: str, value: str) -> str:
             f'<span class="cycle-stat-label">{escape(label)}</span></div>')
 
 
-def cycle_report(result: dict, labels: dict | None = None) -> Markup:
-    """HTML block for the 「逐圈 EMG」 tab: ride-quality panel, pedal-by-cycle
-    trends, per-muscle RMS/MDF-by-cycle, and the crank-event-relative activation
-    shape. Everything is per crank revolution; the phase reference is the crank
-    event, never top-dead-centre."""
-    cycles, pedal = result["cycles"], result["pedal"]
-    profiles, summary, sync = result["profiles"], result["summary"], result["sync"]
-    parts: list[str] = []
+def cycle_report(report: dict) -> Markup:
+    """HTML block for the 「逐圈 EMG」 tab, built on the video cycles.
 
-    # 1. Ride-quality / pedalling panel.
-    cov = sync.get("cadence_cov_percent")
-    parts.append(
+    One cycle = one revolution from the tracked ankle's lowest point to the
+    next (the same cycles as every other combined-analysis tab): pedalling
+    panel, per-muscle RMS / MDF by cycle, and the start/end activation shape
+    over the measured crank angle (0 deg = top dead centre).
+    """
+    import pandas as pd
+
+    cycles = pd.DataFrame(report.get("cycles") or [])
+    profiles = pd.DataFrame(report.get("profiles") or [])
+    sync = report.get("sync") or {}
+    if cycles.empty:
+        return Markup('<div class="surface empty">影片週期內沒有可分析的 EMG。</div>')
+    # Every channel with cycles gets cards; the summary (which needs two cycles
+    # in both the early and late thirds) only decides the order.
+    ranked = [row["channel"] for row in report.get("summary") or []]
+    order = [c for c in ranked if c in set(cycles.channel)] + [c for c in dict.fromkeys(cycles.channel) if c not in ranked]
+    turns = cycles.drop_duplicates("cycle")
+    cadence = 60 / (turns.end_s - turns.start_s)
+    cov = float(cadence.std() / cadence.mean() * 100) if len(cadence) > 1 and cadence.mean() else None
+    leg = "左" if sync.get("video_reference_side") == "L" else "右"
+    parts = [
         '<div class="cycle-stat-row">'
-        + _stat("有效踩踏圈", f'{sync.get("valid_cycles", 0)} / {sync.get("total_cycles", 0)}')
-        + _stat("中位踏頻", _fmt(sync.get("median_cadence_rpm"), 1, " rpm"))
+        + _stat("有效踩踏圈", str(sync.get("valid_cycles", len(turns))))
+        + _stat("中位踏頻", _fmt(float(cadence.median()), 1, " rpm"))
         + _stat("踏頻變異 CoV", _fmt(cov, 1, "%") if cov is not None else "--")
-        + _stat("時鐘校正", str(sync.get("state", "--")))
-        + _stat("EMG 取樣率", _fmt(sync.get("fs_corrected_hz"), 0, " Hz"))
-        + '</div>')
+        + _stat("曲柄角度", "影片量測" if sync.get("angle_source") == "measured" else "依時間估計")
+        + _stat("EMG 取樣率", _fmt(sync.get("fs_real_hz"), 0, " Hz"))
+        + '</div>']
+    first, last = int(cycles.cycle.min()), int(cycles.cycle.max())
 
-    # Pedal trends appear on the pedal page; the angle section already
-    # summarizes early/late fatigue. Keep the unique per-cycle detail here.
+    def name_of(channel: str) -> str:
+        rows = cycles[cycles.channel == channel]
+        return escape(str(rows.location_zh.iloc[0]) if len(rows) else channel)
 
-    # 4. Per-muscle RMS / MDF by cycle, and the activation shape.
-    def _channel_cards(metric, color):
+    def channel_cards(metric: str, color: str) -> str:
         cards = []
-        for name in summary.channel:
-            channel = cycles[cycles.channel == name].sort_values("time_s")
-            data = channel.dropna(subset=[metric])
-            caption = escape(_label(name, labels) if labels else
-                             str(channel.location_zh.iloc[0] if len(channel) else name))
-            cards.append(f'<figure class="feature-card"><figcaption>{caption}</figcaption>'
-                         + _trend_svg(data.time_s.tolist(), data[metric].tolist(),
-                                      float(cycles.time_s.max()) if len(cycles) else 1, color) + '</figure>')
+        for channel in order:
+            data = cycles[cycles.channel == channel].sort_values("cycle").dropna(subset=[metric])
+            cards.append(f'<figure class="feature-card"><figcaption>{name_of(channel)}</figcaption>'
+                         + _trend_svg(data.cycle.tolist(), data[metric].tolist(), float(last), color,
+                                      start=float(first), labels=(f"原影片第 {first} 圈", f"第 {last} 圈")) + '</figure>')
         return '<div class="feature-grid">' + "".join(cards) + '</div>'
 
-    parts.append('<h3 class="h6 mt-3">各肌肉 RMS 逐圈（振幅）</h3>' + _channel_cards("rms_mv", "#1479df"))
-    parts.append('<h3 class="h6 mt-3">各肌肉 MDF 逐圈（疲勞）</h3>' + _channel_cards("mdf_hz", "#c0392b"))
-
-    ecards = []
-    for name in summary.channel:
-        chan = profiles[profiles.channel == name]
-        start = chan[chan.phase == "start"].sort_values("bin_center_percent")
-        end = chan[chan.phase == "end"].sort_values("bin_center_percent")
-        centers = start.bin_center_percent.tolist() or end.bin_center_percent.tolist()
-        caption = escape(_label(name, labels) if labels else
-                         str(chan.location_zh.iloc[0] if len(chan) else name))
-        ecards.append(f'<figure class="feature-card"><figcaption>{caption}</figcaption>'
-                      + _profile_svg(centers, start.mean_percent.tolist(), end.mean_percent.tolist())
+    parts.append('<h3 class="h6 mt-3">各肌肉 RMS 逐圈（振幅，mV）</h3>' + channel_cards("rms_mv", "#1479df"))
+    parts.append('<h3 class="h6 mt-3">各肌肉 MDF 逐圈（中位頻率，Hz；下降代表疲勞）</h3>' + channel_cards("mdf_hz", "#c0392b"))
+    shapes = []
+    for channel in order:
+        chan = profiles[profiles.channel == channel] if not profiles.empty else profiles
+        start = chan[chan.phase == "start"].sort_values("angle_deg") if len(chan) else chan
+        end = chan[chan.phase == "end"].sort_values("angle_deg") if len(chan) else chan
+        centers = (start.angle_deg.tolist() or end.angle_deg.tolist()) if len(chan) else []
+        shapes.append(f'<figure class="feature-card"><figcaption>{name_of(channel)}</figcaption>'
+                      + _profile_svg(centers, start.mean_percent.tolist() if len(start) else [],
+                                     end.mean_percent.tolist() if len(end) else [], span=360.0, labels=("0°", "360°"))
                       + '</figure>')
     parts.append(
-        '<h3 class="h6 mt-3">相對週期活化波形（前段藍／後段紅）</h3>'
-        '<p class="text-secondary small mb-2">橫軸為一圈的 0–100%，<strong>起點是曲柄計數事件、不是上死點（TDC）</strong>；'
-        '只能看活化形狀與前後段變化，不能當成踏板絕對角度或上/下死點。縱軸為 % of session peak。</p>'
-        '<div class="feature-grid">' + "".join(ecards) + '</div>')
-
+        '<h3 class="h6 mt-3">曲柄角度活化波形（前段藍／後段紅）</h3>'
+        f'<p class="text-secondary small mb-2">每一圈 = 影片中{leg}腳最低點到下一次最低點；橫軸為曲柄角度 0–360°'
+        f'（0° = {leg}腳上死點，180° = {leg}腳下死點），縱軸為相對自身參考值 %。</p>'
+        '<div class="feature-grid">' + "".join(shapes) + '</div>')
     return Markup("".join(parts))
 
 
@@ -296,30 +269,3 @@ def continuous_report(result: dict, labels: dict | None = None) -> Markup:
         '橫軸為全程秒數。可看每條肌肉在整段踩踏中何時發力、以及與踏頻的關係。</p>'
         '<div class="feature-grid">' + "".join(cards) + '</div>')
     return Markup("".join(parts))
-
-
-def angle_profile_charts(result: dict) -> Markup:
-    profiles = result["profiles"]
-    summary = result["summary"]
-    cards = []
-    for channel in summary["channel"]:
-        data = profiles[(profiles["channel"] == channel) & profiles["phase"].isin(["start", "end"])]
-        if data.empty:
-            continue
-        ymax = max((float(value) for value in data["mean_percent"] if isfinite(float(value))), default=1) or 1
-        lines = []
-        for phase, color, name in (("start", "#1479df", "前段"), ("end", "#ed5a52", "後段")):
-            phase_data = data[data["phase"] == phase].sort_values("angle_bin_center")
-            points = " ".join(
-                f"{38 + float(row.angle_bin_center) * 680 / 360:.1f},{170 - float(row.mean_percent) * 132 / ymax:.1f}"
-                for row in phase_data.itertuples() if isfinite(float(row.mean_percent)))
-            lines.append(f'<polyline fill="none" stroke="{color}" stroke-width="3" points="{points}"/>'
-                         f'<text x="{620 if phase == "start" else 674}" y="25" fill="{color}">{name}</text>')
-        label = summary.loc[summary["channel"] == channel, "location_zh"].iloc[0]
-        cards.append('<figure class="profile-card"><figcaption>' + escape(str(label)) + '</figcaption>'
-                     '<svg viewBox="0 0 760 205" role="img" aria-label="前後段肌電角度曲線">'
-                     '<line x1="38" y1="170" x2="718" y2="170" stroke="#abb2bb"/>'
-                     '<line x1="38" y1="36" x2="38" y2="170" stroke="#abb2bb"/>'
-                     '<text x="40" y="195">0°</text><text x="680" y="195">360°</text>'
-                     + "".join(lines) + '</svg></figure>')
-    return Markup("".join(cards))

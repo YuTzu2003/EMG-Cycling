@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import math
+
+import numpy as np
+from scipy.signal import savgol_filter
 from statistics import median
 from pathlib import Path
 from types import SimpleNamespace
 
 
 YOLO_KEYPOINTS = {"L": (11, 13, 15), "R": (12, 14, 16)}  # hip, knee, ankle
+# Load the pose model from this package so analysis never depends on the
+# server's working directory. If the file is absent, Ultralytics downloads the
+# same official weights by name.
+YOLO_MODEL = Path(__file__).resolve().parent / "models" / "yolo26n-pose.pt"
 
 
 def box_iou(a, b) -> float:
@@ -170,14 +177,126 @@ def ankle_cycle_trace(rows: list[list], frame_height: int = 720) -> dict:
         chosen_times.append(t)
         peaks.append(idx)
     peaks.sort()
-    cycles = [[rows[a][0], rows[b][0]] for a, b in zip(peaks, peaks[1:])
+
+    def bottom_time(i: int) -> float:
+        """Sub-sample time of the lowest ankle point (parabolic vertex).
+
+        Frames are sampled every ~33 ms; fitting a parabola through the peak
+        and its two neighbours places BDC between frames, so cycle boundaries
+        are not quantised to the sampling grid.
+        """
+        y0, y1, y2 = smooth[i - 1], smooth[i], smooth[i + 1]
+        t0, t1, t2 = rows[i - 1][0], rows[i][0], rows[i + 1][0]
+        curvature = y0 - 2 * y1 + y2
+        if curvature >= 0 or abs((t2 - t1) - (t1 - t0)) > 1e-3:
+            return t1
+        shift = .5 * (y0 - y2) / curvature
+        return round(t1 + max(-.5, min(.5, shift)) * (t2 - t1), 4)
+
+    cycles = [[bottom_time(a), bottom_time(b)] for a, b in zip(peaks, peaks[1:])
               if .35 <= rows[b][0] - rows[a][0] <= 3
               and all(0 < rows[j+1][0] - rows[j][0] <= max(.3, 3*sample_interval)
                       for j in range(a, b))]
     accepted = {time for cycle in cycles for time in cycle}
     return {"wave": [[row[0], value] for row, value in zip(rows, smooth)],
-            "peaks": [[rows[i][0], smooth[i]] for i in peaks if rows[i][0] in accepted],
+            "peaks": [[bottom_time(i), smooth[i]] for i in peaks if bottom_time(i) in accepted],
             "cycles": cycles}
+
+
+def _fit_ellipse(x: np.ndarray, y: np.ndarray):
+    """Direct least-squares ellipse fit (Halir & Flusser). Returns (centre, Q) or None.
+
+    Points on the ellipse satisfy (p - c)^T Q (p - c) = 1, Q positive definite.
+    """
+    d1 = np.column_stack([x * x, x * y, y * y])
+    d2 = np.column_stack([x, y, np.ones_like(x)])
+    s1, s2, s3 = d1.T @ d1, d1.T @ d2, d2.T @ d2
+    try:
+        t = -np.linalg.solve(s3, s2.T)
+    except np.linalg.LinAlgError:
+        return None
+    m = s1 + s2 @ t
+    m = np.array([m[2] / 2, -m[1], m[0] / 2])
+    values, vectors = np.linalg.eig(m)
+    vectors = np.real(vectors)
+    condition = 4 * vectors[0] * vectors[2] - vectors[1] ** 2
+    if not np.any(condition > 0):
+        return None
+    a, b, c = vectors[:, np.argmax(condition > 0)]
+    d, e, f = t @ np.array([a, b, c])
+    det = b * b - 4 * a * c
+    if det >= 0:
+        return None
+    centre = np.array([(2 * c * d - b * e) / det, (2 * a * e - b * d) / det])
+    q = np.array([[a, b / 2], [b / 2, c]])
+    k = centre @ q @ centre - f                     # (p-c)^T Q (p-c) = k on the ellipse
+    if not np.isfinite(k) or k == 0:
+        return None
+    q = q / k
+    if np.any(np.linalg.eigvalsh(q) <= 0):
+        return None
+    return centre, q
+
+
+def crank_angle_track(rows: list[list], cycles: list[list]) -> dict | None:
+    """Measured crank angle for every frame from the ankle's path around the crank.
+
+    Seen from the side the ankle circles the crank axis; on camera that circle is
+    an ellipse. Fitting the ellipse and mapping it back to a circle gives the
+    ankle's angle around the axis in every frame (an affine view keeps the
+    angle's progression, so the frame's aspect ratio does not matter). The
+    angle is turned to run forward and offset so the mean lowest point (BDC)
+    is 180 deg, i.e. 0 deg = top dead centre of the tracked leg. The cycle
+    analysis pins each cycle's own BDC to 180 deg and uses this track only for
+    the progression in between, so the in-cycle speed is measured, not assumed.
+
+    Returns ``{"t", "angle", "bdc_sd_deg", "fit_rmse", "turn_sd_deg"}`` (angle
+    unwrapped, degrees) or None when the path is not a usable ellipse.
+    """
+    points = [(row[0], *row[4]["ankle"]) for row in rows if row[4] and "ankle" in row[4]]
+    if len(points) < 30 or len(cycles) < 2:
+        return None
+    t, x, y = (np.asarray(column, float) for column in zip(*points))
+    keep = np.ones(len(t), bool)
+    for _ in range(2):                              # refit once without outliers
+        fit = _fit_ellipse(x[keep], y[keep])
+        if fit is None:
+            return None
+        centre, q = fit
+        values, vectors = np.linalg.eigh(q)
+        root = vectors @ np.diag(np.sqrt(values)) @ vectors.T   # maps the ellipse to the unit circle
+        unit = (np.column_stack([x, y]) - centre) @ root
+        radius = np.hypot(unit[:, 0], unit[:, 1])
+        error = np.abs(radius - 1)
+        spread = np.median(error[keep]) * 1.4826 + 1e-6
+        keep = error <= max(.15, 4 * spread)
+    axes = 1 / np.sqrt(values)
+    if axes.max() / axes.min() > 5 or keep.mean() < .8:
+        return None
+    t = t[keep]
+    angle = np.degrees(np.unwrap(np.arctan2(unit[keep, 1], unit[keep, 0])))
+    if np.median(np.diff(angle)) < 0:               # make it run forward
+        angle = -angle
+    # Light smoothing (7 frames, ~0.23 s at 30 fps) inside each gap-free run
+    # removes single-frame keypoint jitter without bending the stroke.
+    breaks = np.flatnonzero(np.diff(t) > .3) + 1
+    for run in np.split(np.arange(len(t)), breaks):
+        if len(run) >= 7:
+            angle[run] = savgol_filter(angle[run], 7, 2)
+    bdc_times = np.array([cycle[0] for cycle in cycles] + [cycles[-1][1]], float)
+    at_bdc = np.interp(bdc_times, t, angle)
+    residual = np.angle(np.exp(1j * np.radians(at_bdc)))
+    offset = np.degrees(np.angle(np.mean(np.exp(1j * residual))))
+    spread_bdc = np.degrees(np.angle(np.exp(1j * (residual - np.radians(offset)))))
+    turns = np.diff(at_bdc)
+    if np.mean(np.abs(turns - 360) < 60) < .8:      # each cycle must be about one turn
+        return None
+    angle = angle - offset + 180
+    return {"t": [round(float(value), 4) for value in t],
+            "angle": [round(float(value), 2) for value in angle],
+            "bdc_sd_deg": round(float(np.std(spread_bdc)), 2),
+            "turn_sd_deg": round(float(np.std(turns)), 2),
+            "fit_rmse": round(float(np.sqrt(np.mean(error[keep] ** 2))), 4)}
 
 
 def bounded_cycle_data(rows: list[list], trace: dict, frame_height: int) -> dict:
@@ -229,7 +348,7 @@ def analyze_video_angles(video_path: Path, side: str = "R", max_samples: int = 9
 
     use_gpu = torch.cuda.is_available()
     inference_device = f"GPU: {torch.cuda.get_device_name(0)}" if use_gpu else "CPU"
-    detector = YOLO("yolo26n-pose.pt")
+    detector = YOLO(str(YOLO_MODEL) if YOLO_MODEL.is_file() else YOLO_MODEL.name)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise ValueError("無法讀取影片。")
@@ -294,5 +413,7 @@ def analyze_video_angles(video_path: Path, side: str = "R", max_samples: int = 9
     for row, speed in zip(rows, ankle_image_speeds(rows, frame_width, frame_height)):
         row.append(speed)
     trace = ankle_cycle_trace(rows, frame_height)
-    return {"side": side, "inference_device": inference_device,
-            **bounded_cycle_data(rows, trace, frame_height)}
+    result = {"side": side, "inference_device": inference_device,
+              **bounded_cycle_data(rows, trace, frame_height)}
+    result["crank"] = crank_angle_track(result["rows"], result["cycles"])
+    return result

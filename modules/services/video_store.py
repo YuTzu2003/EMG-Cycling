@@ -4,8 +4,10 @@ import json
 import logging
 import re
 import shutil
+import subprocess
 import time
 import unicodedata
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from modules.services.analysis_cache import session_directory
@@ -34,6 +36,129 @@ def _incoming_dir(test_id: str) -> Path:
 
 def _job_path(test_id: str, slot: str) -> Path:
     return _videos_dir(test_id) / f"{slot}.job.json"
+
+
+def _metadata_path(test_id: str, slot: str) -> Path:
+    return _videos_dir(test_id) / f"{slot}.capture.json"
+
+
+def capture_metadata(test_id: str, slot: str) -> dict:
+    path = _slot_path(test_id, slot)
+    if path is None:
+        return {}
+    try:
+        metadata = json.loads(_metadata_path(test_id, slot).read_text(encoding="utf-8"))
+        return metadata if metadata.get("source_name") == path.name else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cycle_report(test_id: str, slot: str, report: dict) -> None:
+    path = _slot_path(test_id, slot)
+    if path is None:
+        return
+    target = _videos_dir(test_id) / f"{slot}.cycle-report.json"
+    target.write_text(json.dumps({"source_name": path.name, "report": report},
+                                 ensure_ascii=False), encoding="utf-8")
+
+
+def _current_report(report):
+    """Drop EMG results made before cycles were measured in crank degrees.
+
+    Older reports used time-based cycle percent; keeping their cycles and
+    alignment lets them be recomputed in about a second without pose tracking.
+    """
+    settings = (report or {}).get("settings") or {} if isinstance(report, dict) else {}
+    if isinstance(report, dict) and report.get("profiles") and (
+            settings.get("angle_unit") != "deg" or settings.get("version", 1) < 3):
+        return {key: report[key] for key in ("video", "alignment") if key in report} | {"stale": True}
+    return report
+
+
+def load_cycle_report(test_id: str) -> dict | None:
+    newest: tuple[float, dict] | None = None
+    for slot in SLOTS:
+        path = _slot_path(test_id, slot)
+        if path is None:
+            continue
+        try:
+            report_path = _videos_dir(test_id) / f"{slot}.cycle-report.json"
+            data = json.loads(report_path.read_text(encoding="utf-8"))
+            if data.get("source_name") == path.name:
+                candidate = (report_path.stat().st_mtime, _current_report(data.get("report")))
+                # Only finished EMG analyses; a slot may hold just its video cycles.
+                if (isinstance(candidate[1], dict) and candidate[1].get("profiles")
+                        and (newest is None or candidate[0] > newest[0])):
+                    newest = candidate
+        except (OSError, ValueError):
+            continue
+    return newest[1] if newest else None
+
+
+def save_video_analysis(test_id: str, slot: str, result: dict) -> None:
+    """Keep the last pose/cycle analysis of a camera so the page can show it again."""
+    path = _slot_path(test_id, slot)
+    if path is None:
+        return
+    target = _videos_dir(test_id) / f"{slot}.video-analysis.json"
+    target.write_text(json.dumps({"source_name": path.name, "saved_at": time.time(), "result": result},
+                                 ensure_ascii=False), encoding="utf-8")
+
+
+def load_video_analysis(test_id: str, slot: str) -> dict | None:
+    """The saved analysis of one camera with its save time, if it still matches the stored video."""
+    path = _slot_path(test_id, slot)
+    if path is None:
+        return None
+    try:
+        data = json.loads((_videos_dir(test_id) / f"{slot}.video-analysis.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    result = data.get("result")
+    if data.get("source_name") != path.name or not isinstance(result, dict):
+        return None
+    return {**result, "saved_at": data.get("saved_at")}
+
+
+def load_slot_cycle_report(test_id: str, slot: str) -> dict | None:
+    """The saved cycle report of one camera, if it still matches the stored video."""
+    path = _slot_path(test_id, slot)
+    if path is None:
+        return None
+    try:
+        data = json.loads((_videos_dir(test_id) / f"{slot}.cycle-report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    report = _current_report(data.get("report"))
+    return report if data.get("source_name") == path.name and isinstance(report, dict) else None
+
+
+_CREATION_TIME = re.compile(r"^\s*creation_time\s*:\s*(\S+)\s*$", re.MULTILINE)
+
+
+def _original_creation_time(source: Path) -> float | None:
+    """Read creation time from the original container before transcode.
+
+    Uses ``ffmpeg -i`` (header dump on stderr) because the bundled
+    imageio-ffmpeg build ships without ffprobe. Only a coarse fallback for
+    EMG alignment: cameras usually store whole seconds of their own clock.
+    """
+    ffmpeg = video_transcode.find_ffmpeg()
+    if not ffmpeg:
+        return None
+    try:
+        process = subprocess.run([ffmpeg, "-hide_banner", "-i", str(source)], capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace", timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for value in _CREATION_TIME.findall(process.stderr or ""):
+        try:
+            instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if instant.tzinfo is not None and instant.year > 1971:
+            return instant.astimezone(timezone.utc).timestamp()
+    return None
 
 
 def _write_job(test_id: str, slot: str, **fields) -> None:
@@ -185,14 +310,16 @@ def save_upload(test_id: str, slot: str, file_storage) -> dict:
     source = incoming / f"{slot}.{stem}.{int(time.time()*1000):x}{suffix}"
     display = _display_name(web, slot)
     file_storage.save(str(source))
+    creation_epoch_s = _original_creation_time(source)
     _write_job(test_id, slot, state=STATE_PROCESSING, name=display)
-    _EXECUTOR.submit(_transcode_job, test_id, slot, source, web)
+    _EXECUTOR.submit(_transcode_job, test_id, slot, source, web, creation_epoch_s)
     logger.info("queued transcode %s for %s (%s)", web.name, test_id, slot)
     return {"slot": slot, "label": SLOT_LABELS[slot],
             "name": display, "state": STATE_PROCESSING, "size": 0}
 
 
-def _transcode_job(test_id: str, slot: str, source: Path, web: Path) -> None:
+def _transcode_job(test_id: str, slot: str, source: Path, web: Path,
+                   creation_epoch_s: float | None = None) -> None:
     try:
         video_transcode.make_web_playable(source, web)
     except Exception as exc:  # noqa: BLE001 - surface any failure to the user
@@ -212,6 +339,12 @@ def _transcode_job(test_id: str, slot: str, source: Path, web: Path) -> None:
                 old.unlink()
             except OSError:
                 logger.warning("舊影片檔暫時無法刪除：%s", old)
+    _metadata_path(test_id, slot).write_text(json.dumps({
+        "source_name": web.name, "creation_epoch_s": creation_epoch_s,
+    }), encoding="utf-8")
+    # A new recording (even with the same file name) invalidates every saved analysis.
+    (_videos_dir(test_id) / f"{slot}.cycle-report.json").unlink(missing_ok=True)
+    (_videos_dir(test_id) / f"{slot}.video-analysis.json").unlink(missing_ok=True)
     _clear_job(test_id, slot)
     logger.info("stored video %s for %s (%s)", web.name, test_id, slot)
 
@@ -229,6 +362,9 @@ def delete(test_id: str, slot: str) -> bool:
     try:
         _clear_analysis_clips(test_id, slot)
         path.unlink(missing_ok=True)
+        _metadata_path(test_id, slot).unlink(missing_ok=True)
+        (_videos_dir(test_id) / f"{slot}.cycle-report.json").unlink(missing_ok=True)
+        (_videos_dir(test_id) / f"{slot}.video-analysis.json").unlink(missing_ok=True)
     except OSError:
         logger.warning("影片檔案暫時無法刪除（可能正在播放）：%s", path)
     _clear_job(test_id, slot)

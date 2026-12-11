@@ -61,17 +61,6 @@ def loadMappings(path: Path) -> list[SensorMapping]:
     return [by_slot[slot] for slot in range(1, CHANNEL_COUNT + 1)]
 
 
-def saveMappings(path: Path, mappings: list[SensorMapping]) -> None:
-    records = [
-        {
-            "slot": mapping.slot,
-            "chinese_name": mapping.chinese_name,
-            "english_name": mapping.english_name,
-            "abbreviation": mapping.abbreviation,
-        }
-        for mapping in mappings
-    ]
-    path.write_text(json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def projectMappingPath() -> Path:
@@ -87,22 +76,7 @@ def _analysisOutputPath(emgPath: Path) -> Path:
     return emgPath.with_name(f"{emgPath.stem}_Analysis.json")
 
 
-def loadProjectMappings() -> list[SensorMapping]:
-    return loadMappings(projectMappingPath())
 
-def duplicateMappingSlots(mappings: list[SensorMapping],) -> dict[tuple[str, str], list[int]]:
-    locations: dict[tuple[str, str], list[int]] = {}
-    for mapping in mappings:
-        muscle = " ".join(mapping.english_name.casefold().split())
-        if not muscle or muscle == "unassigned":
-            continue
-        suffix = mapping.abbreviation.rsplit("-", 1)[-1].casefold()
-        side = suffix if suffix in {"r", "l"} else ""
-        locations.setdefault((muscle, side), []).append(mapping.slot)
-    return {location: slots
-        for location, slots in locations.items()
-        if len(slots) > 1
-    }
 
 
 def csvColumnNames(mappings: list[SensorMapping]) -> list[str]:

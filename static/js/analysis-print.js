@@ -72,10 +72,10 @@
     return frame;
   }
 
+  // Pages whose panel has a muscle picker get one report part per muscle.
   const variants = {
-    emg: 'envelope-muscle', angle_muscle: 'angle-detail-muscle',
-    angle_fatigue: 'angle-fatigue-muscle', angle_profiles: 'angle-profile-muscle',
-    angle_cycle8: 'angle-cycle-muscle',
+    emg: 'envelope-muscle', angle_muscle: 'cycle-detail-muscle', emg_fatigue: 'emg-fatigue-muscle',
+    angle_profiles: 'cycle-profile-muscle', angle_cycle8: 'cycle-cycle8-muscle',
   };
 
   async function build() {
@@ -84,7 +84,7 @@
       const frame = await loadFrame(page.url);
       try {
         const doc = frame.contentDocument;
-        const view = page.key.startsWith('angle_') ? 'angle' : page.key;
+        const view = page.key.startsWith('angle_') ? 'angle' : page.key.startsWith('emg_') ? 'emg' : page.key;
         const panel = doc.getElementById(`${view}-tab`);
         if (!panel) throw new Error(`${page.label}載入失敗，請確認網站連線後重試。`);
         if (doc.querySelector('.qt-chart') && !frame.contentWindow.echarts) throw new Error('圖表元件未載入，請確認網路後重試。');
@@ -116,10 +116,6 @@
             section.append(part);
           }
         } else {
-          const polar = doc.getElementById('angle-polar-muscle');
-          if (polar && [...polar.options].some(option => option.value === '')) {
-            polar.value = ''; polar.dispatchEvent(new frame.contentWindow.Event('change'));
-          }
           section.append(await snapshot(frame, panel));
         }
         output.append(section);
@@ -132,13 +128,14 @@
     progress.textContent = `已完成 ${pages.length} 項分析。可預覽後列印／另存為橫式 PDF。`;
     printButton.disabled = false;
   }
-  const muscleKey = `angle-muscle:${new URL(pages[0].url, location.href).pathname}`;
-  const originalMuscle = sessionStorage.getItem(muscleKey);
+  // Printing every muscle must not change the muscle the user had selected.
+  const muscleKey = `cycle-muscle:${new URL(pages[0].url, location.href).pathname}`;
+  const savedMuscle = sessionStorage.getItem(muscleKey);
   build().catch(error => {
     progress.textContent = `報告未完成：${error.message}`;
     progress.classList.add('text-danger');
   }).finally(() => {
-    if (originalMuscle === null) sessionStorage.removeItem(muscleKey);
-    else sessionStorage.setItem(muscleKey, originalMuscle);
+    if (savedMuscle === null) sessionStorage.removeItem(muscleKey);
+    else sessionStorage.setItem(muscleKey, savedMuscle);
   });
 })();

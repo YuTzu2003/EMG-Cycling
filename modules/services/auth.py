@@ -169,10 +169,6 @@ def authenticate(username: str, password: str) -> dict | None:
         return {"user_id": row[0], "username": row[1], "display_name": row[3], "role": row[4]}
 
 
-def user_count() -> int:
-    with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM app_user")
-        return cur.fetchone()[0]
 
 
 # --------------------------------------------------------------------------- #

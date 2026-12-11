@@ -16,18 +16,6 @@ from modules.services.analysis_cache import session_directory
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_TIMEZONE = ZoneInfo("Asia/Taipei")
 
-def format_local_datetime(value: datetime | str | None, empty: str = "—") -> str:
-    """Render an instant as concise Taiwan-local time for user-facing output."""
-    if isinstance(value, str):
-        try:
-            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            return empty
-    if not isinstance(value, datetime):
-        return empty
-    local = (value.replace(tzinfo=LOCAL_TIMEZONE) if value.tzinfo is None
-             else value.astimezone(LOCAL_TIMEZONE))
-    return local.strftime("%Y/%m/%d %H:%M")
 
 
 def format_local_datetime_seconds(value: datetime | str | None, empty: str = "") -> str:
@@ -374,28 +362,6 @@ def get_file(test_id: str, kind: str):
     return (path.name, path.read_bytes()) if path.is_file() else None
 
 
-def get_file_path(test_id: str, kind: str):
-    """Return the on-disk path of a stored source file without reading it.
-
-    Large binaries such as video must be streamed from disk (with HTTP Range
-    support) rather than loaded into memory the way ``get_file`` does.
-    """
-    with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT rel_path, original_filename FROM source_file "
-            "WHERE session_id = (SELECT session_id FROM session WHERE capture_id = %s) "
-            "AND kind = %s AND is_current ORDER BY revision DESC LIMIT 1",
-            (test_id, kind),
-        )
-        row = cur.fetchone()
-    if not row:
-        return None
-    path = (_source_root() / row[0]).resolve()
-    try:
-        path.relative_to(_source_root().resolve())
-    except ValueError:
-        return None
-    return (path, row[1] or path.name) if path.is_file() else None
 
 
 def delete(test_id: str) -> bool:

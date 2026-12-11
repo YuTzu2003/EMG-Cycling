@@ -1289,7 +1289,6 @@ details summary {
     color: var(--analysis-workbench-muted, #6b7280)
 }
 
-
 @media(max-width:767px) {
     .profile-grid {
         grid-template-columns: 1fr
@@ -1498,7 +1497,6 @@ details summary {
         flex-direction: column
     }
 }
-
 
 .analysis-tabs {
     border-bottom: 1px solid var(--line);
@@ -2489,40 +2487,6 @@ details summary {
     min-width: 160px
 }
 
-.angle-preview-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    padding: 2px 6px 12px
-}
-
-.angle-preview-header h3 {
-    margin: 0 0 4px;
-    font-size: 1rem;
-    color: var(--palette-6e6e73)
-}
-
-.angle-preview-header span {
-    font-size: .8rem;
-    color: var(--muted)
-}
-
-.angle-muscle-select {
-    width: min(320px, 100%)
-}
-
-@media(max-width:767px) {
-    .angle-preview-header {
-        align-items: flex-start;
-        flex-direction: column
-    }
-
-    .angle-muscle-select {
-        width: 100%
-    }
-}
-
 .test-overview-table {
     border: 1px solid var(--line);
     border-collapse: separate;
@@ -2664,11 +2628,6 @@ details summary {
 
 .angle-view-content .row .qt-chart+.qt-chart {
     margin-top: 0;
-}
-
-.angle-phase-input {
-    flex: 0 0 88px;
-    max-width: 88px;
 }
 
 .angle-polar-grid {

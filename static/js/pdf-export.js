@@ -9,21 +9,6 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     const params = new URLSearchParams(location.search);
-    // The standalone angle screen uses the same options with shorter names.
-    const angleForm = document.querySelector('.angle-settings-form');
-    if (angleForm) {
-      params.set('angle_settings', '1');
-      const names = {
-        automatic_range: 'angle_automatic_range', start_a: 'angle_start_a', start_b: 'angle_start_b',
-        end_a: 'angle_end_a', end_b: 'angle_end_b', auto_scale: 'angle_auto_scale', scale: 'angle_scale',
-        auto_offset: 'angle_auto_offset', offset_s: 'angle_offset_s'
-      };
-      for (const [name, target] of Object.entries(names)) {
-        const field = angleForm.elements.namedItem(name);
-        params.delete(target);
-        if (field && (field.type !== 'checkbox' || field.checked)) params.set(target, field.type === 'checkbox' ? 'on' : field.value);
-      }
-    }
     const fields = document.getElementById('pdf-export-settings');
     fields.replaceChildren();
     for (const [name, value] of params) {
@@ -58,9 +43,7 @@
     status.classList.remove('text-danger');
     status.textContent = '正在整理圖表與分頁，請稍候。';
     try {
-      const data = new FormData(form);
-      data.set('report_phase', sessionStorage.getItem(`angle-phase:${location.pathname}`) || '0');
-      const response = await fetch(form.action, { method: 'POST', body: data });
+      const response = await fetch(form.action, { method: 'POST', body: new FormData(form) });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.error || 'PDF 下載失敗，請稍後重試。');

@@ -4,6 +4,7 @@ import math
 import textwrap
 from collections import defaultdict
 from pathlib import Path
+import numpy as np
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
@@ -113,35 +114,54 @@ def _points(rows: list[dict], key: str) -> list[tuple[float, float]]:
     return points
 
 
-def _angle_profiles(pdf: PdfPages, profiles, font: FontProperties) -> None:
-    if not hasattr(profiles, 'groupby') or profiles.empty:
+def _video_phase_figures(pdf: PdfPages, profiles: list[dict], font: FontProperties) -> None:
+    """Heatmap and polar figures over crank angle (0 deg = TDC of the tracked leg)."""
+    all_rows = [row for row in profiles if row.get('phase') == 'all']
+    channels = sorted({row.get('channel') for row in all_rows if row.get('channel')})
+    if not channels:
         return
-    channels = list(profiles.groupby('channel', sort=True))
-    for start in range(0, len(channels), 4):
-        figure = _page('踩踏角度肌肉曲線' if start == 0 else '踩踏角度肌肉曲線（續）', font,
-                       landscape=True)
-        for index, (channel, data) in enumerate(channels[start:start + 4], 1):
-            axis = figure.add_subplot(2, 2, index)
-            for phase, label, color in [('start', '前段', '#34343a'), ('end', '後段', '#176b62')]:
-                subset = data[data['phase'] == phase].sort_values('angle_bin_center')
-                if not subset.empty:
-                    axis.plot(subset['angle_bin_center'], subset['mean_percent'],
-                              label=label, color=color, linewidth=1.6)
-            axis.set_title(_text(data['channel_label'].iloc[0] if 'channel_label' in data else channel),
-                           fontproperties=font, fontsize=10, loc='left')
-            axis.set_xlabel('角度', fontproperties=font, fontsize=8)
-            axis.set_ylabel('活化比例 %', fontproperties=font, fontsize=8)
-            axis.tick_params(labelsize=7)
-            axis.grid(color='#e6e6e9', linewidth=.6)
+    bins = sorted({float(row['angle_deg']) for row in all_rows})
+    matrix = np.full((len(channels), len(bins)), np.nan)
+    for row in all_rows:
+        if row.get('mean_percent') is not None:
+            matrix[channels.index(row['channel']), bins.index(float(row['angle_deg']))] = float(row['mean_percent'])
+    figure = _page('曲柄角度 EMG 熱圖', font)
+    axis = figure.add_subplot(111)
+    image = axis.imshow(matrix, aspect='auto', vmin=0, vmax=100, cmap='magma',
+                        extent=(0, 360, len(channels) - .5, -.5))
+    axis.set_yticks(range(len(channels)), channels, fontproperties=font)
+    axis.set_xlabel('曲柄角度 °（0 = 上死點，180 = 下死點）', fontproperties=font)
+    axis.set_xticks(range(0, 361, 45))
+    colorbar = figure.colorbar(image, ax=axis)
+    colorbar.set_label('自身峰值 %', fontproperties=font)
+    figure.subplots_adjust(left=.17, right=.9, bottom=.12, top=.83)
+    pdf.savefig(figure)
+    for offset in range(0, len(channels), 4):
+        figure = _page('曲柄角度 EMG 圓形圖', font)
+        for index, channel in enumerate(channels[offset:offset + 4], 1):
+            axis = figure.add_subplot(2, 2, index, projection='polar')
+            for phase, label, color in (('start', '前段', '#34343a'), ('end', '後段', '#176b62')):
+                curve = sorted((row for row in profiles if row.get('channel') == channel and row.get('phase') == phase
+                                and row.get('mean_percent') is not None), key=lambda row: row['angle_deg'])
+                if curve:
+                    theta = np.radians([float(row['angle_deg']) for row in curve])
+                    value = np.array([float(row['mean_percent']) for row in curve])
+                    axis.plot(np.r_[theta, theta[0]], np.r_[value, value[0]], color=color, label=label)
+            axis.set_title(channel, fontproperties=font, fontsize=9)
+            axis.set_theta_zero_location('N')
+            axis.set_theta_direction(-1)
+            axis.set_xticks(np.linspace(0, 2 * np.pi, 8, endpoint=False),
+                            [f'{value}°' for value in range(0, 360, 45)])
             if axis.lines:
-                axis.legend(prop=font, fontsize=7, loc='best')
-        figure.subplots_adjust(left=.08, right=.95, bottom=.09, top=.82, hspace=.47, wspace=.23)
+                axis.legend(prop=font, fontsize=6)
+        figure.subplots_adjust(left=.08, right=.95, bottom=.08, top=.82, hspace=.45, wspace=.3)
         pdf.savefig(figure)
 
 
 def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_summary=None,
                       pedal_performance=None, files: list[dict] | None = None,
-                      angle_result: dict | None = None, angle_error: str | None = None) -> bytes:
+                      angle_error: str | None = None,
+                      video_cycle_report: dict | None = None) -> bytes:
     """Create one PDF containing the available EMG, pedal, trainer and angle results."""
     font = _font()
     output = io.BytesIO()
@@ -230,28 +250,49 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
                      _number(row.get('power_w'), ' W'), _number(row.get('cadence_rpm'), ' rpm'))
                     for row in segments], font)
 
-        if angle_result:
-            _lines(pdf, '踩踏角度分析重點', [angle_result.get('overview') or '—'], font)
-            summary = angle_result.get('summary')
-            if hasattr(summary, 'to_dict'):
-                angle_rows = [(row.get('channel_label') or row.get('channel'),
-                               _number(row.get('rms_mv_start'), ' mV', 3), _number(row.get('rms_mv_end'), ' mV', 3),
-                               _number(row.get('rms_change_percent'), ' %'),
-                               _number(row.get('peak_angle_start'), '°', 0),
-                               _number(row.get('peak_angle_end'), '°', 0))
-                              for row in summary.to_dict('records')]
-                _table(pdf, '踩踏角度前後段', ['肌肉', '前段 RMS', '後段 RMS', '變化', '前段峰值', '後段峰值'],
-                       angle_rows, font, widths=[.3, .14, .14, .14, .14, .14])
-            _angle_profiles(pdf, angle_result.get('profiles'), font)
-            sync = angle_result.get('sync') or {}
-            _lines(pdf, '踩踏角度設定與同步', [
-                f"有效踩踏圈：{_text(sync.get('valid_cycles'))}",
-                f"角度標示：{_text(sync.get('angle_label'))}",
-                f"時間比例：{_number(sync.get('scale_used'), digits=5)}",
-                f"起點偏移：{_number(sync.get('offset_used_s'), ' 秒', 3)}",
+        if video_cycle_report:
+            alignment = video_cycle_report.get('alignment') or {}
+            sync = video_cycle_report.get('sync') or {}
+            methods = {'pedal_count': '以踏板圈數自動對齊', 'video_creation_time': '以影片建立時間粗略對齊', 'manual': '手動對齊'}
+            confidence = {'high': '高', 'medium': '中', 'low': '低', 'user': '手動'}
+            uncertainty = alignment.get('uncertainty_s')
+            measured = sync.get('angle_source') == 'measured'
+            _lines(pdf, '影片曲柄角度 EMG 分析', [
+                '曲柄角度 0–360°（0° = 追蹤側腳上死點）：' + (
+                    f"由影片量測，每圈最低點定為 180°，中間依腳踝繞曲柄的實際位置（最低點一致性 ±{_number(sync.get('crank_bdc_sd_deg'), '°', 0)}）。"
+                    if measured else '依時間比例估計（影片軌跡無法量測）。'),
+                f"完整週期：{_text(sync.get('valid_cycles'))}；EMG 實際取樣率：{_number(sync.get('fs_real_hz'), ' Hz', 2)}",
+                f"對齊：{methods.get(alignment.get('method'), _text(alignment.get('method')))}"
+                f"（可信度{confidence.get(alignment.get('confidence'), _text(alignment.get('confidence')))}"
+                + (f"，模型估計時間不確定度約 ±{uncertainty * 1000:.0f} ms，未經獨立同步訊號驗證" if isinstance(uncertainty, (int, float)) else '')
+                + ('，相鄰一圈仍可能錯配' if alignment.get('method') == 'pedal_count' and alignment.get('confidence') == 'medium' else '') + '）',
+                '活化區間：平均曲線高於「最低值 + 20% 振幅」的最長連續角度範圍。',
             ], font)
+            rows = video_cycle_report.get('summary') or []
+
+            def _window(row, suffix):
+                onset = _number(row.get(f'active_onset_deg{suffix}'), digits=0)
+                offset = _number(row.get(f'active_offset_deg{suffix}'), digits=0)
+                return '—' if '—' in (onset, offset) else f"{onset}°–{offset}°"
+
+            if rows:
+                _table(pdf, '影片週期肌肉比較',
+                       ['肌肉', '前段 RMS', '後段 RMS', 'RMS 變化', 'MDF 變化', '活化區間 前段', '活化區間 後段'],
+                       [(row.get('location_zh') or row.get('channel_label'),
+                         _number(row.get('rms_mv_start'), ' mV', 3),
+                         _number(row.get('rms_mv_end'), ' mV', 3),
+                         _number(row.get('rms_change_percent'), ' %', 2),
+                         _number(row.get('mdf_change_hz'), ' Hz', 2),
+                         _window(row, '_start'), _window(row, '_end')) for row in rows],
+                       font, widths=[.2, .12, .12, .12, .12, .16, .16])
+            cycle_rows = video_cycle_report.get('cycles') or []
+            _plot_pages(pdf, '影片週期 RMS',
+                        [(name, _points([row for row in cycle_rows if row.get('channel') == name], 'rms_mv'), '#176b62')
+                         for name in sorted({row.get('channel') for row in cycle_rows if row.get('channel')})],
+                        font, unit='mV')
+            _video_phase_figures(pdf, video_cycle_report.get('profiles') or [], font)
         else:
-            _lines(pdf, '踩踏角度分析', [angle_error or '此測試尚無足夠的原始 EMG 與踏板角度資料。'], font)
+            _lines(pdf, '影片週期 EMG 分析', [angle_error or '需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能加入影片週期分析。'], font)
 
         if analysis.get('warnings'):
             _lines(pdf, '資料品質提示', list(analysis['warnings']), font)

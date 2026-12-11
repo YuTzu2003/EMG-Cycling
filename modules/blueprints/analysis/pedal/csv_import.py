@@ -14,12 +14,6 @@ def _number(value: str | None) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def is_calibrated_angle_csv(path: Path) -> bool:
-    """Identify the calibrated angle format accepted by angle analysis."""
-    with path.open("r", newline="", encoding="utf-8-sig") as stream:
-        headers = next(csv.reader(stream), [])
-    return {"t_session_s", "right_pedal_deg", "left_pedal_deg",
-            "crank_revolutions", "pedaling"} <= set(headers)
 
 
 def load_pedal_csv(path: Path) -> list[dict]:

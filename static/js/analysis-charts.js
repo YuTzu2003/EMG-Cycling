@@ -80,34 +80,6 @@
 
   window.EmgCharts = {
     toolbox: chartToolbox,
-    timeSeries(id, series) {
-      const element = document.getElementById(id);
-      if (!element || !window.echarts || !series?.length) return;
-      const chart = echarts.init(element, null, { renderer: 'canvas' });
-      const option = base('EMG RMS 時序', chart);
-      option.xAxis = { type: 'value', name: '秒', nameLocation: 'middle', nameGap: 30 };
-      option.yAxis = { type: 'value', name: 'mV' };
-      option.series = series.map((item, index) => ({
-        name: item.name, type: 'line', showSymbol: false, smooth: true,
-        lineStyle: { width: 2, color: palette[index % palette.length] }, data: item.data,
-      }));
-      chart.setOption(option);
-      bindResize(chart);
-    },
-    telemetry(id, series, title, unit) {
-      const element = document.getElementById(id);
-      if (!element || !window.echarts || !series?.length) return;
-      const chart = echarts.init(element, null, { renderer: 'canvas' });
-      const option = base(title, chart);
-      option.xAxis = { type: 'value', name: '秒', nameLocation: 'middle', nameGap: 30 };
-      option.yAxis = { type: 'value', name: unit };
-      option.series = series.map((item, index) => ({
-        name: item.name, type: 'line', showSymbol: false, smooth: true,
-        lineStyle: { width: 2, color: palette[index % palette.length] }, data: item.data,
-      }));
-      chart.setOption(option);
-      bindResize(chart);
-    },
     pedalSeries(id, series, unit, average, maximum, color, scatter = false) {
       const element = document.getElementById(id);
       if (!element || !window.echarts || !series?.length) return;
@@ -214,34 +186,6 @@
           ? { show: true, top: 40, left: 'center', data: ['原始波形', 'RMS 包絡'] }
           : undefined;
         if (!hasRaw) delete option.legend;
-        chart.setOption(option, true);
-      };
-      select.addEventListener('change', draw);
-      draw();
-      bindResize(chart);
-    },
-    angleProfiles(id, selectId, profiles) {
-      const element = document.getElementById(id);
-      const select = document.getElementById(selectId);
-      if (!element || !select || !window.echarts || !profiles?.length) return;
-      const chart = echarts.init(element, null, { renderer: 'canvas' });
-      const draw = () => {
-        const item = profiles.find(value => value.slot === select.value) || profiles[0];
-        const option = base('肌肉角度曲線', chart);
-        option.legend = { show: true, top: 48, left: 'center' };
-        option.grid = { left: 56, right: 24, top: 84, bottom: 78 };
-        option.xAxis = { type: 'value', name: '踩踏角度（°）', min: 0, max: 360, nameLocation: 'middle', nameGap: 30 };
-        option.yAxis = { type: 'value', name: 'RMS mV' };
-        option.series = [
-          {
-            name: '前段', type: 'line', smooth: true, showSymbol: false,
-            lineStyle: { width: 2, color: '#1684d7' }, data: item.early
-          },
-          {
-            name: '後段', type: 'line', smooth: true, showSymbol: false,
-            lineStyle: { width: 2, color: '#d13438' }, data: item.late
-          },
-        ];
         chart.setOption(option, true);
       };
       select.addEventListener('change', draw);

@@ -1,5 +1,4 @@
 from __future__ import annotations
-import json
 import os
 from threading import BoundedSemaphore
 from flask import Flask
@@ -8,7 +7,7 @@ _render_slots = BoundedSemaphore(2)
 _ORIGIN = "https://report.internal"
 
 
-def render_pdf(app: Flask, report_path: str, *, session_cookie: str | None = None, phase: int = 0) -> bytes:
+def render_pdf(app: Flask, report_path: str, *, session_cookie: str | None = None) -> bytes:
     """Serve local report requests through Flask, independent of public host/port.
 
     Only the fixed synthetic origin is intercepted. A separate client carries
@@ -40,7 +39,6 @@ def render_pdf(app: Flask, report_path: str, *, session_cookie: str | None = Non
             try:
                 context = browser.new_context(viewport={"width": 1100, "height": 900}, service_workers="block")
                 context.route(_ORIGIN + "/**", serve_local)
-                context.add_init_script("sessionStorage.setItem('angle-phase:' + location.pathname, " + json.dumps(str(phase)) + ");")
                 page = context.new_page()
                 page.goto(_ORIGIN + report_path, timeout=180_000, wait_until="load")
                 page.wait_for_function("""() => document.getElementById('report-print')?.disabled === false

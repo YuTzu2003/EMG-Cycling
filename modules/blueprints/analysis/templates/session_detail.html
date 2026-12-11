@@ -127,9 +127,7 @@
       </ul>
       <div class="analysis-page-actions analysis-page-actions-right">
         <div class="analysis-action-buttons"><a class="btn btn-secondary"
-            href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">返回</a><button
-            class="btn btn-primary" type="button" data-bs-toggle="modal"
-            data-bs-target="#detail-angle-settings">角度分析設定</button><button class="btn btn-primary" type="button"
+            href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">返回</a><button class="btn btn-primary" type="button"
             data-bs-toggle="modal" data-bs-target="#raw-data-import">匯入原始資料</button><a class="btn btn-dark"
             href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
           <form method="post" action="{{ url_for('analysis.delete_session', session_id=record.session_id) }}"
@@ -228,14 +226,22 @@
       {% if selected_view == 'emg' %}
       <section class="tab-pane analysis-pane is-active" id="emg-tab">
         <nav class="angle-view-nav mb-3" aria-label="肌電分析項目">
-          <a class="angle-view-link {{ 'active' if emg_section != 'features' else '' }}"
-            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section='overview') }}{{ angle_query_suffix }}">肌電RMS</a>
-          <a class="angle-view-link {{ 'active' if emg_section == 'features' else '' }}"
-            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section='features') }}{{ angle_query_suffix }}">肌電特徵</a>
+          {% for key, label in [('overview', '肌電 RMS'), ('features', '肌電特徵與疲勞')] %}
+          <a class="angle-view-link {{ 'active' if emg_section == key else '' }}"
+            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section=key) }}{{ angle_query_suffix }}">{{ label }}</a>
+          {% endfor %}
         </nav>
         {% if emg_section == 'features' %}
         {% if feature_report_html %}
           {{ feature_report_html }}
+          {% if emg_fatigue %}
+          <section class="feature-section emg-fatigue-section">
+            <header class="feature-section-header"><div><p class="feature-eyebrow">時間變化</p><h3>RMS 與 MDF 疲勞趨勢</h3></div>
+              <p>選擇肌肉並比較左右側；只使用 EMG，不需要影片或踏板。</p></header>
+            <p class="text-secondary small mb-3">RMS 以每秒資料做 9 秒移動平均；MDF 取 RMS 高於該肌肉中位數的時段，每 10 秒平均一點。圖上的變化率為每分鐘回歸斜率。{% if emg_fatigue.timebase == 'clock_epoch_s' %}時間已用電腦時鐘校正（實際取樣率 {{ '%.2f'|format(emg_fatigue.fs_real_hz) }} Hz）。{% endif %}</p>
+            <div class="emg-fatigue" data-fatigue='{{ emg_fatigue|tojson }}'></div>
+          </section>
+          {% elif fatigue_error %}<div class="surface empty mt-3">時間曲線無法顯示：{{ fatigue_error }}</div>{% endif %}
         {% else %}
           <div class="surface empty">{{ feature_error or '此測試沒有可分析的原始 EMG 資料。' }}</div>
         {% endif %}
@@ -344,193 +350,25 @@
       <section class="tab-pane analysis-pane is-active" id="angle-tab">
         <section class="surface form-panel angle-view-content {{ 'angle-view-content--fatigue' if angle_section == 'fatigue' else '' }}"
           data-section-title="{{ dict(angle_sections)[angle_section] }}">
-          {% if not angle_result %}
+          {% if video_cycle_report %}
+          <div class="video-cycle-combined" data-section="{{ angle_section }}" data-report='{{ video_cycle_report|tojson }}'></div>
+          {% else %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
-            <p class="fw-semibold mb-2">等待原始資料以完成分析</p>
-            <p class="text-secondary mb-0">{% if angle_error %}{{ angle_error }}{% else %}這筆測試尚未保存原始 EMG
-              與踏板曲柄事件或角度資料。此位置會顯示
-              Qt 對應的「{{ dict(angle_sections)[angle_section] }}」分析結果。{% endif %}</p>
+            <p class="fw-semibold mb-2">需要影片踩踏週期才能顯示分析</p>
+            <p class="text-secondary mb-0">{{ angle_error or '請先在影片頁上傳側面影片，完成踩踏週期偵測與 EMG 對齊；完成後這裡會以影片量測的曲柄角度（0° = 上死點）顯示分析。' }}</p>
           </div>
-          {% elif angle_section == 'overview' %}
-          <p class="preserve-lines mb-0">{{ angle_result.overview }}</p>
-          {% elif angle_section == 'muscle' %}
-          <div class="angle-chart-controls"><label for="angle-detail-muscle">查看肌肉</label><select
-              id="angle-detail-muscle" class="form-select"></select></div>
-          <div id="angle-detail-chart" class="qt-chart qt-chart-large"></div>
-          <p id="angle-detail-label" class="text-secondary mt-3"></p>
-          <p class="text-secondary small mb-0">藍線＝前段，紅線＝後段；垂直虛線＝各段峰值相位。肌電訊號強度不等於施力大小。</p>
-          {% elif angle_section == 'fatigue' %}
-          <div class="angle-fatigue-chart-grid">
-            <article class="surface analysis-chart-card angle-fatigue-card">
-              <div class="angle-chart-scroll">
-                <div id="angle-rms-change" class="qt-chart qt-chart-large"></div>
-              </div>
-            </article>
-            <article class="surface analysis-chart-card angle-fatigue-card">
-              <div class="angle-chart-scroll">
-                <div id="angle-mdf-change" class="qt-chart qt-chart-large"></div>
-              </div>
-            </article>
-          </div>
-          <div class="angle-trend-divider" aria-hidden="true"></div>
-          <div class="angle-chart-controls">
-            <label for="angle-fatigue-muscle">肌肉</label>
-            <select id="angle-fatigue-muscle" class="form-select form-select-sm"></select>
-            <label for="angle-fatigue-mode" class="ms-2">RMS 單位</label>
-            <select id="angle-fatigue-mode" class="form-select form-select-sm">
-              <option value="absolute">絕對 (mV)</option>
-              <option value="normalized">相對自身峰值 (%)</option>
-            </select>
-          </div>
-          <div class="angle-fatigue-chart-grid">
-            <article class="surface analysis-chart-card angle-fatigue-card">
-              <div id="angle-fatigue-rms" class="qt-chart qt-chart-large"></div>
-            </article>
-            <article class="surface analysis-chart-card angle-fatigue-card">
-              <div id="angle-fatigue-mdf" class="qt-chart qt-chart-large"></div>
-            </article>
-          </div>
-          {% elif angle_section == 'phase' %}
-          <div class="angle-chart-controls"><label for="angle-phase-input">查看踩踏相位</label><input id="angle-phase-input"
-              class="form-control angle-phase-input" type="number" min="0" max="359" step="15" value="0"><span>°</span>
-          </div>
-          <div class="angle-chart-scroll">
-            <div id="angle-phase-chart" class="qt-chart qt-chart-large"></div>
-          </div>
-          <p id="angle-phase-description" class="text-secondary mt-3"></p>
-          <p class="text-secondary small mb-0">每條肌肉各自正規化；百分比用於比較該肌肉在不同相位的訊號，不代表實際出力或跨肌肉力量。</p>
-          {% elif angle_section == 'heatmap' %}
-          <div class="angle-chart-scroll">
-            <div id="angle-heatmap-chart" class="qt-chart qt-chart-large"></div>
-          </div>
-          {% elif angle_section == 'profiles' %}
-          <div class="angle-chart-controls"><label for="angle-profile-muscle">肌肉</label><select
-              id="angle-profile-muscle" class="form-select"></select></div>
-          <div class="row g-3">
-            <div class="col-lg-6">
-              <div id="angle-profile-left" class="qt-chart qt-chart-large"></div>
-            </div>
-            <div class="col-lg-6">
-              <div id="angle-profile-right" class="qt-chart qt-chart-large"></div>
-            </div>
-          </div>
-          <p class="text-secondary small mt-3 mb-0">每個肌肉的左、右腳並排；藍線為前段、紅線為後段。</p>
-          {% elif angle_section == 'polar' %}
-          <div class="angle-chart-controls"><label for="angle-polar-muscle">肌肉</label><select id="angle-polar-muscle"
-              class="form-select"></select></div>
-          <div id="angle-polar-grid" class="angle-polar-grid"></div>
-          <p class="text-secondary small mt-3 mb-0">0° 位於正上方，角度順時針增加；半徑是各肌肉自身相對活化（%）。藍線為前段，紅線為後段。</p>
-          {% elif angle_section == 'cycle8' %}
-          <div class="angle-chart-controls"><label for="angle-cycle-muscle">肌肉</label><select id="angle-cycle-muscle"
-              class="form-select"></select><label for="angle-cycle-angle">踩踏角度</label><select id="angle-cycle-angle"
-              class="form-select">
-              <option value="">全部角度</option>{% for degree in range(0, 360, 45) %}<option value="{{ degree }}">{{ degree
-                }}°
-              </option>{% endfor %}
-            </select></div>
-          <div class="row g-3">
-            <div class="col-lg-6">
-              <div id="angle-cycle-left" class="qt-chart qt-chart-large"></div>
-            </div>
-            <div class="col-lg-6">
-              <div id="angle-cycle-right" class="qt-chart qt-chart-large"></div>
-            </div>
-          </div>
-          <p class="text-secondary small mt-3 mb-0">可選擇單一角度來比較左、右腳逐圈變化；「全部角度」顯示 0°、45°、90°…315°。已以 5
-            圈移動平均平滑，淡藍為前段、淡紅為後段。</p>
           {% endif %}
         </section>
       </section>
       {% endif %}
-      <div class="modal fade" id="detail-angle-settings" tabindex="-1" aria-labelledby="detail-angle-settings-title"
-        aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-scrollable">
-          <form method="get" action="{{ url_for('analysis.session_detail', session_id=record.session_id) }}"
-            class="modal-content">
-            <input type="hidden" name="view" value="combined"><input type="hidden" name="angle_settings" value="1"><input
-              type="hidden" name="ftp_w" value="{{ ftp_w }}">
-            <div class="modal-header">
-              <div>
-                <h2 class="modal-title fs-5" id="detail-angle-settings-title">踩踏角度分析設定</h2>
-                <p class="text-secondary small mb-0">操作與 Qt 版相同；儲存並套用後立即重新分析。</p>
-              </div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
-            </div>
-            <div class="modal-body qt-angle-settings">
-              <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" role="switch"
-                  id="detail-auto-range" name="angle_automatic_range" {% if request.args.get('angle_settings') !='1' or
-                  request.args.get('angle_automatic_range')=='on' %}checked{% endif %}><label class="form-check-label"
-                  for="detail-auto-range">自動選取前後段比較時間</label>
-                <div class="form-text">依 EMG 與踏板共同資料長度，從第 5 秒起對半切為前半、後半兩段比較。</div>
-              </div>
-              <div class="row g-3 mb-3">
-                <div class="col-md-6"><label class="form-label">前段比較時間 / 秒</label>
-                  <div class="input-group"><input class="form-control" type="number" name="angle_start_a"
-                      value="{{ request.args.get('angle_start_a', (angle_result.settings.start[0] if angle_result else (angle_default_window.start_a if angle_default_window else 5))) }}"
-                      step="0.1"><span class="input-group-text">至</span><input class="form-control" type="number"
-                      name="angle_start_b"
-                      value="{{ request.args.get('angle_start_b', (angle_result.settings.start[1] if angle_result else (angle_default_window.start_b if angle_default_window else 65))) }}"
-                      step="0.1"></div>
-                </div>
-                <div class="col-md-6"><label class="form-label">後段比較時間 / 秒</label>
-                  <div class="input-group"><input class="form-control" type="number" name="angle_end_a"
-                      value="{{ request.args.get('angle_end_a', (angle_result.settings.end[0] if angle_result else (angle_default_window.end_a if angle_default_window else 240))) }}"
-                      step="0.1"><span class="input-group-text">至</span><input class="form-control" type="number"
-                      name="angle_end_b"
-                      value="{{ request.args.get('angle_end_b', (angle_result.settings.end[1] if angle_result else (angle_default_window.end_b if angle_default_window else 300))) }}"
-                      step="0.1"></div>
-                </div>
-              </div>
-              <div class="row g-3 align-items-stretch mb-3">
-                <div class="col-md-6">
-                  <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch"
-                      id="detail-auto-scale" name="angle_auto_scale" {% if request.args.get('angle_settings') !='1' or
-                      request.args.get('angle_auto_scale')=='on' %}checked{% endif %}><label class="form-check-label"
-                      for="detail-auto-scale">自動估算 EMG 時鐘比例</label>
-                    <div class="form-text">使用 EMG 與踏板 CSV 的時間戳，不需要額外校正角度資料。</div>
-                  </div>
-                </div>
-                <div class="col-md-6"><label class="form-label mb-1" for="detail-angle-scale">手動時間比例</label><input
-                    id="detail-angle-scale" class="form-control" type="number" name="angle_scale" min="0.8" max="1.2"
-                    step="0.00001" value="{{ request.args.get('angle_scale', '1') }}">
-                  <div class="form-text">可輸入範圍 0.8–1.2。{% if angle_result and angle_result.sync %}本次使用比例 <strong>{{
-                      '%.5f'|format(angle_result.sync.scale) }}</strong>（{{ angle_result.sync.state }}）。{% endif %}
-                  </div>
-                </div>
-                <div class="col-md-6">
-                  <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch"
-                      id="detail-auto-offset" name="angle_auto_offset" {% if request.args.get('angle_settings') !='1' or
-                      request.args.get('angle_auto_offset')=='on' %}checked{% endif %}><label class="form-check-label"
-                      for="detail-auto-offset">自動估算起點偏移</label>
-                    <div class="form-text">依角度資料估計 EMG 與踏板時間起點差異。</div>
-                  </div>
-                </div>
-                <div class="col-md-6"><label class="form-label mb-1" for="detail-angle-offset">手動起點偏移 / 秒</label><input
-                    id="detail-angle-offset" class="form-control" type="number" name="angle_offset_s" min="-30" max="30"
-                    step="0.001" value="{{ request.args.get('angle_offset_s', '0') }}">
-                  <div class="form-text">關閉自動估算後，可輸入已量測的偏移值。{% if angle_result and angle_result.sync %}本次使用起點偏移
-                    <strong>{{ '%+.3f'|format(angle_result.sync.offset_s) }}</strong> 秒。{% endif %}</div>
-                </div>
-                <div class="col-md-6"><label class="form-label mb-1" for="detail-crank-angle">曲柄事件角度 / 度（0°＝上死點 TDC）</label><input
-                    id="detail-crank-angle" class="form-control" type="number" name="angle_crank_event_deg" min="0" max="359.9"
-                    step="0.1" value="{{ request.args.get('angle_crank_event_deg', '17.6') }}">
-                  <div class="form-text">曲柄計數器觸發時的踏板角度；可手動輸入量測值，將相對相位轉成踏板角度。{% if angle_result and angle_result.sync and angle_result.sync.crank_event_angle_deg %}本次使用
-                    <strong>{{ '%.1f'|format(angle_result.sync.crank_event_angle_deg) }}°</strong>。{% endif %}</div>
-                </div>
-              </div>
-            </div>
-            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary"
-                data-bs-dismiss="modal">取消</button><button type="submit" class="btn btn-dark">儲存並套用</button></div>
-          </form>
-        </div>
-      </div>
       {% if selected_view == 'combined' and angle_section == 'cycle' %}
       <section class="tab-pane analysis-pane is-active" id="cycle-tab">
-        <p class="text-secondary small mb-3">以每一圈曲柄旋轉為單位的踏板 + EMG 分析，<strong>不依賴絕對踏板角度或上死點（TDC）</strong>，
-          相位以曲柄計數事件為 0%，僅表示「一圈中的相對階段」。</p>
+        <p class="text-secondary small mb-3">以影片偵測到的每一圈（腳踝最低點到下一次最低點）為單位的 EMG 分析，和其他分頁用同一組週期。</p>
         {% if cycle_report_html %}
           {{ cycle_report_html }}
+          <div class="video-cycle-combined" data-section="cycle" data-report='{{ video_cycle_report|tojson }}'></div>
         {% else %}
-          <div class="surface empty">{{ cycle_error or '此測試沒有可做逐圈分析的原始 EMG 與踏板資料。' }}</div>
+          <div class="surface empty">{{ cycle_error or '需要先在影片頁完成踩踏週期偵測與 EMG 對齊。' }}</div>
         {% endif %}
       </section>
       {% endif %}
@@ -651,10 +489,21 @@
                   <label>側面影片 <select class="form-select form-select-sm video-joint-source">
                     {% for kind, label in [('video1', '攝影機 1'), ('video2', '攝影機 2')] %}
                     {% if session_videos.get(kind) and session_videos.get(kind).state == 'ready' %}
-                    <option value="{{ kind }}" data-analysis-url="{{ url_for('analysis.video_joint_angles', session_id=record.session_id, kind=kind) }}" data-video-url="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}">{{ label }}：{{ session_videos[kind].name }}</option>
+                    <option value="{{ kind }}" data-analysis-url="{{ url_for('analysis.video_joint_angles', session_id=record.session_id, kind=kind) }}" data-align-url="{{ url_for('analysis.video_emg_align', session_id=record.session_id, kind=kind) }}" data-saved-url="{{ url_for('analysis.saved_video_analysis', session_id=record.session_id, kind=kind) }}" data-video-url="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}">{{ label }}：{{ session_videos[kind].name }}</option>
                     {% endif %}{% endfor %}
                   </select></label>
                   <label>分析側別 <select class="form-select form-select-sm video-joint-side"><option value="R">右腳</option><option value="L">左腳</option></select></label>
+                  <p class="video-emg-alignment text-secondary small" role="status">分析影片時會自動與 EMG、踏板對齊。</p>
+                  <details class="video-emg-adjust small">
+                    <summary>對齊微調（通常不需要）</summary>
+                    <label>影片裁切起點對應的 EMG 秒數 <input class="form-control form-control-sm video-emg-anchor" type="number" step="0.001" placeholder="自動"></label>
+                    <div class="video-emg-adjust-actions">
+                      <button type="button" class="btn btn-outline-secondary btn-sm" data-anchor-shift="-1">提早一圈</button>
+                      <button type="button" class="btn btn-outline-secondary btn-sm" data-anchor-shift="1">延後一圈</button>
+                      <button type="button" class="btn btn-outline-dark btn-sm" data-anchor-apply>套用</button>
+                      <button type="button" class="btn btn-link btn-sm" data-anchor-auto>恢復自動</button>
+                    </div>
+                  </details>
                   <div class="video-analysis-actions">
                     <button type="button" class="btn btn-outline-dark btn-sm video-patient-select">框選病人</button>
                     <button type="button" class="btn btn-dark btn-sm video-joint-run">分析影片</button>
@@ -671,9 +520,17 @@
               <div class="qt-chart video-ankle-chart" role="img" aria-label="踝點垂直軌跡與踩踏週期最低點"></div>
             </div>
             <div class="video-posture-summary"></div>
+            <section class="surface form-panel video-emg-report" aria-label="影片週期 EMG 分析">
+              <h4>影片週期 EMG 分析</h4>
+              <p>以所選側腳踝繞曲柄的軌跡量測曲柄角度：每圈最低點 = 180°，0° = 該腳上死點；所有肌肉都用這個角度表示。</p>
+              <div class="video-emg-message text-secondary">需要影片與 EMG 對齊後才能分析。</div>
+              <div class="video-emg-table"></div>
+              <div class="qt-chart video-emg-heatmap" style="height:360px"></div>
+              <div class="qt-chart video-emg-polar" style="height:360px"></div>
+            </section>
           </section>
           {% endif %}
-          <script src="{{ url_for('static', filename='js/video-joint-angles.js', v='18') }}"></script>
+          <script src="{{ url_for('static', filename='js/video-joint-angles.js', v='30') }}"></script>
 
           <script>
             (function () {
@@ -750,38 +607,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/qt-angle-report.js', v='20261209-chart-titles-3') }}"></script>
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if angle_chart_payload %}
-<script id="angle-chart-data" type="application/json">{{ angle_chart_payload|tojson }}</script>{% endif %}
-<script>
-  const angleSettingModal = document.getElementById('detail-angle-settings');
-  if (angleSettingModal) {
-    // Qt fixes these two analysis constants at 24 bins and the 99th percentile.
-    angleSettingModal.querySelectorAll('[name="angle_bins"], [name="angle_percentile"]').forEach((field) => {
-      field.closest('.col-md-3')?.remove();
-    });
-    const autoRange = angleSettingModal.querySelector('[name="angle_automatic_range"]');
-    const autoScale = angleSettingModal.querySelector('[name="angle_auto_scale"]');
-    const autoOffset = angleSettingModal.querySelector('[name="angle_auto_offset"]');
-    const rangeFields = angleSettingModal.querySelectorAll('[name="angle_start_a"], [name="angle_start_b"], [name="angle_end_a"], [name="angle_end_b"]');
-    const scaleField = angleSettingModal.querySelector('[name="angle_scale"]');
-    const offsetField = angleSettingModal.querySelector('[name="angle_offset_s"]');
-    const updateQtSettingState = () => {
-      rangeFields.forEach((field) => { field.disabled = autoRange.checked; });
-      scaleField.disabled = autoScale.checked;
-      offsetField.disabled = autoOffset.checked;
-    };
-    [autoRange, autoScale, autoOffset].forEach((control) => control.addEventListener('change', updateQtSettingState));
-    // Disabled controls are normally omitted from a GET form.  Keep their
-    // current values in the resulting URL as well, so every subsequent
-    // report-tab link can faithfully retain this exact configuration.
-    angleSettingModal.querySelector('form').addEventListener('submit', () => {
-      rangeFields.forEach((field) => { field.disabled = false; });
-      scaleField.disabled = false;
-      offsetField.disabled = false;
-    });
-    updateQtSettingState();
-  }
-</script>
+{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='5') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='14') }}"></script>{% endif %}
 {% endblock %}
