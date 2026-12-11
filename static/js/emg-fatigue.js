@@ -46,7 +46,7 @@
   data.channels.forEach(channel => {
     const key = channel.muscle || channel.channel;
     const group = groups.get(key) || { key, label: channel.label.replace(/^[左右]/, ''), channels: [] };
-    if (channel.muscle) group.label = `${channel.label.replace(/^[左右]/, '')} (${channel.muscle})`;
+    if (channel.muscle) group.label = channel.label.replace(/^[左右]/, '');
     group.channels.push(channel); groups.set(key, group);
   });
   const order = key => (PREFERRED.indexOf(key) < 0 ? 99 : PREFERRED.indexOf(key));
@@ -67,22 +67,48 @@
   const modeControl = select('emg-fatigue-mode', 'RMS 單位', [['mv', 'mV（原始振幅）'], ['pct', '%（相對開始 30 秒）']]);
   const boxes = ['rms', 'mdf'].map(name => {
     const node = document.createElement('div');
-    node.id = `emg-fatigue-${name}`; node.className = 'qt-chart'; node.style.height = '420px';
+    node.id = `emg-fatigue-${name}`; node.className = 'qt-chart emg-fatigue-timeline-chart';
     return node;
+  });
+  const rateNotes = boxes.map(() => {
+    const note = document.createElement('div');
+    note.className = 'emg-fatigue-rate-note';
+    note.setAttribute('aria-live', 'polite');
+    return note;
+  });
+  const timelinePanels = boxes.map((chart, index) => {
+    const panel = document.createElement('div');
+    panel.className = 'emg-fatigue-timeline-panel';
+    panel.append(chart, rateNotes[index]);
+    return panel;
   });
   // 前後段變化: first third vs last third of the recording, every muscle, L/R.
   const changeRow = document.createElement('div');
-  changeRow.className = 'row g-3 mb-3';
+  changeRow.className = 'row g-3';
   const changeBoxes = ['rms', 'mdf'].map(name => {
-    const column = document.createElement('div'); column.className = 'col-lg-6';
+    const column = document.createElement('div'); column.className = 'col-xxl-6';
     const node = document.createElement('div');
-    node.id = `emg-change-${name}`; node.className = 'qt-chart'; node.style.height = '380px';
+    node.id = `emg-change-${name}`; node.className = 'qt-chart emg-fatigue-change-chart';
     column.append(node); changeRow.append(column);
     return node;
   });
   const windowNote = document.createElement('p');
-  windowNote.className = 'text-secondary small mb-2';
-  root.replaceChildren(windowNote, changeRow, controls, ...boxes);
+  windowNote.className = 'emg-fatigue-window-note';
+  const group = (title, className, ...children) => {
+    const section = document.createElement('section');
+    section.className = className;
+    const header = document.createElement('header');
+    header.className = 'emg-fatigue-card-header';
+    const heading = document.createElement('h4');
+    heading.textContent = title;
+    header.append(heading);
+    section.append(header, ...children);
+    return section;
+  };
+  const timeline = group('疲勞趨勢', 'surface analysis-chart-card emg-fatigue-timeline', ...timelinePanels);
+  const comparison = group('前後段肌肉變化', 'surface analysis-chart-card emg-fatigue-comparison', windowNote, changeRow);
+  timeline.querySelector('.emg-fatigue-card-header').append(controls);
+  root.replaceChildren(timeline, comparison);
   const changeCharts = changeBoxes.map(node => echarts.init(node));
   const charts = boxes.map(node => echarts.init(node));
   if (window.ResizeObserver) new ResizeObserver(() => [...changeCharts, ...charts].forEach(chart => chart.resize())).observe(root);
@@ -101,7 +127,7 @@
       if (start == null || end == null) return null;
       return kind === 'rms' ? (start ? 100 * (end / start - 1) : null) : end - start;
     };
-    const labels = muscles.map(group => group.label.replace(' (', '\n('));
+    const labels = muscles.map(group => group.label);
     [['rms', '各肌肉前後段 RMS 變化（%）', '%'], ['mdf', '各肌肉前後段 MDF 變化（Hz）', 'Hz']].forEach(([kind, title, unit], position) => {
       const chart = changeCharts[position];
       chart.setOption({
@@ -127,7 +153,7 @@
     const group = groups.get(muscleControl.value);
     if (!group) return;
     const percent = modeControl.value === 'pct';
-    [['rms', charts[0]], ['mdf', charts[1]]].forEach(([kind, chart]) => {
+    [['rms', charts[0]], ['mdf', charts[1]]].forEach(([kind, chart], position) => {
       const unit = kind === 'mdf' ? 'Hz' : percent ? '%' : 'mV';
       const digits = unit === 'mV' ? 3 : 2;
       const rates = [];
@@ -151,16 +177,13 @@
           lineStyle: { color, width: 2 }, itemStyle: { color }, data: points };
       }));
       const title = `疲勞變化（${kind === 'mdf' ? 'MDF 中位頻率' : 'RMS 振幅'}）：${group.label}`;
+      rateNotes[position].textContent = rates.length ? `每分鐘變化率：${rates.join('、')}` : '';
       chart.setOption({
         title: { text: title, left: 'center' }, toolbox: window.EmgCharts?.toolbox(chart, title) || {},
         tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(digits)} ${unit}` },
         legend: { top: 34 }, grid: { left: 65, right: 24, top: 72, bottom: 60, containLabel: true },
         xAxis: { type: 'value', name: '收集時間（s）', min: 0, nameLocation: 'middle', nameGap: 32 },
         yAxis: { type: 'value', name: unit, scale: true },
-        graphic: rates.length ? [{ type: 'group', left: 70, top: 4, z: 10, children: [
-          { type: 'rect', shape: { width: 16 + Math.max(...rates.map(text => text.length * 7), 56), height: 14 + (rates.length + 1) * 16 },
-            style: { fill: 'rgba(255,255,255,0.9)', stroke: '#d0d4da', lineWidth: 1 } },
-          { type: 'text', left: 8, top: 6, style: { text: `每分鐘變化率\n${rates.join('\n')}`, font: '12px sans-serif', fill: '#1f2933', lineHeight: 16 } }] }] : [],
         series,
       }, true);
     });

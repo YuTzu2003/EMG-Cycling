@@ -105,6 +105,46 @@ def matchesCsvColumn(mapping: SensorMapping, column: str) -> bool:
     return column.strip().casefold() in {candidate.casefold() for candidate in candidates if candidate}
 
 
+def chineseChannelName(column: str, mappings: list[SensorMapping],
+                       saved: dict | None = None, fallback: str = "未設定肌肉名稱") -> str:
+    """Use the recorded mapping first, then resolve known CSV names to Chinese."""
+    saved = saved or {}
+    identity = str(saved.get("mapping_name") or "").strip()
+    label = str(saved.get("label") or "").strip()
+    code = identity.rsplit("|", 1)[-1].strip().casefold()
+    for mapping in mappings:
+        if mapping.chinese_name and mapping.abbreviation.strip().casefold() == code:
+            return mapping.chinese_name
+    for mapping in mappings:
+        if mapping.chinese_name and mapping.chinese_name in label:
+            return mapping.chinese_name
+    if re.search(r"[\u4e00-\u9fff]", label):
+        return label
+    exact = [mapping for mapping in mappings
+             if mapping.chinese_name and matchesCsvColumn(mapping, column)]
+    if len(exact) == 1:
+        return exact[0].chinese_name
+    if len(exact) > 1:
+        return exact[0].chinese_name.lstrip("左右")
+
+    for source in (column, label, identity):
+        normalized = re.sub(r"[_-]+", " ", source).casefold()
+        tokens = normalized.split()
+        side = "R" if "r" in tokens or "right" in tokens else "L" if "l" in tokens or "left" in tokens else None
+        for mapping in mappings:
+            english = re.sub(r"[_-]+", " ", mapping.english_name).strip().casefold()
+            if not mapping.chinese_name or not english or f" {english} " not in f" {normalized} ":
+                continue
+            mapped_side = mapping.abbreviation.upper().rsplit("-", 1)[-1]
+            if side and mapped_side == side:
+                return mapping.chinese_name
+            if not side:
+                return mapping.chinese_name.lstrip("左右")
+    if re.search(r"[\u4e00-\u9fff]", column):
+        return column
+    return fallback
+
+
 def recordingChannelSides(emg_path: Path, columns: list[str], mappings: list[SensorMapping],
                           saved_channels: dict | None = None) -> tuple[dict[str, str], str]:
     saved: dict = saved_channels if saved_channels is not None else {}

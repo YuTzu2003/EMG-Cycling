@@ -2,11 +2,7 @@ from __future__ import annotations
 from html import escape
 from math import isfinite
 from markupsafe import Markup
-
-
-def _muscle_label(channel: str) -> str:
-    """'S01_Rectus femoris' -> 'Rectus femoris'; leave names without a slot prefix."""
-    return channel.split("_", 1)[1] if "_" in channel else channel
+from modules.blueprints.analysis.emg.sensor_mapping import chineseChannelName, defaultMappings
 
 
 def _fmt(value, digits=1, unit=""):
@@ -44,10 +40,10 @@ def _trend_svg(t, values, duration, color, *, width=340, height=120, pad=26, sta
 
 
 def _label(channel: str, labels: dict | None) -> str:
-    """The muscle this channel was recorded from, falling back to the CSV name."""
+    """Display a Chinese muscle name even when no session labels were supplied."""
     if labels and labels.get(channel):
         return labels[channel]
-    return _muscle_label(channel)
+    return chineseChannelName(channel, defaultMappings())
 
 
 def feature_report(trends: list[dict], labels: dict | None = None) -> Markup:
@@ -73,8 +69,8 @@ def feature_report(trends: list[dict], labels: dict | None = None) -> Markup:
             f'<td>{_fmt(mnf["start"], 1)} → {_fmt(mnf["end"], 1)}</td></tr>')
     parts.append(
         '<section class="feature-section feature-section--summary">'
-        '<header class="feature-section-header"><div><p class="feature-eyebrow">變化總覽</p>'
-        '<h3>肌電特徵總覽</h3></div><p>前後段 RMS、MDF 與 MNF 比較；數值變化是疲勞趨勢線索，需搭配下方時間曲線判讀。* 表示 MDF 前後比較 p &lt; 0.01。</p></header>'
+        '<header class="feature-section-header"><div><h3>肌電特徵指標</h3></div>'
+        '<p>前後段 RMS、MDF、MNF；趨勢見下方曲線。<span class="sig">*</span> 表示 MDF 前後比較 p &lt; 0.01。</p></header>'
         '<div class="table-responsive feature-table-wrap"><table class="table table-sm feature-table">'
         '<thead><tr><th>肌肉</th><th>RMS (mV)</th><th>RMS Δ</th><th>MDF (Hz)</th>'
         '<th>MNF (Hz)</th></tr></thead>'
@@ -215,57 +211,118 @@ def _timeseries_svg(t, series, *, width=640, height=120, pad_l=38, pad_b=16, pad
     return "".join(parts)
 
 
+def _round_list(values, digits=3):
+    import numpy as np
+    return [None if v is None or not np.isfinite(v) else round(float(v), digits) for v in values]
+
+
+def continuous_payload(result: dict, labels: dict | None = None) -> dict:
+    """JSON for the interactive 踏板＋肌電 overlay and the DataLake cadence chart."""
+    import numpy as np
+    # A pedal field with no values at all (e.g. no power meter) is left out.
+    pedal = {key: value for key, value in result["pedal"].items() if np.isfinite(value).any()}
+    cadence = pedal.get("cadence_event_rpm")
+    if cadence is None:
+        cadence = pedal.get("cadence_rpm")
+    channels = [{"channel": ch["channel"], "side": ch["side"], "label": _label(ch["channel"], labels),
+                 "ref_mv": round(ch["ref_mv"], 4), "rms_mv": _round_list(result["rms_series"][ch["channel"]], 4)}
+                for ch in result["channels"]]
+    datalake = result.get("datalake") or {}
+    return {"t": _round_list(result["grid_s"], 2),
+            "power_w": _round_list(pedal["power_w"], 1) if pedal.get("power_w") is not None else None,
+            "cadence_rpm": _round_list(cadence, 2) if cadence is not None else None,
+            "left_balance_percent": _round_list(pedal["left_balance_percent"], 1)
+            if pedal.get("left_balance_percent") is not None else None,
+            "channels": channels, "curves": datalake.get("curves") or {},
+            "shifts": {key: (datalake.get(key) or {}).get("shift_s")
+                       for key in ("pedal_to_emg", "video_to_emg", "video_to_pedal")}}
+
+
 def continuous_report(result: dict, labels: dict | None = None) -> Markup:
-    """「連續踏板+EMG」 tab: muscle activation amplitude over the whole session on a
-    shared time axis with cadence / power, so you can see how each muscle fires in
-    relation to cadence and power through the ride. Amplitude = activation, not force."""
+    """「連續踏板+EMG」 tab, after the teacher's DataLake method: the
+    synchronisation check (cadence seen by each stream, EMG time base, shifts
+    with r and runner-up r, closure) and every muscle's RMS on the same clock.
+    Amplitude = activation, not force."""
     import numpy as np
     grid = result["grid_s"]
     pedal = result["pedal"]
     rms_series = result["rms_series"]
-    channels = result["channels"]
-    parts: list[str] = []
+    datalake = result.get("datalake") or {}
+    sync = result.get("sync") or {}
+    means = datalake.get("mean_cadence") or {}
+    timebase = datalake.get("timebase") or {}
+    num = lambda value, digits=2, unit="": "—" if value is None or not np.isfinite(value) else f"{value:.{digits}f}{unit}"
+
+    def offset_text(key):
+        offset = datalake.get(key) or {}
+        if offset.get("shift_s") is None:
+            return "—"
+        runner = offset.get("runner_up_r")
+        return (f'{offset["shift_s"]:+.2f} s（r = {offset["r"]:.2f}'
+                + (f'，次佳 {runner:.2f}' if runner is not None else '') + '）')
+
+    stats = [(num(means.get("emg"), 1, " rpm"), "EMG 平均踏頻"), (num(means.get("pedal"), 1, " rpm"), "踏板平均踏頻")]
+    if means.get("video") is not None:
+        stats.append((num(means.get("video"), 1, " rpm"), "影片平均踏頻"))
+    if timebase.get("ratio"):
+        stats.append((f'{timebase["ratio"]:.4f}', "EMG 時基比例（1 = 正確）"))
+        stats.append((f'{timebase["fs_implied"]:.0f} Hz', f'推算 EMG 取樣率（檔案 {timebase["fs_file"]:.1f} Hz）'))
+    stats.append((escape(sync.get("state", "—")), "目前採用的對齊方式"))
+    if sync.get("source") == "system_time":
+        aligned = (f'踏板和 EMG 用兩台機器記錄的系統時間對齊後直接疊在一起'
+                   f'（對齊殘差 {sync.get("residual_std_s", 0) * 1000:.0f} ms）。')
+    else:
+        aligned = f'這筆沒有可用的系統時間，改用「{sync.get("state", "—")}」對齊。'
+    parts = ['<h3 class="h6">踏板＋肌電疊圖</h3>'
+             f'<p class="text-secondary small mb-2">{escape(aligned)}踏頻、功率（有才畫）與所選肌肉的 RMS（200 ms 視窗、每 50 ms）'
+             '共用同一條時間軸，可看每一圈踩下去時各肌肉爆發多大；下方拉桿可放大任一段。RMS ＝肌肉活化強度，非肌力。</p>'
+             '<div class="continuous-charts" data-chart="overlay"></div>',
+             '<h3 class="h6 mt-4">時間同步檢查（DataLake 方法）</h3>',
+             '<div class="cycle-stat-grid">' + "".join(
+                 f'<div class="cycle-stat"><span class="cycle-stat-value">{v}</span>'
+                 f'<span class="cycle-stat-label">{escape(k)}</span></div>' for v, k in stats) + '</div>']
+    rows = [("踏板 → EMG", offset_text("pedal_to_emg"))]
+    if datalake.get("video_to_emg"):
+        rows += [("影片 → EMG", offset_text("video_to_emg")), ("影片 → 踏板", offset_text("video_to_pedal"))]
+        closure = (datalake.get("combined") or {}).get("closure_s")
+        rows.append(("閉合誤差（三組位移不一致的程度）", num(closure, 2, " s")))
+    verdict = []
+    if timebase.get("ratio"):
+        verdict.append("EMG 時基正確（三條踏頻平均差 < 1%）。" if timebase.get("ok") else
+                       f'EMG 檔案時間軸被拉長約 {abs(timebase["ratio"] - 1) * 100:.1f}%（檔案取樣率與實際不符）；'
+                       f'分析已用校正後的時間（時間比例 {sync.get("scale", 1):.4f}）。')
+    verdict.append("踏板位移的最佳值明顯優於次佳值，可信。" if datalake.get("pedal_trusted") else
+                   "踏板位移的最佳 r 與次佳 r 很接近，DataLake 判定不夠明確。")
+    verdict.append("這裡只作檢查，疊圖的對齊用系統時間。" if sync.get("source") == "system_time" else "這裡只作檢查。")
+    parts.append('<div class="table-responsive"><table class="table table-sm align-middle mb-2"><tbody>'
+                 + "".join(f'<tr><th class="fw-normal text-secondary">{escape(k)}</th><td>{escape(v)}</td></tr>' for k, v in rows)
+                 + '</tbody></table></div>'
+                 f'<p class="text-secondary small mb-3">位移＝要加到後者時間上才能和前者對齊的秒數（已在共用時鐘上，接近 0 代表一致）。'
+                 f'EMG 踏頻取自爆發最清楚的 4 條肌肉：{escape("、".join(_label(c, labels) for c in datalake.get("emg_cadence_channels") or []))}。'
+                 + escape("".join(verdict)) + '</p>'
+                 '<div class="continuous-charts" data-chart="cadence"></div>')
+
 
     cadence = pedal.get("cadence_event_rpm")
     if cadence is None:
         cadence = pedal.get("cadence_rpm")
-    power = pedal.get("power_w")
-
-    # Top panel: cadence + power on a shared time axis.
-    top = []
-    if cadence is not None and np.isfinite(cadence).any():
-        cmax = float(np.nanmax(cadence)) * 1.1 or 1.0
-        top.append(("踏頻 (rpm)", "#1479df", cadence.tolist(), 0.0, cmax))
-    if power is not None and np.isfinite(power).any():
-        pmax = float(np.nanmax(power)) * 1.1 or 1.0
-        top.append(("功率 (W)", "#1f9d6b", power.tolist(), 0.0, pmax))
-    if top:
-        legend = " ".join(f'<span style="color:{c}">■</span> {escape(n.split(" ")[0])}'
-                          for n, c, *_ in top)
-        parts.append('<h3 class="h6">踏頻與功率（全程時間軸）</h3>'
-                     f'<div class="feature-card"><figcaption>{legend}</figcaption>'
-                     + _timeseries_svg(grid, top, height=130) + '</div>')
-
-    # Per-muscle activation over time, with cadence faint in the background.
     cad_bg = None
     if cadence is not None and np.isfinite(cadence).any():
         cad_bg = ("踏頻", "#d7dde5", cadence.tolist(), 0.0, float(np.nanmax(cadence)) * 1.1 or 1.0)
     cards = []
-    for ch in channels:
+    for ch in result["channels"]:
         name = ch["channel"]
         series = rms_series[name]
         if not np.isfinite(series).any():
             continue
         vmax = float(np.nanpercentile(series, 99)) or 1.0
-        caption = escape(_label(name, labels) if labels else
-                         (("左" if ch["side"] == "L" else "右" if ch["side"] == "R" else "") + name))
+        caption = escape(_label(name, labels))
         rows = ([cad_bg] if cad_bg else []) + [("activation", "#c0392b", series.tolist(), 0.0, vmax)]
         cards.append(f'<figure class="feature-card"><figcaption>{caption}'
-                     f'<span class="feature-slope">尖峰 {vmax:.2f} mV</span></figcaption>'
+                     f'<span class="feature-slope">平均 {ch.get("mean_mv", 0):.2f}・尖峰 {vmax:.2f} mV</span></figcaption>'
                      + _timeseries_svg(grid, rows, height=96) + '</figure>')
     parts.append(
-        '<h3 class="h6 mt-3">各肌肉活化強度（紅）對時間，背景灰線為踏頻</h3>'
-        '<p class="text-secondary small mb-2">縱軸為 200ms 滑動 RMS 振幅（mV）＝<strong>肌肉活化強度，非肌力</strong>；'
-        '橫軸為全程秒數。可看每條肌肉在整段踩踏中何時發力、以及與踏頻的關係。</p>'
+        '<h3 class="h6 mt-4">各肌肉 RMS 對時間（紅），背景灰線為踏頻</h3>'
+        '<p class="text-secondary small mb-2">和 DataLake 一樣不做正規化：只能比同一條肌肉自己的變化，不要拿來比旁邊的肌肉。</p>'
         '<div class="feature-grid">' + "".join(cards) + '</div>')
     return Markup("".join(parts))

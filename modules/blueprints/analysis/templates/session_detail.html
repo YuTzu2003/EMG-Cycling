@@ -155,7 +155,7 @@
         <div class="pedal-workspace">
           <aside class="pedal-sidebar">
             <div class="surface form-panel pedal-summary-card">
-              <h3>踏板重點</h3>
+              <h3>踏板資訊</h3>
               <div class="pedal-facts">
                 <div><span>測試時長</span><strong>{{ '%.0f 秒'|format(pedal_summary.duration_seconds) if pedal_summary and
                     pedal_summary.duration_seconds is not none else '—' }}</strong></div>
@@ -189,7 +189,6 @@
             </div>{% endif %}
             <div class="surface form-panel pedal-summary-card">
               <h3>雙腳平衡與估計功率</h3>
-              <p class="text-secondary small">左右功率由總功率與踏板回報的左右平衡估算，並非 Power Phase。</p>
               <div class="balance-rings">
                 <div class="balance-ring balance-left"
                   style="--balance: {{ pedal_summary.average_left_balance_percent if pedal_summary and pedal_summary.average_left_balance_percent is not none else 0 }}%">
@@ -226,7 +225,7 @@
       {% if selected_view == 'emg' %}
       <section class="tab-pane analysis-pane is-active" id="emg-tab">
         <nav class="angle-view-nav mb-3" aria-label="肌電分析項目">
-          {% for key, label in [('overview', '肌電 RMS'), ('features', '肌電特徵與疲勞')] %}
+          {% for key, label in [('overview', 'RMS分析'), ('features', '疲勞趨勢')] %}
           <a class="angle-view-link {{ 'active' if emg_section == key else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section=key) }}{{ angle_query_suffix }}">{{ label }}</a>
           {% endfor %}
@@ -235,10 +234,7 @@
         {% if feature_report_html %}
           {{ feature_report_html }}
           {% if emg_fatigue %}
-          <section class="feature-section emg-fatigue-section">
-            <header class="feature-section-header"><div><p class="feature-eyebrow">時間變化</p><h3>RMS 與 MDF 疲勞趨勢</h3></div>
-              <p>選擇肌肉並比較左右側；只使用 EMG，不需要影片或踏板。</p></header>
-            <p class="text-secondary small mb-3">RMS 以每秒資料做 9 秒移動平均；MDF 取 RMS 高於該肌肉中位數的時段，每 10 秒平均一點。圖上的變化率為每分鐘回歸斜率。{% if emg_fatigue.timebase == 'clock_epoch_s' %}時間已用電腦時鐘校正（實際取樣率 {{ '%.2f'|format(emg_fatigue.fs_real_hz) }} Hz）。{% endif %}</p>
+          <section class="emg-fatigue-section">
             <div class="emg-fatigue" data-fatigue='{{ emg_fatigue|tojson }}'></div>
           </section>
           {% elif fatigue_error %}<div class="surface empty mt-3">時間曲線無法顯示：{{ fatigue_error }}</div>{% endif %}
@@ -283,7 +279,7 @@
             </thead>
             <tbody>
               {% for slot, baseline in baseline_records.items() %}<tr>
-                <td>{{ emg_channel_names.get(slot|string, baseline.mapping_name) }}</td>
+                <td>{{ emg_channel_names.get(slot|string, '未設定肌肉名稱') }}</td>
                 <td>{{ '%.4f mV'|format(baseline.rms_mv) }}</td>
                 <td>{{ baseline.protocol or '基準測試' }}</td>
                 <td>{{ '有效' if baseline.quality == 'VALID' else baseline.quality or '未標示' }}</td>
@@ -293,9 +289,13 @@
         </div>
         {% else %}<div class="surface empty mb-4">此測試沒有可分析的 EMG RMS 資料。</div>{% endif %}
         {% if analysis.emg or not baseline_records %}
-        <p class="text-secondary small mb-2">基準比較只使用本次訊號已套用的基準值；其他測試保存的基準會另外標示，須確認感測器與分析設定相容後才能比較。</p>
-        <div class="surface table-responsive emg-qt-table">
-          <table class="table data-table">
+        <section class="feature-section feature-section--summary emg-qt-section">
+        <div class="emg-qt-heading">
+          <h3>基準比較</h3>
+          <p class="emg-baseline-legend"><span class="emg-baseline-higher">紅色：高於基準</span><span class="emg-baseline-lower">綠色：低於基準</span></p>
+        </div>
+        <div class="table-responsive feature-table-wrap emg-qt-table">
+          <table class="table table-sm feature-table">
             <thead>
               <tr>
                 <th>肌肉／側別</th>
@@ -315,7 +315,9 @@
                 <td>{{ '%.3f mV'|format(item.rms_mv.mean) if item.rms_mv.mean is not none else '--' }}</td>
                 <td>{{ '%.3f mV'|format(item.rms_mv.max) if item.rms_mv.max is not none else '--' }}</td>
                 <td>{% set baseline = emg_baseline_info.get(slot|string, {}) %}{% if baseline.applied is defined and
-                  baseline.applied is not none %}<strong>{{ 'Δ %+.3f mV'|format(item.comparison.mean) if
+                  baseline.applied is not none %}{% set baseline_change = item.comparison.mean %}<strong class="{{
+                    'emg-baseline-higher' if baseline_change is not none and baseline_change >= 0.0005 else
+                    'emg-baseline-lower' if baseline_change is not none and baseline_change <= -0.0005 else '' }}">{{ 'Δ %+.3f mV'|format(item.comparison.mean) if
                     item.comparison.mean is not none else '—' }}</strong><small class="d-block text-secondary">已套用 {{
                     '%.3f
                     mV'|format(baseline.applied) }}</small>{% elif baseline.reference is defined and baseline.reference
@@ -334,6 +336,7 @@
             </tbody>
           </table>
         </div>
+        </section>
         {% endif %}
         {% endif %}
       </section>
@@ -374,10 +377,12 @@
       {% endif %}
       {% if selected_view == 'combined' and angle_section == 'continuous' %}
       <section class="tab-pane analysis-pane is-active" id="continuous-tab">
-        <p class="text-secondary small mb-3">整段連續的踏板＋EMG 時間軸：看每條肌肉在整個踩踏過程中<strong>何時發力、強度如何隨踏頻與功率變化</strong>。
-          縱軸為肌肉活化振幅（非肌力），與角度/逐圈分頁互補。</p>
+        <p class="text-secondary small mb-3">踏板和 EMG 以系統時間對齊後疊在一起，看每條肌肉隨踏頻爆發多少；下方附老師 DataLake 的時間同步檢查（EMG、踏板、影片各自的踏頻曲線），
+          以及每條肌肉的 RMS 對時間。縱軸為肌肉活化振幅（非肌力）。</p>
         {% if continuous_report_html %}
           {{ continuous_report_html }}
+          <script type="application/json" id="continuous-data">{{ continuous_data|tojson }}</script>
+          <script src="{{ url_for('static', filename='js/continuous-report.js', v='2') }}"></script>
         {% else %}
           <div class="surface empty">{{ continuous_error or '此測試沒有可做連續分析的原始 EMG 與踏板資料。' }}</div>
         {% endif %}
@@ -608,6 +613,6 @@
 {% endblock %}
 {% block scripts %}
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='5') }}"></script>{% endif %}
+{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='13') }}"></script>{% endif %}
 {% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='14') }}"></script>{% endif %}
 {% endblock %}

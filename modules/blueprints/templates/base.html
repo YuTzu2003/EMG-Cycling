@@ -7,9 +7,9 @@
   <title>{% block title %}復健騎乘肌電分析{% endblock %}{% if self.title()|trim != '復健騎乘肌電分析' %}｜復健騎乘肌電分析{% endif %}</title>
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css', v='20261204-fixed-footer-sidebar') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css', v='20261211-pedal-table-text-size') }}" rel="stylesheet">
   {% if request.blueprint == 'analysis' %}
-  <link href="{{ url_for('static', filename='css/analysis.css', v='20261211-depth-maxmin') }}" rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/analysis.css', v='20261211-fatigue-heading') }}" rel="stylesheet">{% endif %}
   <link href="{{ url_for('static', filename='css/workspace.css', v='20261206-card-text') }}" rel="stylesheet">
   {% if request.endpoint == 'analysis.compare' %}
   <link href="{{ url_for('static', filename='css/compare.css', v='20261203-compare-width') }}" rel="stylesheet">{% endif

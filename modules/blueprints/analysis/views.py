@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import math
+import re
 from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,14 +26,14 @@ from modules.services.normalized_sessions import (
     replace as _normalized_replace,
     save as _normalized_save,
 )
-from modules.blueprints.analysis.emg.sensor_mapping import loadMappings, matchesCsvColumn, recordingChannelSides
+from modules.blueprints.analysis.emg.sensor_mapping import chineseChannelName, loadMappings, matchesCsvColumn, recordingChannelSides
 from modules.blueprints.analysis.emg.importers import attach_pedal_csv, import_emg_csv
 from modules.blueprints.analysis.pedal.analysis import (
     analyze_pedal_records, pedal_summary_lines, summarize_pedal_records,
 )
 from modules.blueprints.analysis.emg.session_analysis import add_point, analyze, new_session, peak_envelope, summary_lines
 from modules.blueprints.analysis.emg.session_compare import compare_sessions, comparison_charts
-from modules.blueprints.analysis.emg.visuals import feature_report, cycle_report, continuous_report
+from modules.blueprints.analysis.emg.visuals import feature_report, cycle_report, continuous_report, continuous_payload
 from modules.blueprints.analysis.emg.fatigue import emg_fatigue
 from modules.blueprints.analysis.emg.features import (
     FeatureSettings, extract_features, fatigue_trends)
@@ -191,14 +192,19 @@ def _get_file(session_id, kind):
 def _emg_chart_series(document: dict) -> list[dict]:
     """Prepare JSON-safe EMG RMS series for the browser chart."""
     grouped: dict[str, list[list[float]]] = {}
+    mappings = loadMappings(ROOT / "sensor_mapping.json")
+    names: dict[str, str] = {}
     for point in document.get("emg", []):
         try:
             time_s, rms = float(point["time_s"]), float(point["rms_mv"])
         except (KeyError, TypeError, ValueError):
             continue
         slot = str(point.get("slot", ""))
-        channel = document.get("channels", {}).get(slot, {})
-        name = channel.get("mapping_name") or channel.get("label") or f"S{slot}"
+        if slot not in names:
+            channel = document.get("channels", {}).get(slot, {})
+            names[slot] = chineseChannelName(
+                "", mappings, channel, fallback=f"未設定肌肉（S{slot}）")
+        name = names[slot]
         grouped.setdefault(str(name), []).append([time_s, rms])
     return [{"name": name, "data": values[::max(1, len(values) // 1200)]}
             for name, values in sorted(grouped.items())]
@@ -207,13 +213,14 @@ def _emg_chart_series(document: dict) -> list[dict]:
 def _emg_ride_charts(document: dict, result: dict) -> tuple[list[dict], list[dict]]:
     """Match the Qt ride view: RMS mean/peak bars and one-second peak envelopes."""
     channels = document.get("channels", {})
+    mappings = loadMappings(ROOT / "sensor_mapping.json")
     bars: list[dict] = []
     envelopes: list[dict] = []
     for slot in sorted(result.get("emg", {}), key=lambda value: int(value) if str(value).isdigit() else str(value)):
         stats = result["emg"][slot].get("rms_mv", {})
         if stats.get("mean") is None:
             continue
-        label = channels.get(str(slot), {}).get("label") or channels.get(str(slot), {}).get("mapping_name") or f"S{slot}"
+        label = chineseChannelName("", mappings, channels.get(str(slot), {}))
         display = f"S{int(slot):02d} {label}" if str(slot).isdigit() else str(label)
         rows = [row for row in document.get("emg", []) if str(row.get("slot")) == str(slot)]
         # Use p95 as the "burst level" instead of max — matches the teacher's
@@ -324,6 +331,7 @@ def _pedal_chart_series(performance: dict | None) -> tuple[list[dict], list[dict
 
 def window_comparison(first: dict, second: dict, early_s: int, late_s: int) -> list[dict]:
     """Calculate each muscle's early and late RMS windows for two sessions."""
+    mappings = loadMappings(ROOT / "sensor_mapping.json")
     def grouped(document: dict) -> dict[str, list[dict]]:
         channels = document.get("channels", {})
         values: dict[str, list[dict]] = {}
@@ -346,7 +354,9 @@ def window_comparison(first: dict, second: dict, early_s: int, late_s: int) -> l
             end = max((float(row["time_s"]) for row in points), default=-1)
             pair.append((average(points, 0, early_s - 1) if end + 1 >= early_s else None,
                          average(points, max(0, end - late_s + 1), end) if end + 1 >= late_s else None))
-        rows.append({"label": label, "a_early": pair[0][0], "a_late": pair[0][1],
+        fallback = f"未設定肌肉（{label}）" if re.fullmatch(r"S\d+", label) else "未設定肌肉名稱"
+        rows.append({"label": chineseChannelName("", mappings, {"mapping_name": label}, fallback),
+                     "a_early": pair[0][0], "a_late": pair[0][1],
                      "b_early": pair[1][0], "b_late": pair[1][1]})
     return rows
 
@@ -450,12 +460,17 @@ def upload():
     return redirect(retry_url)
 
 
-def _channel_labels(columns) -> dict:
+def _channel_labels(columns, channels: dict | None = None) -> dict:
     """Map raw EMG CSV columns to the Chinese muscle names in sensor_mapping.json."""
     mappings = loadMappings(ROOT / "sensor_mapping.json")
-    return {column: next((item.chinese_name for item in mappings
-                          if item.chinese_name and matchesCsvColumn(item, column)), None)
-            for column in columns}
+    saved = channels or {}
+    labels = {}
+    for index, column in enumerate(columns, 1):
+        match = re.match(r"^S(\d+)(?:[_-]|$)", column, flags=re.IGNORECASE)
+        record = saved.get(str(int(match.group(1))), {}) if match else {}
+        labels[column] = chineseChannelName(
+            column, mappings, record, fallback=f"未設定肌肉（通道 {index}）")
+    return labels
 
 
 def _emg_channel_sides(emg_path: Path, channels: dict) -> dict:
@@ -564,6 +579,7 @@ def session_detail(session_id: str):
     cycle_error = None
     continuous_report_html = None
     continuous_error = None
+    continuous_data = None
     if selected_view == "combined" and angle_section not in {"cycle", "continuous"} and not video_cycle_report:
         angle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示曲柄角度分析。"
                        "若之前已分析過，打開影片頁會自動更新為量測的曲柄角度。"
@@ -583,7 +599,7 @@ def session_detail(session_id: str):
                     settings = FeatureSettings()
                     features = extract_features(emg_path, settings)
                     trends = fatigue_trends(features, settings)
-                    labels = _channel_labels(features["channels"])
+                    labels = _channel_labels(features["channels"], document.get("channels"))
                     feature_report_html = feature_report(trends, labels)
                     try:
                         emg_fatigue_data = emg_fatigue(
@@ -604,28 +620,21 @@ def session_detail(session_id: str):
         try:
             continuous_result = _run_pedal_emg(
                 session_id, document, source_kinds, "連續",
-                lambda emg, pedal, sides: analyze_continuous_emg(emg, pedal, sides, ContinuousSettings()))
-            continuous_report_html = continuous_report(
-                continuous_result, _channel_labels(ch["channel"] for ch in continuous_result["channels"]))
+                lambda emg, pedal, sides: analyze_continuous_emg(
+                    emg, pedal, sides, ContinuousSettings(),
+                    # The video's pedal cycles add the third stream to the DataLake check.
+                    video_cycles=((video_cycle_report or {}).get("video") or {}).get("cycles")))
+            continuous_labels = _channel_labels(
+                (ch["channel"] for ch in continuous_result["channels"]), document.get("channels"))
+            continuous_report_html = continuous_report(continuous_result, continuous_labels)
+            continuous_data = continuous_payload(continuous_result, continuous_labels)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             continuous_error = str(exc)
     mappings = loadMappings(ROOT / "sensor_mapping.json")
-    mapping_by_code = {mapping.abbreviation.strip().upper(): mapping for mapping in mappings if mapping.abbreviation.strip()}
     emg_channel_names = {}
     emg_baseline_info = {}
     for slot, channel in document.get("channels", {}).items():
-        identity = str(channel.get("mapping_name") or "")
-        code = identity.rsplit("|", 1)[-1].strip().upper()
-        mapping = mapping_by_code.get(code)
-        if mapping is None:
-            identity_upper = f" {identity.upper()} "
-            mapping = next((item for item in mappings if item.abbreviation and
-                            item.abbreviation.upper() in identity_upper), None)
-        if mapping is None:
-            label = str(channel.get("label") or "")
-            mapping = next((item for item in mappings if item.chinese_name == label), None)
-        emg_channel_names[str(slot)] = (mapping.chinese_name if mapping else
-                                        str(channel.get("label") or identity or f"S{slot}"))
+        emg_channel_names[str(slot)] = chineseChannelName("", mappings, channel)
         values = [_db_number(point.get("base_rms_mv")) for point in document.get("emg", [])
                   if str(point.get("slot")) == str(slot)]
         applied = next((value for value in values if value is not None), None)
@@ -634,6 +643,8 @@ def session_detail(session_id: str):
         emg_baseline_info[str(slot)] = {"applied": applied, "reference": reference,
                                         "prior": _db_number(prior.get("rms_mv")),
                                         "prior_date": str(prior.get("recorded_at") or "")[:10]}
+    for slot, baseline in document.get("baselines", {}).items():
+        emg_channel_names.setdefault(str(slot), chineseChannelName("", mappings, baseline))
     chart_payload = {
         "emg_bars": emg_bars,
         "emg_envelopes": emg_envelopes,
@@ -673,7 +684,8 @@ def session_detail(session_id: str):
                            feature_error=feature_error, emg_section=emg_section,
                            emg_fatigue=emg_fatigue_data, fatigue_error=fatigue_error,
                            cycle_report_html=cycle_report_html, cycle_error=cycle_error,
-                           continuous_report_html=continuous_report_html, continuous_error=continuous_error)
+                           continuous_report_html=continuous_report_html, continuous_error=continuous_error,
+                           continuous_data=continuous_data)
 
 
 @analysis_bp.post("/sessions/<session_id>/delete")

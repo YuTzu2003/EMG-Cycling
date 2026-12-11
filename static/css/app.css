@@ -2228,12 +2228,13 @@ details summary {
 .pedal-workspace {
     display: grid;
     grid-template-columns: minmax(290px, .36fr) minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
     gap: 16px;
 }
 
 .pedal-sidebar {
     display: grid;
+    grid-auto-rows: 1fr;
     gap: 16px;
 }
 
@@ -2247,7 +2248,7 @@ details summary {
 }
 
 .pedal-workspace .pedal-chart-stack .analysis-chart-card .pedal-chart {
-    height: 365px;
+    height: 330px;
 }
 
 .emg-muscle-cell strong,
@@ -2334,27 +2335,28 @@ details summary {
 
 .pedal-facts>div,
 .performance-grid>div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     background: var(--surface);
-    padding: 11px 12px
+    padding: 11px 12px;
+    text-align: center
 }
 
 .pedal-facts span,
 .performance-grid span {
     display: block;
     color: var(--muted);
-    font-size: .75rem
+    font-size: .82rem
 }
 
 .pedal-facts strong,
 .performance-grid strong {
     display: block;
     margin-top: 4px;
-    font-size: .96rem;
+    font-size: 1rem;
     letter-spacing: -.02em
-}
-
-.pedal-facts strong {
-    font-size: .9rem
 }
 
 .balance-rings {
@@ -2421,7 +2423,7 @@ details summary {
     }
 
     .pedal-workspace .pedal-chart-stack .analysis-chart-card .pedal-chart {
-        height: 340px;
+        height: 300px;
     }
 
     .pedal-workspace .analysis-chart-card .pedal-chart {
@@ -2443,7 +2445,7 @@ details summary {
     }
 
     .pedal-workspace .pedal-chart-stack .analysis-chart-card .pedal-chart {
-        height: 340px;
+        height: 280px;
     }
 
     .pedal-workspace .col-xl-4 .d-grid {

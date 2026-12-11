@@ -1,8 +1,10 @@
 from __future__ import annotations
 import html
 import math
+from pathlib import Path
 from statistics import median
 from modules.blueprints.analysis.emg.session_analysis import finite
+from modules.blueprints.analysis.emg.sensor_mapping import chineseChannelName, loadMappings
 
 def _percentile(values: list[float], fraction: float) -> float | None:
     if not values:
@@ -40,6 +42,7 @@ def _metrics(session: dict, slot: str) -> dict:
 
 def compare_sessions(first: dict, second: dict) -> dict:
     """Match by muscle mapping, side, sensor and processing settings."""
+    mappings = loadMappings(Path(__file__).resolve().parents[4] / "sensor_mapping.json")
     slots = sorted({str(row.get("slot")) for row in first.get("emg", [])} |
                    {str(row.get("slot")) for row in second.get("emg", [])}, key=lambda x: int(x) if x.isdigit() else 999)
     entries = []
@@ -64,7 +67,8 @@ def compare_sessions(first: dict, second: dict) -> dict:
             reason = "第一次中位 RMS 過低"
         difference = y - x if reason is None else None
         percent = 100 * difference / x if difference is not None and x > 1e-9 else None
-        entries.append({"slot": slot, "label": (b or a or {}).get("label") or f"S{slot}",
+        entries.append({"slot": slot, "label": chineseChannelName(
+                            "", mappings, b or a, fallback=f"未設定肌肉（S{slot}）"),
                         "mapping_name": (b or a or {}).get("mapping_name"),
                         "first": first_metrics, "second": second_metrics,
                         "median_difference_mv": difference, "median_change_percent": percent,
@@ -87,7 +91,8 @@ def compare_sessions(first: dict, second: dict) -> dict:
             left = sides["L"][recording]["median_mv"]
             denominator = (right + left) / 2 if right is not None and left is not None else 0
             values.append((right - left) / denominator * 100 if denominator > 1e-9 else None)
-        bilateral.append({"muscle": muscle, "first_right_minus_left_percent": values[0],
+        chinese = chineseChannelName("", mappings, {"mapping_name": f"{muscle}-R"})
+        bilateral.append({"muscle": chinese.lstrip("左右"), "first_right_minus_left_percent": values[0],
                           "second_right_minus_left_percent": values[1]})
     if first.get("subject", {}).get("patientId") != second.get("subject", {}).get("patientId"):
         notes.append("兩次受試者 ID 不同，請確認檔案選擇。")

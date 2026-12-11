@@ -1102,7 +1102,9 @@
 }
 
 .analysis-workbench-main .feature-page-intro h2,
-.analysis-workbench-main .feature-section-header h3 {
+.analysis-workbench-main .feature-section-header h3,
+.analysis-workbench-main .emg-qt-heading h3,
+.analysis-workbench-main .emg-fatigue-card-header h4 {
     margin: 0;
     color: var(--analysis-workbench-ink);
     font-size: 1.25rem;
@@ -1141,23 +1143,111 @@
 
 .analysis-workbench-main .emg-fatigue {
     display: grid;
+    gap: 22px;
+}
+
+.analysis-workbench-main .emg-fatigue-timeline {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
 
-.analysis-workbench-main .emg-fatigue > .angle-chart-controls {
-    grid-column: 1 / -1;
-}
-
-.analysis-workbench-main .emg-fatigue > .qt-chart {
+.analysis-workbench-main .emg-fatigue-timeline,
+.analysis-workbench-main .emg-fatigue-comparison {
     min-width: 0;
-    border: 1px solid var(--analysis-workbench-line);
-    background: var(--analysis-workbench-canvas);
 }
 
-@media (max-width: 1100px) {
-    .analysis-workbench-main .emg-fatigue {
+.analysis-workbench-main .emg-fatigue-timeline-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.analysis-workbench-main .emg-fatigue-rate-note {
+    display: flex;
+    justify-content: flex-end;
+    min-height: 2.4rem;
+    padding: 8px 4px 0;
+    color: var(--analysis-workbench-muted);
+    font-size: .75rem;
+    line-height: 1.4;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.analysis-workbench-main .emg-fatigue-card-header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+}
+
+.analysis-workbench-main .emg-fatigue-card-header > .angle-chart-controls {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    max-width: none;
+    gap: 7px 12px;
+    margin: 0;
+}
+
+.analysis-workbench-main .emg-fatigue-card-header .angle-chart-controls label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: .74rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.analysis-workbench-main .emg-fatigue-card-header .angle-chart-controls .form-select {
+    width: auto;
+    max-width: 170px;
+    min-height: 30px;
+    padding: .25rem 1.7rem .25rem .5rem;
+    font-size: .75rem;
+}
+
+.analysis-workbench-main .emg-fatigue-comparison {
+    display: grid;
+    gap: 8px;
+}
+
+.analysis-workbench-main .emg-fatigue-window-note {
+    margin: 6px 0 16px;
+    color: var(--analysis-workbench-muted);
+    font-size: .8125rem;
+    line-height: 1.55;
+}
+
+.analysis-workbench-main .emg-fatigue .qt-chart {
+    min-width: 0;
+}
+
+.analysis-workbench-main .emg-fatigue-timeline-chart {
+    height: 420px;
+}
+
+.analysis-workbench-main .emg-fatigue-change-chart {
+    height: 380px;
+}
+
+@media (max-width: 1200px) {
+    .analysis-workbench-main .emg-fatigue-timeline {
         grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 760px) {
+    .analysis-workbench-main .emg-fatigue-card-header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .analysis-workbench-main .emg-fatigue-card-header > .angle-chart-controls {
+        justify-content: flex-start;
     }
 }
 
@@ -1259,8 +1349,95 @@
     background: color-mix(in srgb, var(--analysis-workbench-accent) 6%, transparent);
 }
 
-.analysis-workbench-main .feature-table .sig {
-    color: var(--analysis-workbench-accent);
+.analysis-workbench-main .emg-qt-section .feature-table {
+    min-width: 780px;
+}
+
+.analysis-workbench-main .emg-qt-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-bottom: 14px;
+}
+
+.analysis-workbench-main .emg-baseline-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 16px;
+    margin: 0;
+    color: var(--analysis-workbench-muted);
+    font-size: .78rem;
+    line-height: 1.4;
+}
+
+.analysis-workbench-main .emg-baseline-legend .emg-baseline-higher {
+    color: var(--danger-ink);
+}
+
+.analysis-workbench-main .emg-baseline-legend .emg-baseline-lower {
+    color: var(--success-ink);
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table th {
+    white-space: nowrap;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table th:first-child {
+    font-size: .9rem;
+    font-weight: 700;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td {
+    vertical-align: middle;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:first-child {
+    min-width: 150px;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(4) {
+    min-width: 190px;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(4) strong {
+    display: block;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(4) strong.emg-baseline-higher,
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(4) strong.emg-baseline-lower {
+    display: inline-block;
+    padding: 3px 7px;
+    border-radius: var(--radius-control);
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(4) strong.emg-baseline-higher {
+    color: var(--danger-ink);
+    background: color-mix(in srgb, var(--danger-ink) 9%, var(--analysis-workbench-panel));
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(4) strong.emg-baseline-lower {
+    color: var(--success-ink);
+    background: color-mix(in srgb, var(--success-ink) 9%, var(--analysis-workbench-panel));
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(4) small {
+    margin-top: 4px;
+    font-weight: 400;
+}
+
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(2),
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(3),
+.analysis-workbench-main .emg-qt-section .feature-table td:nth-child(5) {
+    white-space: nowrap;
+}
+
+.analysis-workbench-main .feature-table .sig,
+.analysis-workbench-main .feature-section--summary .feature-section-header .sig {
+    color: var(--danger-ink);
 }
 
 .analysis-workbench-main .feature-grid {
