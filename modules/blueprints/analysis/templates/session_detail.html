@@ -356,10 +356,20 @@
           {% if video_cycle_report %}
           <div class="video-cycle-combined" data-section="{{ angle_section }}" data-report='{{ video_cycle_report|tojson }}'></div>
           {% else %}
+          {% if angle_section == 'heatmap' %}
+          <div class="angle-chart-placeholder">
+            <h2>EMG 曲柄角度熱圖</h2>
+            <div class="angle-chart-placeholder-plot" role="img" aria-label="熱圖預留位置">
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <p>完成影片踩踏週期分析與 EMG 對齊後，熱圖會顯示在這裡。</p>
+          </div>
+          {% else %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
             <p class="fw-semibold mb-2">需要影片踩踏週期才能顯示分析</p>
             <p class="text-secondary mb-0">{{ angle_error or '請先在影片頁上傳側面影片，完成踩踏週期偵測與 EMG 對齊；完成後這裡會以影片量測的曲柄角度（0° = 上死點）顯示分析。' }}</p>
           </div>
+          {% endif %}
           {% endif %}
         </section>
       </section>
@@ -368,6 +378,12 @@
       <section class="tab-pane analysis-pane is-active" id="cycle-tab">
         <p class="text-secondary small mb-3">以影片偵測到的每一圈（腳踝最低點到下一次最低點）為單位的 EMG 分析，和其他分頁用同一組週期。</p>
         {% if cycle_report_html %}
+          <section class="surface form-panel video-emg-report" aria-label="影片週期 EMG 分析">
+            <h3>影片週期 EMG 分析</h3>
+            <p>以所選側腳踝繞曲柄的軌跡量測曲柄角度：每圈最低點 = 180°，0° = 該腳上死點；所有肌肉都用這個角度表示。</p>
+            <div class="video-emg-message text-secondary"></div>
+            <div class="video-emg-table table-responsive"></div>
+          </section>
           {{ cycle_report_html }}
           <div class="video-cycle-combined" data-section="cycle" data-report='{{ video_cycle_report|tojson }}'></div>
         {% else %}
@@ -398,9 +414,26 @@
             <article class="video-card" data-video-slot="{{ kind }}"
               data-video-status-url="{{ url_for('analysis.video_status', session_id=record.session_id, kind=kind) }}"
               data-video-state="{{ state }}">
-              <div class="video-card-header"><span class="download-file-type">{{ label }}</span>
+              <div class="video-card-header"><div class="video-card-title"><span class="download-file-type">{{ label }}</span>
                 {% if video and video.name %}<span class="video-filename" title="{{ video.name }}">{{ video.name
                   }}</span>{% endif %}
+              </div>
+                {% if state == 'ready' %}
+                <div class="video-header-actions">
+                  <form class="video-upload-form" method="post" enctype="multipart/form-data"
+                    action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
+                    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                    <button type="button" class="video-icon-button" title="更換影片" aria-label="更換影片"
+                      onclick="this.form.querySelector('input[type=file]').click()"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button>
+                    <input type="file" name="video" accept="video/*" hidden onchange="this.form.submit()">
+                  </form>
+                  <form method="post" action="{{ url_for('analysis.delete_video', session_id=record.session_id, kind=kind) }}"
+                    data-confirm-delete data-confirm-message="確定要刪除這段影片嗎？此操作無法復原。">
+                    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+                    <button type="submit" class="video-icon-button video-icon-button--danger" title="刪除影片" aria-label="刪除影片"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                  </form>
+                </div>
+                {% endif %}
               </div>
               {% if state == 'ready' %}
               <div class="video-frame">
@@ -409,25 +442,6 @@
                     type="video/mp4">
                   您的瀏覽器不支援內嵌影片播放，請改用較新版本的瀏覽器。
                 </video>
-              </div>
-              <div class="video-actions">
-                <a class="btn btn-outline-dark btn-sm"
-                  href="{{ url_for('analysis.download_video', session_id=record.session_id, kind=kind) }}"><i
-                    class="bi bi-download" aria-hidden="true"></i>下載</a>
-                <form class="video-upload-form" method="post" enctype="multipart/form-data"
-                  action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
-                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
-                  <label class="btn btn-outline-dark btn-sm video-pick"><i class="bi bi-arrow-repeat"
-                      aria-hidden="true"></i>更換影片<input type="file" name="video" accept="video/*" hidden
-                      onchange="this.form.submit()"></label>
-                </form>
-                <form method="post"
-                  action="{{ url_for('analysis.delete_video', session_id=record.session_id, kind=kind) }}"
-                  data-confirm-delete data-confirm-message="確定要刪除這段影片嗎？此操作無法復原。">
-                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
-                  <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"
-                      aria-hidden="true"></i>刪除</button>
-                </form>
               </div>
               {% elif state == 'processing' %}
               <div class="video-frame video-frame--processing">
@@ -453,7 +467,7 @@
                 <form method="post"
                   action="{{ url_for('analysis.delete_video', session_id=record.session_id, kind=kind) }}">
                   <input type="hidden" name="csrf" value="{{ csrf_token }}">
-                  <button type="submit" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-lg"
+                  <button type="submit" class="btn btn-secondary btn-sm"><i class="bi bi-x-lg"
                       aria-hidden="true"></i>清除</button>
                 </form>
               </div>
@@ -475,26 +489,60 @@
             {% endfor %}
           </div>
           {% if session_videos.get('video1') and session_videos.get('video1').state == 'ready' or session_videos.get('video2') and session_videos.get('video2').state == 'ready' %}
-          <section class="surface analysis-chart-card mb-3 video-joint-analysis">
-            <header class="video-analysis-header">
+          <div class="video-analysis-area">
+          <div class="surface video-analysis-overview">
+            <header class="video-analysis-header video-analysis-overview-header">
               <div>
-                <h3>踝點軌跡與週期判定</h3>
-                <p>選擇側面影片並框選病人；略過原影片第 1 個完整踩踏週期，從第 2 圈的腳踝最低點開始分析。</p>
+                <h3>骨架分析影片</h3>
               </div>
-              <span class="video-joint-status" role="status">等待分析</span>
+              <div class="video-analysis-header-actions">
+                <span class="video-joint-status" role="status">等待分析</span>
+                <button type="button" class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#video-analysis-settings-modal">分析設定</button>
+              </div>
             </header>
+          <section class="video-joint-analysis">
+            <div class="video-result-stage">
+              <div class="video-result-placeholder" role="status"><i class="bi bi-camera-video" aria-hidden="true"></i><strong>尚未分析影片</strong><span>開啟「分析設定」選擇影片並框選病人。</span></div>
+              <video class="video-result-player" controls playsinline preload="metadata" hidden></video>
+            </div>
+            <p class="video-result-note" role="status"></p>
+          </section>
+          <aside class="video-analysis-sidebar" aria-label="影片分析結果">
+            <section class="video-settings-preview" aria-labelledby="video-settings-preview-title">
+              <h3 id="video-settings-preview-title">分析設定預覽</h3>
+              <p class="video-preview-help">如需修改，請開啟分析設定並重新分析。</p>
+              <p class="video-preview-empty">尚無已完成的分析設定。</p>
+              <dl class="video-preview-details" hidden>
+                <div><dt>分析影片</dt><dd data-preview="source">—</dd></div>
+                <div><dt>分析側別</dt><dd data-preview="side">—</dd></div>
+                <div><dt>病人框選</dt><dd data-preview="roi">—</dd></div>
+                <div class="video-preview-range"><dt>分析時間</dt><dd data-preview="range">—</dd></div>
+                <div><dt>EMG 對齊</dt><dd data-preview="alignment">—</dd></div>
+              </dl>
+            </section>
+            <section class="video-analysis-ride" aria-label="騎乘摘要">
+              <div class="video-summary-cards"><p class="video-summary-empty">完成影片分析後顯示騎乘數據。</p></div>
+            </section>
+          </aside>
+          </div>
+            <div class="modal fade" id="video-analysis-settings-modal" tabindex="-1" aria-labelledby="video-analysis-settings-title">
+              <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content">
+                  <div class="modal-header"><h2 class="modal-title fs-5" id="video-analysis-settings-title">影片分析設定</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button></div>
+                  <div class="modal-body">
+            <p class="video-modal-guide">選擇側面影片並框選病人後開始分析。分析會略過原影片第 1 個完整踩踏週期，從第 2 圈的腳踝最低點開始。</p>
             <div class="video-analysis-workbench">
               <div class="video-analysis-viewer">
                 <div class="video-joint-stage"><video class="video-joint-player" controls playsinline preload="metadata"></video><canvas class="video-joint-overlay" aria-hidden="true"></canvas></div>
-                <p>影片右上角顯示目前圈數與膝彎曲角度；點選下方軌跡可跳到對應影格。</p>
+                <p>在原片上框選病人後分析；完成時，下方會顯示骨架結果影片。</p>
               </div>
-              <aside class="video-analysis-readout" aria-label="分析設定與騎乘摘要">
+              <aside class="video-analysis-readout" aria-label="分析設定">
                 <div class="video-analysis-settings">
                   <h4>分析設定</h4>
                   <label>側面影片 <select class="form-select form-select-sm video-joint-source">
                     {% for kind, label in [('video1', '攝影機 1'), ('video2', '攝影機 2')] %}
                     {% if session_videos.get(kind) and session_videos.get(kind).state == 'ready' %}
-                    <option value="{{ kind }}" data-analysis-url="{{ url_for('analysis.video_joint_angles', session_id=record.session_id, kind=kind) }}" data-align-url="{{ url_for('analysis.video_emg_align', session_id=record.session_id, kind=kind) }}" data-saved-url="{{ url_for('analysis.saved_video_analysis', session_id=record.session_id, kind=kind) }}" data-video-url="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}">{{ label }}：{{ session_videos[kind].name }}</option>
+                    <option value="{{ kind }}" {% if kind == saved_video_kind %}selected{% endif %} data-analysis-url="{{ url_for('analysis.video_joint_angles', session_id=record.session_id, kind=kind) }}" data-align-url="{{ url_for('analysis.video_emg_align', session_id=record.session_id, kind=kind) }}" data-saved-url="{{ url_for('analysis.saved_video_analysis', session_id=record.session_id, kind=kind) }}" data-video-url="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}">{{ label }}：{{ session_videos[kind].name }}</option>
                     {% endif %}{% endfor %}
                   </select></label>
                   <label>分析側別 <select class="form-select form-select-sm video-joint-side"><option value="R">右腳</option><option value="L">左腳</option></select></label>
@@ -503,40 +551,50 @@
                     <summary>對齊微調（通常不需要）</summary>
                     <label>影片裁切起點對應的 EMG 秒數 <input class="form-control form-control-sm video-emg-anchor" type="number" step="0.001" placeholder="自動"></label>
                     <div class="video-emg-adjust-actions">
-                      <button type="button" class="btn btn-outline-secondary btn-sm" data-anchor-shift="-1">提早一圈</button>
-                      <button type="button" class="btn btn-outline-secondary btn-sm" data-anchor-shift="1">延後一圈</button>
-                      <button type="button" class="btn btn-outline-dark btn-sm" data-anchor-apply>套用</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-anchor-shift="-1">提早一圈</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-anchor-shift="1">延後一圈</button>
+                      <button type="button" class="btn btn-dark btn-sm" data-anchor-apply>套用</button>
                       <button type="button" class="btn btn-link btn-sm" data-anchor-auto>恢復自動</button>
                     </div>
                   </details>
                   <div class="video-analysis-actions">
-                    <button type="button" class="btn btn-outline-dark btn-sm video-patient-select">框選病人</button>
-                    <button type="button" class="btn btn-dark btn-sm video-joint-run">分析影片</button>
+                    <button type="button" class="btn btn-secondary btn-sm video-patient-select">① 框選病人</button>
+                    <button type="button" class="btn btn-dark btn-sm video-joint-run">② 分析影片</button>
                   </div>
-                </div>
-                <div class="video-analysis-ride">
-                  <h4>騎乘摘要</h4>
-                  <div class="video-summary-cards"></div>
+                  <div class="video-analysis-progress" hidden>
+                    <progress aria-label="影片分析進行中"></progress>
+                    <span>正在分析影片，完成後會自動顯示結果。</span>
+                  </div>
+                  <p class="video-modal-status" role="status"></p>
                 </div>
               </aside>
             </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          <section class="surface analysis-chart-card mb-3 video-analysis-charts">
             <div class="video-analysis-trace">
               <div class="video-analysis-section-head"><h4>踝點軌跡</h4><p>綠線為垂直位置，橘點為最低點；相鄰兩點界定一個完整週期。</p></div>
-              <div class="qt-chart video-ankle-chart" role="img" aria-label="踝點垂直軌跡與踩踏週期最低點"></div>
+              <div class="video-chart-placeholder video-ankle-placeholder" role="img" aria-label="踝點軌跡預留圖表">
+                <div class="video-chart-placeholder-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                <p>完成影片分析後，踝點軌跡會顯示在這裡。</p>
+              </div>
+              <div class="qt-chart video-ankle-chart" role="img" aria-label="踝點垂直軌跡與踩踏週期最低點" hidden></div>
             </div>
-            <div class="video-posture-summary"></div>
-            <section class="surface form-panel video-emg-report" aria-label="影片週期 EMG 分析">
-              <h4>影片週期 EMG 分析</h4>
-              <p>以所選側腳踝繞曲柄的軌跡量測曲柄角度：每圈最低點 = 180°，0° = 該腳上死點；所有肌肉都用這個角度表示。</p>
-              <div class="video-emg-message text-secondary">需要影片與 EMG 對齊後才能分析。</div>
-              <div class="video-emg-table"></div>
-              <div class="qt-chart video-emg-heatmap" style="height:360px"></div>
-              <div class="qt-chart video-emg-polar" style="height:360px"></div>
-            </section>
+            <div class="video-posture-summary">
+              <div class="video-posture-placeholder">
+                <div class="video-analysis-section-head"><h4>每圈最大膝彎曲角度</h4></div>
+                <div class="video-chart-placeholder" role="img" aria-label="每圈最大膝彎曲角度預留圖表">
+                  <div class="video-chart-placeholder-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                  <p>完成影片分析後，每圈最大膝彎曲角度會顯示在這裡。</p>
+                </div>
+              </div>
+              <div class="video-posture-content" hidden></div>
+            </div>
           </section>
+          </div>
           {% endif %}
-          <script src="{{ url_for('static', filename='js/video-joint-angles.js', v='30') }}"></script>
-
           <script>
             (function () {
               var cards = document.querySelectorAll('.video-card[data-video-state="processing"]');
@@ -613,6 +671,7 @@
 {% endblock %}
 {% block scripts %}
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
+{% if selected_view == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='41') }}"></script>{% endif %}
 {% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='13') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='14') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='16') }}"></script>{% endif %}
 {% endblock %}

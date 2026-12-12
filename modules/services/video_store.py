@@ -199,7 +199,11 @@ def _slot_path(test_id: str, slot: str) -> Path | None:
     if not directory.is_dir():
         return None
     for path in sorted(directory.glob(f"{slot}.*.mp4")):
-        if path.is_file() and not path.name.lower().endswith(".source.mp4"):
+        # ``{slot}.skeleton.*`` is the burned-skeleton analysis clip (and its raw
+        # temp), not the source recording — it must never be mistaken for the
+        # playable original.
+        tail = _display_name(path, slot).lower()
+        if path.is_file() and not tail.startswith("skeleton.") and not tail.endswith(".source.mp4"):
             return path
     return None
 
@@ -212,6 +216,43 @@ def _display_name(path: Path, slot: str) -> str:
 
 def get_web_path(test_id: str, slot: str) -> Path | None:
     return _slot_path(test_id, slot)
+
+
+def skeleton_path(test_id: str, slot: str) -> Path:
+    """Target path for the burned-skeleton clip (may not exist yet)."""
+    return _videos_dir(test_id) / f"{slot}.skeleton.mp4"
+
+
+def get_skeleton_path(test_id: str, slot: str) -> Path | None:
+    """The stored skeleton clip, if this camera still has its analysed video."""
+    if _slot_path(test_id, slot) is None:
+        return None
+    path = skeleton_path(test_id, slot)
+    return path if path.is_file() else None
+
+
+def has_skeleton(test_id: str, slot: str) -> bool:
+    return get_skeleton_path(test_id, slot) is not None
+
+
+def skeleton_version(test_id: str, slot: str) -> int | None:
+    """A token that changes whenever the skeleton clip is re-rendered.
+
+    Used as a cache-busting query on the skeleton URL so a re-analysis plays the
+    new clip instead of the browser's cached copy. Returns the file's mtime in
+    nanoseconds, or ``None`` when there is no skeleton yet.
+    """
+    path = get_skeleton_path(test_id, slot)
+    if path is None:
+        return None
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def clear_skeleton(test_id: str, slot: str) -> None:
+    skeleton_path(test_id, slot).unlink(missing_ok=True)
 
 
 def _analysis_clips_dir(test_id: str) -> Path:
@@ -345,6 +386,7 @@ def _transcode_job(test_id: str, slot: str, source: Path, web: Path,
     # A new recording (even with the same file name) invalidates every saved analysis.
     (_videos_dir(test_id) / f"{slot}.cycle-report.json").unlink(missing_ok=True)
     (_videos_dir(test_id) / f"{slot}.video-analysis.json").unlink(missing_ok=True)
+    clear_skeleton(test_id, slot)
     _clear_job(test_id, slot)
     logger.info("stored video %s for %s (%s)", web.name, test_id, slot)
 
@@ -365,6 +407,7 @@ def delete(test_id: str, slot: str) -> bool:
         _metadata_path(test_id, slot).unlink(missing_ok=True)
         (_videos_dir(test_id) / f"{slot}.cycle-report.json").unlink(missing_ok=True)
         (_videos_dir(test_id) / f"{slot}.video-analysis.json").unlink(missing_ok=True)
+        clear_skeleton(test_id, slot)
     except OSError:
         logger.warning("影片檔案暫時無法刪除（可能正在播放）：%s", path)
     _clear_job(test_id, slot)

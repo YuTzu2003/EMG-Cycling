@@ -517,7 +517,7 @@ def session_detail(session_id: str):
         return redirect(url_for("analysis.session_detail", session_id=session_id, **kept, emg_section="features"))
     angle_sections = (
         ("muscle", "肌肉曲線"),
-        ("phase", "指定角度"), ("heatmap", "全肌肉熱圖"),
+        ("phase", "指定角度"), ("heatmap", "EMG 曲柄角度熱圖"),
         ("profiles", "左右肌肉曲線"), ("polar", "圓形角度圖"),
         ("cycle8", "逐圈 8 角度"),
         ("cycle", "逐圈 EMG"),
@@ -656,6 +656,17 @@ def session_detail(session_id: str):
         "average_cadence_rpm": pedal_summary.get("average_cadence_rpm") if pedal_summary else None,
         "maximum_cadence_rpm": pedal_summary.get("maximum_cadence_rpm") if pedal_summary else None,
     }
+    session_videos = video_store.present(session_id)
+    saved_video_kind = None
+    if selected_view == "video":
+        saved_video = [
+            (kind, video_store.load_video_analysis(session_id, kind))
+            for kind in video_store.SLOTS
+            if session_videos.get(kind, {}).get("state") == "ready"
+        ]
+        saved_video = [(kind, item) for kind, item in saved_video if item]
+        if saved_video:
+            saved_video_kind = max(saved_video, key=lambda pair: pair[1].get("saved_at") or 0)[0]
     return render_template("session_detail.html", record=record, files=files, analysis=result,
                            selected_view=selected_view, angle_sections=angle_sections, angle_section=angle_section,
                            lines=summary_lines(result),
@@ -679,7 +690,7 @@ def session_detail(session_id: str):
                            angle_error=angle_error,
                            video_cycle_report=_page_cycle_report(video_cycle_report, angle_section),
                            angle_query_suffix=angle_query_suffix,
-                           session_videos=video_store.present(session_id),
+                           session_videos=session_videos, saved_video_kind=saved_video_kind,
                            feature_report_html=feature_report_html,
                            feature_error=feature_error, emg_section=emg_section,
                            emg_fatigue=emg_fatigue_data, fatigue_error=fatigue_error,

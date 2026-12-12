@@ -120,19 +120,7 @@ class BaselineRecord:
     protocol: str = ""
     reason: str = ""
 
-
-
-
-
-
 def load_raw_emg_csv(path: Path, limit_seconds: float | None = CALIBRATION_SECONDS) -> tuple[np.ndarray, dict[str, np.ndarray], float]:
-    """Load a raw EMG CSV written by StreamWorker without changing it.
-
-    The file must contain ``time_seconds`` followed by one or more numeric EMG
-    columns.  By default, return the continuous first 20-second segment for
-    baseline calibration.  Pass ``limit_seconds=None`` to load the full session
-    for offline RMS analysis.
-    """
     try:
         with path.open("r", encoding="utf-8-sig", newline="") as source:
             reader = csv.DictReader(source)

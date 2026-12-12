@@ -173,8 +173,10 @@
         }
         const rate = slope(points);
         if (rate != null) rates.push(`${label} ${signed(rate * 60, digits)} ${unit}/min`);
-        return { name: label, type: 'line', showSymbol: kind === 'mdf', symbolSize: 6,
-          lineStyle: { color, width: 2 }, itemStyle: { color }, data: points };
+        return {
+          name: label, type: 'line', showSymbol: kind === 'mdf', symbolSize: 6,
+          lineStyle: { color, width: 2 }, itemStyle: { color }, data: points
+        };
       }));
       const title = `疲勞變化（${kind === 'mdf' ? 'MDF 中位頻率' : 'RMS 振幅'}）：${group.label}`;
       rateNotes[position].textContent = rates.length ? `每分鐘變化率：${rates.join('、')}` : '';

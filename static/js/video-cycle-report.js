@@ -118,6 +118,33 @@
       ? `曲柄角度由影片量測（每圈最低點 = 180°，中間依腳踝繞曲柄的實際位置；最低點一致性 ±${fmt(report.sync.crank_bdc_sd_deg, 0)}°）。`
       : '曲柄角度依時間比例估計（影片軌跡無法量測）。'}${windows}活化區間 = 平均曲線高於「最低值 + 20% 振幅」的最長連續角度範圍。`);
   root.replaceChildren();
+  if (section === 'cycle') {
+    const message = document.querySelector('.video-emg-report .video-emg-message');
+    const target = document.querySelector('.video-emg-report .video-emg-table');
+    if (message && target) {
+      const rate = finite(report.sync?.fs_real_hz) == null ? '' : `；EMG 實際取樣率 ${fmt(report.sync.fs_real_hz)} Hz`;
+      message.textContent = `影片 BDC 週期 ${report.sync?.valid_cycles ?? '—'} 圈；RMS 單位 mV${rate}。${summary.length ? '' : '起終區間各需至少兩圈才能計算比較。'}`;
+      if (summary.length) {
+        const table = element('table', { class: 'table table-sm video-emg-summary-table' });
+        const header = table.createTHead().insertRow();
+        ['肌肉', '前段 RMS mV', '後段 RMS mV', 'RMS 變化 %', 'MDF 變化 Hz', '活化區間（前段）', '活化區間（後段）', '活化比例 %',
+          'RMS 斜率 %/min', 'MDF 斜率 Hz/min', 'p (EMG)', 'p (MDF)'].forEach(label => {
+          const cell = document.createElement('th'); cell.textContent = label; header.append(cell);
+        });
+        const body = table.createTBody();
+        summary.forEach(row => {
+          const tr = body.insertRow();
+          [row.location_zh || row.channel_label, fmt(row.rms_mv_start, 3), fmt(row.rms_mv_end, 3),
+            fmt(row.rms_change_percent), fmt(row.mdf_change_hz), interval(row, '_start'), interval(row, '_end'),
+            fmt(row.active_duty_pct, 1), fmt(row.rms_slope_percent_per_min), fmt(row.mdf_slope_hz_per_min),
+            fmt(row.p_mean, 4), fmt(row.p_mdf, 4)].forEach(value => {
+            const cell = tr.insertCell(); cell.textContent = value;
+          });
+        });
+        target.replaceChildren(table);
+      }
+    }
+  }
   if (!summary.length && section !== 'cycle') {   // the per-cycle view needs no early/late summary
     root.append(element('p', {}, '前段與後段各需至少兩圈才能比較。'), note);
     return;
@@ -192,7 +219,7 @@
         .filter(item => item[2] != null);
       const instance = chart(box);
       instance.setOption({
-        title: { text: '全肌肉曲柄角度熱圖（各肌肉自身峰值 %）', left: 'center' }, toolbox: toolbox(instance, '全肌肉曲柄角度熱圖'),
+        title: { text: 'EMG ??????', left: 'center' }, toolbox: toolbox(instance, 'EMG ??????'),
         tooltip: { formatter: item => `${name(summary[item.value[1]])}<br>${Math.round(item.value[0] * 360 / bins)}°–${Math.round((item.value[0] + 1) * 360 / bins)}°：自身峰值的 ${fmt(item.value[2], 1)}%` },
         grid: { left: 260, right: 35, top: 66, bottom: 82, containLabel: true },
         xAxis: { type: 'category', data: centers.map((_, k) => `${Math.round(k * 360 / bins)}°`), name: ANGLE_AXIS, nameLocation: 'middle', nameGap: 35,

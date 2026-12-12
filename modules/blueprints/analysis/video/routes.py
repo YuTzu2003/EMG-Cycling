@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 
 from flask import abort, flash, jsonify, redirect, request, send_file, url_for
@@ -15,6 +16,8 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from modules.services import video_store
 from modules.services.file_storage import temporary_files
 from modules.blueprints.analysis.views import _emg_channel_sides, _get_file, _get_session, analysis_bp
+
+logger = logging.getLogger(__name__)
 
 
 # A long GoPro recording can be many gigabytes. This high ceiling is applied
@@ -56,6 +59,14 @@ def watch_video(session_id: str, kind: str):
     """
     _require_slot(session_id, kind)
     return _stream_mp4(video_store.get_web_path(session_id, kind))
+
+
+@analysis_bp.get("/sessions/<session_id>/video/<kind>/skeleton")
+def watch_skeleton(session_id: str, kind: str):
+    """Stream the burned-skeleton analysis clip (the analysed range with the
+    tracked leg, crank dial and HUD drawn in)."""
+    _require_slot(session_id, kind)
+    return _stream_mp4(video_store.get_skeleton_path(session_id, kind))
 
 
 @analysis_bp.get("/sessions/<session_id>/video/<kind>/download")
@@ -213,6 +224,7 @@ def video_joint_angles(session_id: str, kind: str):
         result = analyze_video_angles(path, request.args.get("side", "R"), roi=roi)
         result["roi"] = roi
         video_store.save_video_analysis(session_id, kind, result)
+        result["skeleton_error"] = _render_skeleton(session_id, kind, path, result)
         result.update(_video_emg(session_id, kind, found[1].get("channels", {}), result, manual))
         return jsonify(_with_clip(session_id, kind, result))
     except (KeyError, ValueError, OSError, ImportError, RuntimeError) as exc:
@@ -241,9 +253,75 @@ def refresh_stale_reports(session_id: str) -> None:
 
 
 def _with_clip(session_id: str, kind: str, result: dict) -> dict:
-    clip_id = video_store.make_analysis_clip(session_id, kind, result["source_start_s"], result["source_end_s"])
-    result["clip_url"] = url_for("analysis.watch_analysis_clip", session_id=session_id, kind=kind, clip_id=clip_id)
+    # The rendered skeleton is the player result. Keep the plain clip URL only
+    # for older callers when rendering is unavailable.
+    result["clip_url"] = None
+    if video_store.has_skeleton(session_id, kind):
+        # The skeleton file keeps a fixed name, so a re-analysis reuses the same
+        # URL; a version token (the file mtime) busts the browser cache.
+        version = video_store.skeleton_version(session_id, kind)
+        skeleton_url = url_for("analysis.watch_skeleton", session_id=session_id, kind=kind)
+        result["skeleton_url"] = f"{skeleton_url}?v={version}" if version else skeleton_url
+    else:
+        try:
+            clip_id = video_store.make_analysis_clip(session_id, kind, result["source_start_s"], result["source_end_s"])
+            result["clip_url"] = url_for("analysis.watch_analysis_clip", session_id=session_id, kind=kind, clip_id=clip_id)
+        except (KeyError, ValueError, OSError, ImportError, RuntimeError) as exc:
+            result.setdefault("skeleton_error", str(exc))
     return result
+
+
+def _render_skeleton(session_id: str, kind: str, source_video, result: dict) -> str | None:
+    """Burn the skeleton clip for a fresh analysis, store it and record it in the DB.
+
+    Best-effort: a failure here is logged and flashed but never breaks the
+    analysis itself (the pose/EMG result is already saved).
+    """
+    from .render_skeleton import render_skeleton_video
+    target = video_store.skeleton_path(session_id, kind)
+    try:
+        render_skeleton_video(source_video, result, target)
+    except (ValueError, OSError, ImportError, RuntimeError) as exc:
+        video_store.clear_skeleton(session_id, kind)
+        logger.warning("骨架影片產生失敗 %s (%s)：%s", session_id, kind, exc)
+        flash("骨架影片產生失敗，已保留分析結果。", "warning")
+        return str(exc)
+    _record_skeleton_file(session_id, kind, target)
+    return None
+
+
+def _record_skeleton_file(session_id: str, kind: str, skeleton_file) -> None:
+    """Insert (or refresh) the ``source_file`` row for the stored skeleton clip.
+
+    The bytes stay on disk under ``data/sessions/<id>/videos/``; the DB only
+    keeps the pointer (filename, sha256, size, rel_path). Skipped quietly when
+    the session is not in the database.
+    """
+    from modules.services import pg
+    from modules.services.normalized_sessions import _session_pk, _sha256_bytes
+    try:
+        content = skeleton_file.read_bytes()
+        sha, size = _sha256_bytes(content), len(content)
+        rel_path = f"{session_id}/videos/{skeleton_file.name}"
+        with pg.transaction() as conn, conn.cursor() as cur:
+            pk = _session_pk(cur, session_id)
+            if pk is None:
+                return
+            cur.execute("UPDATE source_file SET is_current = FALSE WHERE session_id = %s AND kind = %s",
+                        (pk, kind))
+            cur.execute("SELECT COALESCE(MAX(revision), 0) + 1 FROM source_file WHERE session_id = %s AND kind = %s",
+                        (pk, kind))
+            revision = cur.fetchone()[0]
+            cur.execute(
+                """INSERT INTO source_file
+                     (session_id, kind, original_filename, sha256, rel_path, byte_size, revision, is_current)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
+                   ON CONFLICT (session_id, kind, sha256)
+                   DO UPDATE SET is_current = TRUE, rel_path = EXCLUDED.rel_path,
+                                 original_filename = EXCLUDED.original_filename""",
+                (pk, kind, skeleton_file.name, sha, rel_path, size, revision))
+    except Exception:  # noqa: BLE001 - DB is optional here; never break analysis
+        logger.exception("寫入骨架影片的 source_file 紀錄失敗 %s (%s)", session_id, kind)
 
 
 @analysis_bp.get("/sessions/<session_id>/video/<kind>/analysis")
@@ -255,6 +333,10 @@ def saved_video_analysis(session_id: str, kind: str):
         return jsonify({"error": "這支影片尚未分析。"}), 404
     if result.get("crank") is None:
         result = _with_crank(session_id, kind, result)
+    if not video_store.has_skeleton(session_id, kind) and result.get("rows"):
+        source_video = video_store.get_web_path(session_id, kind)
+        if source_video is not None:
+            result["skeleton_error"] = _render_skeleton(session_id, kind, source_video, result)
     report = video_store.load_slot_cycle_report(session_id, kind) or {}
     same_cycles = (report.get("video") or {}).get("cycles") == result.get("cycles")
     if report.get("stale") and same_cycles and (report.get("alignment") or {}).get("anchor_s") is not None:
