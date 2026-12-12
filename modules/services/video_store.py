@@ -9,8 +9,30 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from uuid import uuid4
 from pathlib import Path
 from modules.services.analysis_cache import session_directory
+from modules.services import video_jobs
+
+
+def _write_analysis_json(target: Path, value: dict) -> None:
+    temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@lru_cache(maxsize=12)
+def _read_analysis_json(path: Path, mtime_ns: int, size: int) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _read_saved(path: Path) -> dict:
+    stat = path.stat()
+    return _read_analysis_json(path, stat.st_mtime_ns, stat.st_size)
 from modules.services import video_transcode
 
 logger = logging.getLogger(__name__)
@@ -19,6 +41,7 @@ SLOTS = ("video1", "video2")
 SLOT_LABELS = {"video1": "攝影機 1", "video2": "攝影機 2"}
 ALLOWED_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="video-transcode")
+_PROCESS_ID = uuid4().hex
 
 # Per-slot job state the browser polls while a background transcode runs.
 STATE_PROCESSING = "processing"
@@ -58,8 +81,7 @@ def save_cycle_report(test_id: str, slot: str, report: dict) -> None:
     if path is None:
         return
     target = _videos_dir(test_id) / f"{slot}.cycle-report.json"
-    target.write_text(json.dumps({"source_name": path.name, "report": report},
-                                 ensure_ascii=False), encoding="utf-8")
+    _write_analysis_json(target, {"source_name": path.name, "report": report})
 
 
 def _current_report(report):
@@ -83,7 +105,7 @@ def load_cycle_report(test_id: str) -> dict | None:
             continue
         try:
             report_path = _videos_dir(test_id) / f"{slot}.cycle-report.json"
-            data = json.loads(report_path.read_text(encoding="utf-8"))
+            data = _read_saved(report_path)
             if data.get("source_name") == path.name:
                 candidate = (report_path.stat().st_mtime, _current_report(data.get("report")))
                 # Only finished EMG analyses; a slot may hold just its video cycles.
@@ -101,8 +123,8 @@ def save_video_analysis(test_id: str, slot: str, result: dict) -> None:
     if path is None:
         return
     target = _videos_dir(test_id) / f"{slot}.video-analysis.json"
-    target.write_text(json.dumps({"source_name": path.name, "saved_at": time.time(), "result": result},
-                                 ensure_ascii=False), encoding="utf-8")
+    stored_result = {key: value for key, value in result.items() if key != "roi"}
+    _write_analysis_json(target, {"source_name": path.name, "saved_at": time.time(), "result": stored_result})
 
 
 def load_video_analysis(test_id: str, slot: str) -> dict | None:
@@ -111,13 +133,13 @@ def load_video_analysis(test_id: str, slot: str) -> dict | None:
     if path is None:
         return None
     try:
-        data = json.loads((_videos_dir(test_id) / f"{slot}.video-analysis.json").read_text(encoding="utf-8"))
+        data = _read_saved(_videos_dir(test_id) / f"{slot}.video-analysis.json")
     except (OSError, ValueError):
         return None
     result = data.get("result")
     if data.get("source_name") != path.name or not isinstance(result, dict):
         return None
-    return {**result, "saved_at": data.get("saved_at")}
+    return {key: value for key, value in result.items() if key != "roi"} | {"saved_at": data.get("saved_at")}
 
 
 def load_slot_cycle_report(test_id: str, slot: str) -> dict | None:
@@ -126,7 +148,7 @@ def load_slot_cycle_report(test_id: str, slot: str) -> dict | None:
     if path is None:
         return None
     try:
-        data = json.loads((_videos_dir(test_id) / f"{slot}.cycle-report.json").read_text(encoding="utf-8"))
+        data = _read_saved(_videos_dir(test_id) / f"{slot}.cycle-report.json")
     except (OSError, ValueError):
         return None
     report = _current_report(data.get("report"))
@@ -203,7 +225,7 @@ def _slot_path(test_id: str, slot: str) -> Path | None:
         # temp), not the source recording — it must never be mistaken for the
         # playable original.
         tail = _display_name(path, slot).lower()
-        if path.is_file() and not tail.startswith("skeleton.") and not tail.endswith(".source.mp4"):
+        if path.is_file() and not tail.startswith("skeleton.") and not tail.endswith((".source.mp4", ".tmp.mp4")):
             return path
     return None
 
@@ -218,16 +240,19 @@ def get_web_path(test_id: str, slot: str) -> Path | None:
     return _slot_path(test_id, slot)
 
 
-def skeleton_path(test_id: str, slot: str) -> Path:
+def skeleton_path(test_id: str, slot: str, revision: str | None = None) -> Path:
     """Target path for the burned-skeleton clip (may not exist yet)."""
-    return _videos_dir(test_id) / f"{slot}.skeleton.mp4"
+    name = f"{slot}.skeleton.{revision}.mp4" if revision else f"{slot}.skeleton.mp4"
+    return _videos_dir(test_id) / name
 
 
-def get_skeleton_path(test_id: str, slot: str) -> Path | None:
+def get_skeleton_path(test_id: str, slot: str, revision: str | None = None) -> Path | None:
     """The stored skeleton clip, if this camera still has its analysed video."""
     if _slot_path(test_id, slot) is None:
         return None
-    path = skeleton_path(test_id, slot)
+    if revision is not None and not re.fullmatch(r"[0-9a-f]{32}", revision):
+        return None
+    path = skeleton_path(test_id, slot, revision)
     return path if path.is_file() else None
 
 
@@ -252,7 +277,21 @@ def skeleton_version(test_id: str, slot: str) -> int | None:
 
 
 def clear_skeleton(test_id: str, slot: str) -> None:
-    skeleton_path(test_id, slot).unlink(missing_ok=True)
+    for path in _videos_dir(test_id).glob(f"{slot}.skeleton*.mp4"):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("無法移除正在使用的骨架影片：%s", path.name)
+
+
+def prune_skeletons(test_id: str, slot: str, *, keep: set[str | None]) -> None:
+    names = {skeleton_path(test_id, slot, revision).name for revision in keep}
+    for path in _videos_dir(test_id).glob(f"{slot}.skeleton*.mp4"):
+        if path.name not in names:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.info("骨架影片仍在播放，稍後清理：%s", path.name)
 
 
 def _analysis_clips_dir(test_id: str) -> Path:
@@ -308,13 +347,20 @@ def download_name(test_id: str, slot: str) -> str:
 def slot_status(test_id: str, slot: str) -> dict | None:
     if slot not in SLOTS:
         return None
+    job = _read_job(test_id, slot)
+    if job and job.get("state") == STATE_PROCESSING:
+        if job.get("process_id") == _PROCESS_ID:
+            return {"slot": slot, "label": SLOT_LABELS[slot], "state": STATE_PROCESSING,
+                    "name": job.get("name", ""), "size": 0}
+        job = {**job, "state": STATE_ERROR, "message": "伺服器已重啟，請重新上傳影片。"}
     path = _slot_path(test_id, slot)
     if path:
-        _clear_job(test_id, slot)  # file present ⇒ job finished; drop the marker
-        return {"slot": slot, "label": SLOT_LABELS[slot],
-                "state": STATE_READY, "name": _display_name(path, slot),
-                "size": path.stat().st_size}
-    job = _read_job(test_id, slot)
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            return None
+        return {"slot": slot, "label": SLOT_LABELS[slot], "state": STATE_READY,
+                "name": _display_name(path, slot), "size": size}
     if job and job.get("state") in (STATE_PROCESSING, STATE_ERROR):
         return {"slot": slot, "label": SLOT_LABELS[slot],
                 "state": job["state"], "name": job.get("name", ""),
@@ -332,6 +378,15 @@ def present(test_id: str) -> dict[str, dict]:
 
 
 def save_upload(test_id: str, slot: str, file_storage) -> dict:
+    release = video_jobs.claim(test_id)
+    try:
+        return _queue_upload(test_id, slot, file_storage, release)
+    except Exception:
+        release()
+        raise
+
+
+def _queue_upload(test_id: str, slot: str, file_storage, release) -> dict:
     if slot not in SLOTS:
         raise ValueError("未知的攝影機來源。")
     filename = getattr(file_storage, "filename", "") or ""
@@ -351,20 +406,19 @@ def save_upload(test_id: str, slot: str, file_storage) -> dict:
     source = incoming / f"{slot}.{stem}.{int(time.time()*1000):x}{suffix}"
     display = _display_name(web, slot)
     file_storage.save(str(source))
-    creation_epoch_s = _original_creation_time(source)
-    _write_job(test_id, slot, state=STATE_PROCESSING, name=display)
-    _EXECUTOR.submit(_transcode_job, test_id, slot, source, web, creation_epoch_s)
+    _write_job(test_id, slot, state=STATE_PROCESSING, name=display, process_id=_PROCESS_ID)
+    future = _EXECUTOR.submit(_transcode_job, test_id, slot, source, web)
+    future.add_done_callback(lambda _: release())
     logger.info("queued transcode %s for %s (%s)", web.name, test_id, slot)
     return {"slot": slot, "label": SLOT_LABELS[slot],
             "name": display, "state": STATE_PROCESSING, "size": 0}
 
 
-def _transcode_job(test_id: str, slot: str, source: Path, web: Path,
-                   creation_epoch_s: float | None = None) -> None:
+def _transcode_job(test_id: str, slot: str, source: Path, web: Path) -> None:
     try:
+        creation_epoch_s = _original_creation_time(source)
         video_transcode.make_web_playable(source, web)
     except Exception as exc:  # noqa: BLE001 - surface any failure to the user
-        web.unlink(missing_ok=True)
         logger.exception("背景轉碼失敗 %s (%s)", test_id, slot)
         _write_job(test_id, slot, state=STATE_ERROR,
                    name=_display_name(web, slot), message=str(exc))

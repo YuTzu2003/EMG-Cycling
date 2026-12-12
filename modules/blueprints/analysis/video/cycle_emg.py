@@ -195,7 +195,7 @@ def estimate_emg_anchor(emg_path: Path, video: dict, capture: dict,
                                f"模型估計時間不確定度約 ±{uncertainty * 1000:.0f} ms，未經獨立同步訊號驗證。"
                                + ("" if confident else
                                   "相鄰一圈的候選也接近，已依錄影啟動時間自動選定；"
-                                  "曲柄角度結果不受影響，只影響圈數編號。")),
+                                  "踩踏角度結果不受影響，只影響圈數編號。")),
                     "uncertainty_s": uncertainty, "matched_cycles": match["packets"],
                     "crank_event_right_deg": CRANK_EVENT_RIGHT_DEG,
                     "alternatives": [round(value + source_start, 3) for value in match["alternatives"]]}
@@ -380,7 +380,7 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
             "sync": {"anchor_s": float(anchor_s), "valid_cycles": int(cycles.cycle.nunique()),
                      "fs_file_hz": float(fs_file), "fs_real_hz": float(fs),
                      "timebase": timebase["source"],
-                     "angle_label": f"曲柄角度（0° = {'左' if video.get('side') == 'L' else '右'}腳上死點）",
+                     "angle_label": f"踩踏角度（0° = {'左' if video.get('side') == 'L' else '右'}腳最高點）",
                      "angle_source": "measured" if cycles.angle_measured.mean() >= .5 else "time",
                      "measured_cycle_share": float(cycles.drop_duplicates("cycle").angle_measured.mean()),
                      "crank_bdc_sd_deg": (crank or {}).get("bdc_sd_deg"),

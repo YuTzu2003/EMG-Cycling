@@ -9,13 +9,15 @@ import hashlib
 import json
 import logging
 import math
+from uuid import uuid4
 
 from flask import abort, flash, jsonify, redirect, request, send_file, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from modules.services import video_store
+from modules.services import video_jobs, video_store
+from modules.services.normalized_sessions import channels as _session_channels, exists as session_exists, source_sha256
 from modules.services.file_storage import temporary_files
-from modules.blueprints.analysis.views import _emg_channel_sides, _get_file, _get_session, analysis_bp
+from modules.blueprints.analysis.views import _emg_channel_sides, _get_file, analysis_bp
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +35,7 @@ VIDEO_UPLOAD_ENDPOINT = "analysis.upload_video"
 
 def _require_slot(session_id: str, kind: str) -> None:
     """404 unless ``kind`` is a known camera slot of an existing session."""
-    if kind not in video_store.SLOTS or _get_session(session_id) is None:
+    if kind not in video_store.SLOTS or not session_exists(session_id):
         abort(404)
 
 
@@ -66,7 +68,7 @@ def watch_skeleton(session_id: str, kind: str):
     """Stream the burned-skeleton analysis clip (the analysed range with the
     tracked leg, crank dial and HUD drawn in)."""
     _require_slot(session_id, kind)
-    return _stream_mp4(video_store.get_skeleton_path(session_id, kind))
+    return _stream_mp4(video_store.get_skeleton_path(session_id, kind, request.args.get("revision")))
 
 
 @analysis_bp.get("/sessions/<session_id>/video/<kind>/download")
@@ -83,7 +85,7 @@ def download_video(session_id: str, kind: str):
 @analysis_bp.get("/sessions/<session_id>/video/<kind>/clip/<clip_id>")
 def watch_analysis_clip(session_id: str, kind: str, clip_id: str):
     """Stream the bounded analysis clip; preserve browser range seeking."""
-    if _get_session(session_id) is None:
+    if not session_exists(session_id):
         abort(404)
     return _stream_mp4(video_store.get_analysis_clip_path(session_id, kind, clip_id))
 
@@ -123,7 +125,7 @@ def video_status(session_id: str, kind: str):
 
 
 def _manual_anchor() -> float | None:
-    value = request.args.get("anchor_s")
+    value = request.form.get("anchor_s")
     if value in (None, ""):
         return None
     try:
@@ -208,66 +210,125 @@ def _video_emg(session_id: str, kind: str, channels: dict, video: dict, manual: 
     return out
 
 
-@analysis_bp.get("/sessions/<session_id>/video/<kind>/joint-angles")
+def _enqueue(session_id, kind, parameters, work):
+    try:
+        job = video_jobs.enqueue(session_id, kind, parameters, work)
+    except video_jobs.BusyError as exc:
+        return jsonify(error=str(exc)), 409
+    except video_jobs.QueueFullError as exc:
+        return jsonify(error=str(exc)), 429
+    job["status_url"] = url_for("analysis.video_analysis_status", session_id=session_id, kind=kind, job_id=job["id"])
+    return jsonify(job), 202
+
+
+@analysis_bp.get("/sessions/<session_id>/video/<kind>/analysis-jobs/<job_id>")
+def video_analysis_status(session_id: str, kind: str, job_id: str):
+    job = video_jobs.status(session_id, kind, job_id)
+    if job is None:
+        return jsonify(error="找不到這次作業，伺服器可能已重新啟動。"), 404
+    response = jsonify(job)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@analysis_bp.post("/sessions/<session_id>/video/<kind>/joint-angles")
 def video_joint_angles(session_id: str, kind: str):
-    """Pose-track the video, find BDC cycles, align them to EMG and analyse EMG per cycle."""
-    found = _get_session(session_id)
-    if found is None or kind not in video_store.SLOTS:
+    _require_slot(session_id, kind)
+    if video_store.get_web_path(session_id, kind) is None:
         abort(404)
-    path = video_store.get_web_path(session_id, kind)
-    if path is None:
-        abort(404)
-    from .joint_angles import analyze_video_angles
+    if request.form.get("restore") == "1":
+        return _enqueue(session_id, kind, ("restore",),
+                        lambda stage: _restore_skeleton(session_id, kind, stage))
     try:
         manual = _manual_anchor()
-        roi = {key: float(request.args[f"roi_{key}"]) for key in ("x", "y", "w", "h")}
-        result = analyze_video_angles(path, request.args.get("side", "R"), roi=roi)
-        result["roi"] = roi
-        video_store.save_video_analysis(session_id, kind, result)
+        roi = {key: float(request.form[f"roi_{key}"]) for key in ("x", "y", "w", "h")}
+        side = request.form.get("side", "R")
+        if side not in {"L", "R"} or not all(0 <= value <= 1 for value in roi.values()):
+            raise ValueError("請確認分析側別與框選範圍。")
+        if roi["w"] < .04 or roi["h"] < .04 or roi["x"] + roi["w"] > 1.0001 or roi["y"] + roi["h"] > 1.0001:
+            raise ValueError("請重新框選病人。")
+    except (KeyError, ValueError) as exc:
+        return jsonify(error=str(exc)), 422
+
+    def work(stage):
+        from .joint_angles import analyze_video_angles
+
+        path = video_store.get_web_path(session_id, kind)
+        if path is None:
+            raise ValueError("找不到可分析的影片。")
+        stage("pose")
+        result = analyze_video_angles(path, side, roi=roi)
+        previous = video_store.load_video_analysis(session_id, kind) or {}
+        stage("render")
         result["skeleton_error"] = _render_skeleton(session_id, kind, path, result)
-        result.update(_video_emg(session_id, kind, found[1].get("channels", {}), result, manual))
-        return jsonify(_with_clip(session_id, kind, result))
-    except (KeyError, ValueError, OSError, ImportError, RuntimeError) as exc:
-        return jsonify({"error": str(exc)}), 422
+        video_store.save_video_analysis(session_id, kind, result)
+        if not result["skeleton_error"]:
+            video_store.prune_skeletons(session_id, kind,
+                                        keep={result["skeleton_revision"], previous.get("skeleton_revision")})
+        stage("emg")
+        try:
+            result_emg = _video_emg(session_id, kind, _session_channels(session_id), result, manual)
+            if result_emg.get("emg_error"):
+                raise ValueError(result_emg["emg_error"])
+        except (KeyError, ValueError, OSError) as exc:
+            # The skeleton is already playable even if the optional EMG step fails.
+            logger.warning("Video EMG failed for %s (%s): %s", session_id, kind, exc)
+
+    return _enqueue(session_id, kind, ("pose", side, manual, *roi.values()), work)
+
+
+def _restore_skeleton(session_id, kind, stage):
+    """Regenerate a missing clip from existing pose rows without running recognition."""
+    result = video_store.load_video_analysis(session_id, kind)
+    path = video_store.get_web_path(session_id, kind)
+    if not result or not result.get("rows") or path is None:
+        raise ValueError("這支影片沒有可用的骨架分析，請重新分析。")
+    revision = result.get("skeleton_revision")
+    if video_store.get_skeleton_path(session_id, kind, revision) and not result.get("skeleton_error"):
+        return
+    stage("render")
+    error = _render_skeleton(session_id, kind, path, result)
+    if error:
+        raise ValueError(error)
+    result["skeleton_error"] = None
+    video_store.save_video_analysis(session_id, kind, result)
+    video_store.prune_skeletons(session_id, kind, keep={result["skeleton_revision"], revision})
 
 
 def refresh_stale_reports(session_id: str) -> None:
-    """Recompute, in crank degrees, any camera's EMG report made with the old cycle percent.
-
-    Called by the combined page and the PDF so old analyses never disappear
-    there; uses the saved cycles, pose frames and anchor (about a second).
-    """
-    found = _get_session(session_id)
-    if found is None:
-        return
+    """Queue migration of legacy cycle-percent reports without blocking a reader."""
     for kind in video_store.SLOTS:
         report = video_store.load_slot_cycle_report(session_id, kind) or {}
         alignment = report.get("alignment") or {}
         if not report.get("stale") or alignment.get("anchor_s") is None or not (report.get("video") or {}).get("cycles"):
             continue
-        manual = alignment["anchor_s"] if alignment.get("method") == "manual" else None
+        def work(stage, slot=kind):
+            # Another analysis may have completed between the initial read and enqueue.
+            current = video_store.load_slot_cycle_report(session_id, slot) or {}
+            current_alignment = current.get("alignment") or {}
+            if not current.get("stale") or current_alignment.get("anchor_s") is None:
+                return
+            stage("emg")
+            anchor = current_alignment["anchor_s"] if current_alignment.get("method") == "manual" else None
+            _video_emg(session_id, slot, _session_channels(session_id), current["video"], anchor)
+
         try:
-            _video_emg(session_id, kind, found[1].get("channels", {}), report["video"], manual)
-        except (KeyError, ValueError, OSError):
+            video_jobs.enqueue(session_id, kind, ("upgrade-emg",), work)
+        except (video_jobs.BusyError, video_jobs.QueueFullError):
             continue
 
 
 def _with_clip(session_id: str, kind: str, result: dict) -> dict:
-    # The rendered skeleton is the player result. Keep the plain clip URL only
-    # for older callers when rendering is unavailable.
-    result["clip_url"] = None
-    if video_store.has_skeleton(session_id, kind):
-        # The skeleton file keeps a fixed name, so a re-analysis reuses the same
-        # URL; a version token (the file mtime) busts the browser cache.
-        version = video_store.skeleton_version(session_id, kind)
+    revision = result.get("skeleton_revision")
+    if revision:
+        if video_store.get_skeleton_path(session_id, kind, revision):
+            result["skeleton_url"] = url_for("analysis.watch_skeleton", session_id=session_id,
+                                             kind=kind, revision=revision)
+        return result
+    version = video_store.skeleton_version(session_id, kind)
+    if version is not None and not result.get("skeleton_error"):
         skeleton_url = url_for("analysis.watch_skeleton", session_id=session_id, kind=kind)
-        result["skeleton_url"] = f"{skeleton_url}?v={version}" if version else skeleton_url
-    else:
-        try:
-            clip_id = video_store.make_analysis_clip(session_id, kind, result["source_start_s"], result["source_end_s"])
-            result["clip_url"] = url_for("analysis.watch_analysis_clip", session_id=session_id, kind=kind, clip_id=clip_id)
-        except (KeyError, ValueError, OSError, ImportError, RuntimeError) as exc:
-            result.setdefault("skeleton_error", str(exc))
+        result["skeleton_url"] = f"{skeleton_url}?v={version}"
     return result
 
 
@@ -278,15 +339,15 @@ def _render_skeleton(session_id: str, kind: str, source_video, result: dict) -> 
     analysis itself (the pose/EMG result is already saved).
     """
     from .render_skeleton import render_skeleton_video
-    target = video_store.skeleton_path(session_id, kind)
+    revision = uuid4().hex
+    target = video_store.skeleton_path(session_id, kind, revision)
     try:
         render_skeleton_video(source_video, result, target)
     except (ValueError, OSError, ImportError, RuntimeError) as exc:
-        video_store.clear_skeleton(session_id, kind)
         logger.warning("骨架影片產生失敗 %s (%s)：%s", session_id, kind, exc)
-        flash("骨架影片產生失敗，已保留分析結果。", "warning")
-        return str(exc)
+        return "無法產生骨架影片，請稍後重新分析。"
     _record_skeleton_file(session_id, kind, target)
+    result["skeleton_revision"] = revision
     return None
 
 
@@ -298,10 +359,11 @@ def _record_skeleton_file(session_id: str, kind: str, skeleton_file) -> None:
     the session is not in the database.
     """
     from modules.services import pg
-    from modules.services.normalized_sessions import _session_pk, _sha256_bytes
+    from modules.services.normalized_sessions import _session_pk
     try:
-        content = skeleton_file.read_bytes()
-        sha, size = _sha256_bytes(content), len(content)
+        with skeleton_file.open("rb") as stream:
+            sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        size = skeleton_file.stat().st_size
         rel_path = f"{session_id}/videos/{skeleton_file.name}"
         with pg.transaction() as conn, conn.cursor() as cur:
             pk = _session_pk(cur, session_id)
@@ -331,60 +393,54 @@ def saved_video_analysis(session_id: str, kind: str):
     result = video_store.load_video_analysis(session_id, kind)
     if result is None:
         return jsonify({"error": "這支影片尚未分析。"}), 404
-    if result.get("crank") is None:
-        result = _with_crank(session_id, kind, result)
-    if not video_store.has_skeleton(session_id, kind) and result.get("rows"):
-        source_video = video_store.get_web_path(session_id, kind)
-        if source_video is not None:
-            result["skeleton_error"] = _render_skeleton(session_id, kind, source_video, result)
     report = video_store.load_slot_cycle_report(session_id, kind) or {}
     same_cycles = (report.get("video") or {}).get("cycles") == result.get("cycles")
-    if report.get("stale") and same_cycles and (report.get("alignment") or {}).get("anchor_s") is not None:
-        # Made with the old time-based cycle percent: redo it in crank degrees,
-        # keeping a manual anchor if the user had set one.
-        alignment = report["alignment"]
-        manual = alignment["anchor_s"] if alignment.get("method") == "manual" else None
-        found = _get_session(session_id)
-        if found is not None:
-            _video_emg(session_id, kind, found[1].get("channels", {}), result, manual)
-            report = video_store.load_slot_cycle_report(session_id, kind) or {}
     # Attach the EMG report only if it was made from these very cycles and the
     # EMG file it used is still the session's current one.
-    emg_file = _get_file(session_id, "emg")
-    current_emg = emg_file is not None and report.get("emg_sha256") == hashlib.sha256(emg_file[1]).hexdigest()
     result["emg_alignment"] = (report.get("alignment") or {}) if same_cycles else {}
-    if report.get("profiles") and same_cycles and current_emg:
-        result["emg_cycles"] = report
-    elif same_cycles and report.get("profiles"):
+    if same_cycles and report.get("profiles") and report.get("emg_sha256") != source_sha256(session_id, "emg"):
         result["emg_alignment"] = {**result["emg_alignment"], "anchor_s": None,
                                    "reason": "EMG 檔案已更換，請重新分析影片。"}
-    try:
-        return jsonify(_with_clip(session_id, kind, result))
-    except (KeyError, ValueError, OSError, ImportError, RuntimeError) as exc:
-        return jsonify({"error": str(exc)}), 422
+    _with_clip(session_id, kind, result)
+    result["can_restore_skeleton"] = bool(result.get("rows") and not result.get("skeleton_url")
+                                         and not result.get("skeleton_error"))
+    # The measured crank track is used by server-side EMG and rendering, not the player.
+    result.pop("crank", None)
+    return jsonify(result)
 
 
-@analysis_bp.get("/sessions/<session_id>/video/<kind>/emg-align")
+@analysis_bp.post("/sessions/<session_id>/video/<kind>/emg-align")
 def video_emg_align(session_id: str, kind: str):
     """Redo EMG alignment and per-cycle analysis from the saved video cycles (no pose tracking)."""
-    found = _get_session(session_id)
-    if found is None or kind not in video_store.SLOTS:
-        abort(404)
-    saved = video_store.load_slot_cycle_report(session_id, kind) or {}
-    video = saved.get("video")
-    if not video or not video.get("cycles"):
-        return jsonify({"error": "請先分析這支影片的踩踏週期。"}), 409
+    _require_slot(session_id, kind)
     try:
-        return jsonify(_video_emg(session_id, kind, found[1].get("channels", {}), video, _manual_anchor()))
-    except (KeyError, ValueError, OSError) as exc:
-        return jsonify({"error": str(exc)}), 422
+        manual = _manual_anchor()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 422
+
+    def work(stage):
+        video = video_store.load_video_analysis(session_id, kind)
+        if not video or not video.get("cycles"):
+            raise ValueError("請先分析這支影片的踩踏週期。")
+        stage("emg")
+        result = _video_emg(session_id, kind, _session_channels(session_id), video, manual)
+        if result.get("emg_error"):
+            raise ValueError(result["emg_error"])
+
+    return _enqueue(session_id, kind, ("align", manual), work)
 
 
 @analysis_bp.post("/sessions/<session_id>/video/<kind>/delete")
 def delete_video(session_id: str, kind: str):
     """Remove one camera's stored video from a test."""
     _require_slot(session_id, kind)
-    if video_store.delete(session_id, kind):
+    try:
+        with video_jobs.edit(session_id):
+            deleted = video_store.delete(session_id, kind)
+    except video_jobs.BusyError as exc:
+        flash(str(exc), "warning")
+        return redirect(url_for("analysis.session_detail", session_id=session_id, view="video"))
+    if deleted:
         flash(f"{video_store.SLOT_LABELS[kind]}影片已刪除。", "success")
     elif video_store.has_video(session_id, kind):
         flash("影片目前無法刪除（可能正在播放），請稍後再試。", "danger")

@@ -12,13 +12,14 @@ Design choices (see the session plan):
   YOLO pass, and no other people in frame are annotated.
 - The crank angle comes from ``cycle_emg.cycle_angles`` so the burned dial reads
   exactly the same angle the per-cycle EMG analysis uses.
-- All text is English and drawn with ``cv2.putText`` (Hershey font), so no CJK
-  font or Pillow is needed. The font has no degree glyph, so "deg" is written.
+- All text is English and drawn with the app's system UI sans-serif font through
+  Pillow; the crank angle uses "deg" so the label stays portable.
 """
 from __future__ import annotations
 
 import logging
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,37 @@ def _nearest_index(times: np.ndarray, value: float) -> int:
     if pos >= len(times):
         return len(times) - 1
     return pos - 1 if value - times[pos - 1] <= times[pos] - value else pos
+
+
+def _system_font(size: int):
+    """Load the app's first system UI font, with portable sans-serif fallbacks."""
+    from PIL import ImageFont
+
+    candidates = (
+        Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "segoeui.ttf",
+        Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        Path("/System/Library/Fonts/SFNS.ttf"),
+    )
+    path = next((candidate for candidate in candidates if candidate.is_file()), None)
+    return ImageFont.truetype(str(path), size) if path else ImageFont.load_default(size=size)
+
+
+def _draw_text(frame: np.ndarray, text: str, x: int, y: int, font) -> None:
+    """Draw system-font text into a small frame crop and preserve OpenCV BGR."""
+    import cv2
+    from PIL import Image, ImageDraw
+
+    left, top, right, bottom = font.getbbox(text)
+    width, height = max(1, right - left), max(1, bottom - top)
+    frame_height, frame_width = frame.shape[:2]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(frame_width, x + width), min(frame_height, y + height)
+    if x1 <= x0 or y1 <= y0:
+        return
+    crop = Image.fromarray(cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2RGB))
+    ImageDraw.Draw(crop).text((x - x0 - left, y - y0 - top), text, font=font, fill=_TEXT)
+    frame[y0:y1, x0:x1] = cv2.cvtColor(np.asarray(crop), cv2.COLOR_RGB2BGR)
 
 
 def _crank_angle(time: float, cycles: list, crank: dict | None) -> tuple[int, float | None]:
@@ -105,9 +137,9 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
         cap.release()
         raise OSError("無法建立骨架影片的輸出檔。")
 
-    font = cv2.FONT_HERSHEY_SIMPLEX
     scale = max(0.5, height / 900)
-    thickness = max(1, round(scale * 2))
+    hud_font = _system_font(max(12, round(28 * scale * 0.62)))
+    dial_font = _system_font(max(12, round(28 * scale * 0.6)))
     line_w = max(2, round(height / 240))
     dot_r = max(3, round(height / 150))
 
@@ -145,16 +177,17 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
 
             cycle_index, crank_deg = _crank_angle(clip_t, cycles, crank)
             if crank_deg is not None and ankle:
-                _draw_dial(frame, ankle, crank_deg, scale, font, thickness)
+                _draw_dial(frame, ankle, crank_deg, scale, dial_font)
 
             knee_angle = row[2] if len(row) > 2 else None
-            # Crank angle is already shown on the dial by the ankle, so the
-            # top-right HUD only carries the cycle number and knee flexion.
-            cycle_text = ("Cycle %d" % (cycle_index + first_cycle_number)
-                          if cycle_index >= 0 else "Between cycles")
-            knee_text = ("Knee flexion %.1f deg" % (180 - knee_angle)
-                         if isinstance(knee_angle, (int, float)) else "Knee flexion --")
-            _draw_hud(frame, (cycle_text, knee_text), scale, font, thickness)
+            cycle_text = ("Cycle: %d" % (cycle_index + first_cycle_number)
+                          if cycle_index >= 0 else "Cycle: Between cycles")
+            knee_text = ("Knee flexion: %.1f°" % (180 - knee_angle)
+                         if isinstance(knee_angle, (int, float)) else "Knee flexion: --")
+            hud_lines = [cycle_text, knee_text]
+            if crank_deg is not None:
+                hud_lines.append("Crank angle: %d°" % round(crank_deg))
+            _draw_hud(frame, hud_lines, hud_font)
             writer.write(frame)
     finally:
         writer.release()
@@ -168,14 +201,15 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
     return out_path
 
 
-def _draw_dial(frame, ankle, crank_deg, scale, font, thickness) -> None:
+def _draw_dial(frame, ankle, crank_deg, scale, font) -> None:
     """Small crank dial near the ankle: 0 deg points up, turning clockwise."""
     import cv2
 
     radius = max(14, round(28 * scale))
-    pad = max(6, round(10 * scale))
-    text = "%d deg" % round(crank_deg)
-    (tw, th), _ = cv2.getTextSize(text, font, scale * 0.6, thickness)
+    pad = max(6, round(font.size * 0.35))
+    text = "%d°" % round(crank_deg)
+    bounds = font.getbbox(text)
+    tw, th = bounds[2] - bounds[0], bounds[3] - bounds[1]
     w = radius * 2 + pad * 3 + tw
     h = max(radius * 2, th) + pad * 2
     ax, ay = ankle
@@ -189,28 +223,28 @@ def _draw_dial(frame, ankle, crank_deg, scale, font, thickness) -> None:
     y = max(4, min(y, frame.shape[0] - h - 4))
     _panel(frame, x, y, w, h)
     cx, cy = x + pad + radius, y + h // 2
-    cv2.circle(frame, (cx, cy), radius, _DIAL_RING, max(1, thickness - 1), cv2.LINE_AA)
+    cv2.circle(frame, (cx, cy), radius, _DIAL_RING, max(1, round(scale)), cv2.LINE_AA)
     theta = math.radians(crank_deg - 90)            # 0 deg up, clockwise
     tip = (int(cx + radius * math.cos(theta)), int(cy + radius * math.sin(theta)))
-    cv2.line(frame, (cx, cy), tip, _DIAL_NEEDLE, max(2, thickness), cv2.LINE_AA)
-    cv2.putText(frame, text, (cx + radius + pad, cy + th // 2), font, scale * 0.6,
-                _TEXT, thickness, cv2.LINE_AA)
+    cv2.line(frame, (cx, cy), tip, _DIAL_NEEDLE, max(2, round(scale * 2)), cv2.LINE_AA)
+    _draw_text(frame, text, cx + radius + pad, cy - th // 2, font)
 
 
-def _draw_hud(frame, lines, scale, font, thickness) -> None:
+def _draw_hud(frame, lines, font) -> None:
     """Top-right panel with the cycle/crank and knee-flexion readout."""
-    import cv2
-
-    pad = max(6, round(10 * scale))
-    sizes = [cv2.getTextSize(line, font, scale * 0.62, thickness)[0] for line in lines]
-    tw = max(size[0] for size in sizes)
-    th = max(size[1] for size in sizes)
+    pad = max(6, round(font.size * 0.35))
+    sizes = [font.getbbox(line) for line in lines]
+    widths = [bounds[2] - bounds[0] for bounds in sizes]
+    heights = [bounds[3] - bounds[1] for bounds in sizes]
+    tw = max(widths)
+    th = max(heights)
     gap = round(th * 1.7)
     w = tw + pad * 2
-    h = pad * 2 + th + gap * (len(lines) - 1)
+    h = pad * 2 + sum(heights) + gap * (len(lines) - 1)
     x = frame.shape[1] - w - pad
     y = pad
     _panel(frame, x, y, w, h)
+    line_y = y + pad
     for index, line in enumerate(lines):
-        cv2.putText(frame, line, (x + pad, y + pad + th + gap * index), font,
-                    scale * 0.62, _TEXT, thickness, cv2.LINE_AA)
+        _draw_text(frame, line, x + pad, line_y, font)
+        line_y += heights[index] + gap

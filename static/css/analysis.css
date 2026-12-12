@@ -1,5 +1,5 @@
-/* Hallmark · redesign: app screen · component: session analysis workbench · genre: modern-minimal · v2.1.0 */
-/* Critique: the wide analysis card stranded the video and settings in empty space; the original full-width layout now fills both columns, with cycle EMG details in combined analysis. */
+/* Hallmark · redesign: app screen · component: session analysis workbench · genre: modern-minimal · v2.2.0 */
+/* Critique: the right readout now keeps analysis details above four evenly sized ride-summary cards. */
 :root {
     --analysis-workbench-canvas: var(--brand-canvas);
     --analysis-workbench-panel: var(--brand-paper);
@@ -281,6 +281,27 @@
 
 .angle-chart-controls {
     gap: 16px
+}
+
+.video-cycle-combined .angle-chart-controls,
+#cycle-tab > .angle-chart-controls {
+    flex-wrap: wrap;
+}
+
+.video-cycle-combined .angle-chart-controls label,
+#cycle-tab > .angle-chart-controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.video-cycle-combined .angle-chart-controls :is(select, input),
+#cycle-tab > .angle-chart-controls :is(select, input) {
+    width: auto;
+    min-width: 0;
+    max-width: min(260px, 65vw);
 }
 
 .analysis-workbench-main .pedal-ftp-controls {
@@ -1666,14 +1687,20 @@
 /* Video analysis: one trace, a full-size skeleton view and compact measurements. */
 .video-analysis-overview {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
-    gap: 20px 28px;
+    grid-template-columns: minmax(0, 1.4fr) minmax(360px, .75fr);
+    gap: 12px 24px;
     align-items: start;
     padding: clamp(16px, 2.4vw, 28px);
 }
 
-.video-analysis-overview-header {
+.video-analysis-header.video-analysis-overview-header {
     grid-column: 1 / -1;
+    align-items: center;
+    padding-bottom: 4px;
+}
+
+.video-analysis-header.video-analysis-overview-header h3 {
+    margin: 0;
 }
 
 .video-analysis-overview .video-result-stage {
@@ -1688,38 +1715,35 @@
     background: transparent;
 }
 
+/* Right-side analysis details stay above the four-card ride summary. */
 .video-analysis-sidebar {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: center;
     align-self: stretch;
     gap: 16px;
     min-width: 0;
+    text-align: left;
     padding-left: clamp(20px, 2.4vw, 32px);
     border-left: 1px solid var(--video-line);
 }
 
 .video-settings-preview {
     min-width: 0;
+    padding-bottom: 0;
 }
 
-.video-settings-preview h3 {
-    margin: 0;
-    color: var(--video-ink);
-    font-size: 1.1rem;
-    font-weight: 700;
-}
-
-.video-preview-help,
 .video-preview-empty {
-    margin: 8px 0 0;
+    margin: 0;
     color: var(--video-muted);
     font-size: .85rem;
     line-height: 1.5;
 }
 
 .video-preview-details {
-    margin: 16px 0 0;
+    margin: 0;
+    display: grid;
+    gap: 0;
 }
 
 .video-preview-details[hidden] {
@@ -1728,63 +1752,95 @@
 
 .video-preview-details > div {
     display: grid;
-    grid-template-columns: 88px minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: 16px;
     align-items: center;
+    min-height: 44px;
     padding: 8px 0;
-    border-top: 1px solid var(--video-line);
+    border-bottom: 1px solid var(--video-line);
 }
 
 .video-preview-details dt {
+    margin: 0;
     color: var(--video-muted);
-    font-size: .82rem;
-    font-weight: 400;
+    font-size: 1rem;
+    font-weight: 700;
 }
 
 .video-preview-details dd {
     min-width: 0;
     margin: 0;
     color: var(--video-ink);
-    font-size: .86rem;
-    font-weight: 600;
+    font-size: 1rem;
+    font-weight: 700;
+    text-align: left;
     overflow-wrap: break-word;
 }
 
-.video-preview-range dt {
-    font-size: .92rem;
-    font-weight: 600;
-}
-
-.video-preview-range dd {
-    font-size: 1.08rem;
-    font-variant-numeric: tabular-nums;
-}
-
 .video-analysis-sidebar .video-analysis-ride {
-    padding-top: 12px;
-    border-top: 1px solid var(--video-line);
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
 }
 
-.video-analysis-sidebar .video-summary-cards {
+.video-analysis-overview .video-summary-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 1fr;
     gap: 8px;
 }
 
-.video-analysis-sidebar .video-summary-card {
-    grid-template-rows: auto 1fr auto;
-    padding: 8px;
+.video-analysis-overview .video-summary-card {
+    grid-template-rows: auto 1fr;
+    min-height: 112px;
+    padding: 12px;
+    background: color-mix(in srgb, var(--video-ink) 4%, transparent);
+    border: 1px solid var(--video-line);
+    border-radius: 10px;
 }
 
-.video-analysis-sidebar .video-summary-value {
-    align-self: center;
+.video-analysis-overview .video-summary-label {
+    color: var(--video-muted);
     font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.video-analysis-overview .video-summary-value {
+    align-self: center;
+    color: var(--palette-315b86);
+    font-size: 1.4rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
     white-space: normal;
     overflow-wrap: break-word;
 }
 
-.video-analysis-sidebar .video-summary-hint {
-    font-size: .72rem;
+.video-analysis-overview .video-summary-card.is-hip-stable .video-summary-value {
+    color: var(--palette-24734c);
+    font-weight: 700;
+}
+
+.video-analysis-overview .video-summary-card.is-hip-moderate .video-summary-value {
+    color: var(--palette-74747b);
+    font-weight: 700;
+}
+
+.video-analysis-overview .video-summary-card.is-hip-high .video-summary-value {
+    color: var(--palette-a33348);
+    font-weight: 700;
+}
+
+.video-analysis-overview .video-summary-hint {
+    color: var(--video-muted);
+    font-size: .8rem;
+    line-height: 1.4;
+}
+
+.video-analysis-overview .video-summary-empty {
+    grid-column: 1 / -1;
+    padding: 0;
+    border-top: 0;
 }
 
 .video-analysis-progress {
@@ -1819,11 +1875,114 @@
     margin-bottom: 16px;
 }
 
+.angle-view-nav-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.angle-view-nav-row .angle-view-nav {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.video-cycle-method-slot {
+    flex: 0 0 auto;
+    padding-top: 8px;
+}
+
+.video-cycle-method {
+    position: relative;
+}
+
+.video-cycle-method summary {
+    cursor: pointer;
+    color: var(--video-muted);
+    font-size: 1rem;
+    line-height: 1;
+    list-style: none;
+}
+
+.video-cycle-method summary:hover,
+.video-cycle-method[open] summary {
+    color: var(--palette-315b86);
+}
+
+.video-cycle-method summary::-webkit-details-marker {
+    display: none;
+}
+
+.video-cycle-method-list {
+    position: absolute;
+    z-index: 20;
+    top: 100%;
+    right: 0;
+    width: min(400px, 85vw);
+    margin: 8px 0 0;
+    padding: 16px 16px 16px 36px;
+    background: var(--video-panel);
+    border: 1px solid var(--video-line);
+    border-radius: 8px;
+    color: var(--video-ink);
+    font-size: .875rem;
+    line-height: 1.6;
+}
+
+.video-cycle-method-list li + li {
+    margin-top: 8px;
+}
+
+.video-chart-explanation {
+    margin: 12px 0 0;
+    color: var(--video-ink);
+    font-weight: 700;
+    line-height: 1.6;
+}
+
+.video-cycle-method summary:focus-visible {
+    outline: 2px solid var(--analysis-workbench-focus);
+    outline-offset: 2px;
+}
+
 .video-emg-report h3 {
     margin: 0 0 8px;
     color: var(--video-ink);
     font-size: 1.15rem;
     font-weight: 700;
+}
+
+.video-emg-report .cycle-table-legend {
+    margin: 0 0 8px;
+    color: var(--danger-ink);
+    font-size: .8125rem;
+}
+
+.analysis-workbench-main .video-emg-summary-table td.cycle-significant {
+    color: var(--danger-ink);
+    font-weight: 700;
+}
+
+.cycle-trend-section {
+    margin-bottom: 16px;
+}
+
+.cycle-trend-section h3 {
+    margin: 0 0 12px;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+.cycle-trend-chart {
+    width: 100%;
+    height: 300px;
+}
+
+.analysis-workbench-main .cycle-trend-section .feature-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.cycle-muscle-card[hidden] {
+    display: none;
 }
 
 .video-emg-report > p,
@@ -2032,11 +2191,22 @@
 }
 
 .video-analysis-viewer .video-joint-stage {
+    position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
     overflow: hidden;
     border-radius: var(--radius-control);
     background: var(--video-ink);
+}
+
+.video-analysis-viewer .video-joint-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    touch-action: none;
 }
 
 .video-analysis-viewer .video-joint-stage video {
@@ -2264,7 +2434,7 @@
 .video-depth-fill {
     width: 70%;
     min-height: 6px;
-    background: linear-gradient(180deg, var(--video-trace), color-mix(in srgb, var(--video-trace) 60%, transparent));
+    background: var(--video-trace);
     border-radius: 6px 6px 2px 2px;
     align-self: end;
 }
@@ -2292,12 +2462,16 @@
     }
 
     .video-analysis-sidebar {
-        padding: 20px 0 0;
+        padding: 16px 0 0;
         border-left: 0;
         border-top: 1px solid var(--video-line);
     }
 
-    .video-analysis-sidebar .video-summary-cards {
+    .video-analysis-overview .video-result-stage {
+        width: 100%;
+    }
+
+    .video-analysis-overview .video-summary-cards {
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
@@ -2317,7 +2491,7 @@
 }
 
 @media (max-width: 640px) {
-    .video-analysis-sidebar .video-summary-cards {
+    .video-analysis-overview .video-summary-cards {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
@@ -2348,7 +2522,7 @@
 }
 
 @media (max-width: 420px) {
-    .video-analysis-sidebar .video-summary-cards {
+    .video-analysis-overview .video-summary-cards {
         grid-template-columns: minmax(0, 1fr);
     }
 }

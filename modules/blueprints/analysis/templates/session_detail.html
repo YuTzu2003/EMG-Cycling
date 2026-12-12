@@ -118,9 +118,6 @@
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'combined' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='combined') }}{{ angle_query_suffix }}">綜合分析</a>
         </li>
-        <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'video' else '' }}"
-            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='video') }}{{ angle_query_suffix }}">影片</a>
-        </li>
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'files' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='files') }}{{ angle_query_suffix }}">原始資料</a>
         </li>
@@ -225,7 +222,7 @@
       {% if selected_view == 'emg' %}
       <section class="tab-pane analysis-pane is-active" id="emg-tab">
         <nav class="angle-view-nav mb-3" aria-label="肌電分析項目">
-          {% for key, label in [('overview', 'RMS分析'), ('features', '疲勞趨勢')] %}
+          {% for key, label in [('overview', '肌電振幅'), ('features', '疲勞趨勢')] %}
           <a class="angle-view-link {{ 'active' if emg_section == key else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section=key) }}{{ angle_query_suffix }}">{{ label }}</a>
           {% endfor %}
@@ -342,14 +339,17 @@
       </section>
       {% endif %}
       {% if selected_view == 'combined' %}
-        <nav class="angle-view-nav mb-3" aria-label="綜合分析項目">
+        <div class="angle-view-nav-row mb-3">
+        <nav class="angle-view-nav" aria-label="綜合分析項目">
           {% for key, title in angle_sections %}<a
             class="angle-view-link {{ 'active' if angle_section == key else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='combined', angle_section=key) }}{{ angle_query_suffix }}">{{
             title }}</a>{% endfor %}
         </nav>
+        <div class="video-cycle-method-slot"></div>
+        </div>
       {% endif %}
-      {% if selected_view == 'combined' and angle_section not in ('cycle', 'continuous') %}
+      {% if selected_view == 'combined' and angle_section not in ('video', 'cycle', 'continuous') %}
       <section class="tab-pane analysis-pane is-active" id="angle-tab">
         <section class="surface form-panel angle-view-content {{ 'angle-view-content--fatigue' if angle_section == 'fatigue' else '' }}"
           data-section-title="{{ dict(angle_sections)[angle_section] }}">
@@ -358,7 +358,7 @@
           {% else %}
           {% if angle_section == 'heatmap' %}
           <div class="angle-chart-placeholder">
-            <h2>EMG 曲柄角度熱圖</h2>
+            <h2>EMG 踩踏角度熱圖</h2>
             <div class="angle-chart-placeholder-plot" role="img" aria-label="熱圖預留位置">
               <span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
@@ -367,7 +367,7 @@
           {% else %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
             <p class="fw-semibold mb-2">需要影片踩踏週期才能顯示分析</p>
-            <p class="text-secondary mb-0">{{ angle_error or '請先在影片頁上傳側面影片，完成踩踏週期偵測與 EMG 對齊；完成後這裡會以影片量測的曲柄角度（0° = 上死點）顯示分析。' }}</p>
+            <p class="text-secondary mb-0">{{ angle_error or '請先在影片頁上傳側面影片，完成踩踏週期偵測與 EMG 對齊；完成後這裡會以影片量測的踩踏角度（0° = 最高點）顯示分析。' }}</p>
           </div>
           {% endif %}
           {% endif %}
@@ -376,13 +376,11 @@
       {% endif %}
       {% if selected_view == 'combined' and angle_section == 'cycle' %}
       <section class="tab-pane analysis-pane is-active" id="cycle-tab">
-        <p class="text-secondary small mb-3">以影片偵測到的每一圈（腳踝最低點到下一次最低點）為單位的 EMG 分析，和其他分頁用同一組週期。</p>
         {% if cycle_report_html %}
           <section class="surface form-panel video-emg-report" aria-label="影片週期 EMG 分析">
             <h3>影片週期 EMG 分析</h3>
-            <p>以所選側腳踝繞曲柄的軌跡量測曲柄角度：每圈最低點 = 180°，0° = 該腳上死點；所有肌肉都用這個角度表示。</p>
-            <div class="video-emg-message text-secondary"></div>
-            <div class="video-emg-table table-responsive"></div>
+            <p class="cycle-table-legend">紅色：p 值小於 0.01</p>
+            <div class="video-emg-table table-responsive feature-table-wrap"></div>
           </section>
           {{ cycle_report_html }}
           <div class="video-cycle-combined" data-section="cycle" data-report='{{ video_cycle_report|tojson }}'></div>
@@ -404,7 +402,7 @@
         {% endif %}
       </section>
       {% endif %}
-      {% if selected_view == 'video' %}
+      {% if selected_view == 'combined' and angle_section == 'video' %}
       <section class="tab-pane analysis-pane is-active video-review-page" id="video-tab">
         <section class="download-section">
           <div class="video-grid">
@@ -489,7 +487,7 @@
             {% endfor %}
           </div>
           {% if session_videos.get('video1') and session_videos.get('video1').state == 'ready' or session_videos.get('video2') and session_videos.get('video2').state == 'ready' %}
-          <div class="video-analysis-area">
+          <div class="video-analysis-area" data-csrf="{{ csrf_token }}">
           <div class="surface video-analysis-overview">
             <header class="video-analysis-header video-analysis-overview-header">
               <div>
@@ -508,16 +506,12 @@
             <p class="video-result-note" role="status"></p>
           </section>
           <aside class="video-analysis-sidebar" aria-label="影片分析結果">
-            <section class="video-settings-preview" aria-labelledby="video-settings-preview-title">
-              <h3 id="video-settings-preview-title">分析設定預覽</h3>
-              <p class="video-preview-help">如需修改，請開啟分析設定並重新分析。</p>
+            <section class="video-settings-preview" aria-label="分析設定">
               <p class="video-preview-empty">尚無已完成的分析設定。</p>
               <dl class="video-preview-details" hidden>
-                <div><dt>分析影片</dt><dd data-preview="source">—</dd></div>
-                <div><dt>分析側別</dt><dd data-preview="side">—</dd></div>
-                <div><dt>病人框選</dt><dd data-preview="roi">—</dd></div>
-                <div class="video-preview-range"><dt>分析時間</dt><dd data-preview="range">—</dd></div>
-                <div><dt>EMG 對齊</dt><dd data-preview="alignment">—</dd></div>
+                <div><dt>分析影片：</dt><dd data-preview="source">—</dd></div>
+                <div><dt>分析側別：</dt><dd data-preview="side">—</dd></div>
+                <div><dt>EMG 對齊：</dt><dd data-preview="alignment">—</dd></div>
               </dl>
             </section>
             <section class="video-analysis-ride" aria-label="騎乘摘要">
@@ -563,7 +557,7 @@
                   </div>
                   <div class="video-analysis-progress" hidden>
                     <progress aria-label="影片分析進行中"></progress>
-                    <span>正在分析影片，完成後會自動顯示結果。</span>
+                    <span class="video-analysis-stage" role="status"></span>
                   </div>
                   <p class="video-modal-status" role="status"></p>
                 </div>
@@ -671,7 +665,7 @@
 {% endblock %}
 {% block scripts %}
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if selected_view == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='41') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='45') }}"></script>{% endif %}
 {% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='13') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='16') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='40') }}"></script>{% endif %}
 {% endblock %}

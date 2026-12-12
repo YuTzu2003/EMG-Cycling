@@ -16,7 +16,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 from modules.services.pg import connect as _connection
 from modules.services.file_storage import temporary_files
-from modules.services import video_store
+from modules.services import analysis_cache, video_jobs, video_store
 from modules.services.normalized_sessions import (
     delete as _normalized_delete,
     get_file as _normalized_get_file,
@@ -24,6 +24,7 @@ from modules.services.normalized_sessions import (
     list_sessions as _normalized_list_sessions,
     load_session as _normalized_load_session,
     replace as _normalized_replace,
+    source_sha256,
     save as _normalized_save,
 )
 from modules.blueprints.analysis.emg.sensor_mapping import chineseChannelName, loadMappings, matchesCsvColumn, recordingChannelSides
@@ -375,7 +376,7 @@ def _analysis_sections(document: dict, result: dict, pedal_performance: dict | N
          "available": any(value is not None for value in result.get("load_relationship", {}).values()), "count": 0},
         {"key": "performance", "title": "踏板效能指標", "description": "功率分布、訓練區間與進階踏板表現。",
          "available": pedal_performance is not None, "count": 0},
-        {"key": "angle", "title": "曲柄角度活化", "description": "依曲柄角度比較肌肉啟動區間、曲線與踩踏圈。",
+        {"key": "angle", "title": "踩踏角度活化", "description": "依踩踏角度比較肌肉啟動區間、曲線與踩踏圈。",
          "available": has_angle_source, "count": 0},
         {"key": "compare", "title": "跨測試比較", "description": "選擇同一病人的兩次測試，檢視 RMS、雙側與時間窗變化。",
          "available": True, "count": 0},
@@ -481,6 +482,25 @@ def _emg_channel_sides(emg_path: Path, channels: dict) -> dict:
     return sides
 
 
+def _compute_emg_features(session_id: str, channels: dict) -> dict:
+    emg_file = _get_file(session_id, "emg")
+    if emg_file is None:
+        raise ValueError("找不到原始 EMG CSV，無法計算肌電特徵。")
+    with temporary_files() as temp_path:
+        emg_path = temp_path("emg.csv")
+        emg_path.write_bytes(emg_file[1])
+        settings = FeatureSettings()
+        features = extract_features(emg_path, settings)
+        trends = fatigue_trends(features, settings)
+        labels = _channel_labels(features["channels"], channels)
+        report = str(feature_report(trends, labels))
+        try:
+            fatigue = emg_fatigue(emg_path, _emg_channel_sides(emg_path, channels), labels, features=features)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            return {"report": report, "fatigue": None, "fatigue_error": str(exc)}
+    return {"report": report, "fatigue": fatigue, "fatigue_error": None}
+
+
 def _run_pedal_emg(session_id: str, document: dict, source_kinds: set, label: str, analyze):
     """Run ``analyze(emg_path, pedal_path, sides)`` on the session's stored EMG + pedal CSVs."""
     if not ({"emg", "pedal"} <= source_kinds or {"emg", "angle"} <= source_kinds):
@@ -504,6 +524,9 @@ def session_detail(session_id: str):
         abort(404)
     record, document = found
     selected_view = request.args.get("view", "emg")
+    legacy_video = selected_view == "video"
+    if legacy_video:
+        selected_view = "combined"
     legacy_section = selected_view if selected_view in {"cycle", "continuous"} else None
     if selected_view in {"angle", "cycle", "continuous"}:
         selected_view = "combined"
@@ -516,14 +539,17 @@ def session_detail(session_id: str):
         kept = {key: value for key, value in request.args.items() if key not in {"emg_section", "session_id"}}
         return redirect(url_for("analysis.session_detail", session_id=session_id, **kept, emg_section="features"))
     angle_sections = (
+        ("video", "影片分析"),
         ("muscle", "肌肉曲線"),
-        ("phase", "指定角度"), ("heatmap", "EMG 曲柄角度熱圖"),
-        ("profiles", "左右肌肉曲線"), ("polar", "圓形角度圖"),
+        ("phase", "前後段肌肉活化程度"), ("heatmap", "肌群踩踏角度熱圖"),
+        ("polar", "圓形角度圖"),
         ("cycle8", "逐圈 8 角度"),
         ("cycle", "逐圈 EMG"),
         ("continuous", "連續踏板＋EMG"),
     )
-    angle_section = request.args.get("angle_section", legacy_section or "muscle")
+    angle_section = "video" if legacy_video else request.args.get("angle_section", legacy_section or "video")
+    if angle_section == "profiles":
+        angle_section = "muscle"
     if angle_section == "overview":  # 分析重點 was removed; old links land on the first tab
         angle_section = "muscle"
     if angle_section == "fatigue":  # moved to 肌電分析 (EMG only)
@@ -559,13 +585,11 @@ def session_detail(session_id: str):
     files = _list_files(session_id)
     source_kinds = {item["kind"] for item in files}
     ready_video = any(video_store.has_video(session_id, slot) for slot in video_store.SLOTS)
-    if ready_video:
+    if ready_video and selected_view == "combined" and angle_section != "video":
         _video_routes.refresh_stale_reports(session_id)
-    video_cycle_report = video_store.load_cycle_report(session_id) if ready_video else None
-    if video_cycle_report and "emg" in source_kinds:
-        current_emg = _get_file(session_id, "emg")
-        if current_emg is None or video_cycle_report.get("emg_sha256") != hashlib.sha256(current_emg[1]).hexdigest():
-            video_cycle_report = None
+    video_cycle_report = video_store.load_cycle_report(session_id) if ready_video and selected_view == "combined" and angle_section != "video" else None
+    if video_cycle_report and video_cycle_report.get("emg_sha256") != source_sha256(session_id, "emg"):
+        video_cycle_report = None
     emg_bars, emg_envelopes = _emg_ride_charts(document, result)
     if selected_view == "emg" and emg_section == "overview" and "emg" in source_kinds:
         _attach_waveform_overlay(session_id, document, emg_envelopes)
@@ -580,9 +604,9 @@ def session_detail(session_id: str):
     continuous_report_html = None
     continuous_error = None
     continuous_data = None
-    if selected_view == "combined" and angle_section not in {"cycle", "continuous"} and not video_cycle_report:
-        angle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示曲柄角度分析。"
-                       "若之前已分析過，打開影片頁會自動更新為量測的曲柄角度。"
+    if selected_view == "combined" and angle_section not in {"video", "cycle", "continuous"} and not video_cycle_report:
+        angle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示踩踏角度分析。"
+                       "若之前已分析過，打開影片頁會自動更新為量測的踩踏角度。"
                        if ready_video
                        else "需要先上傳側面影片，並在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示週期分析。")
     if selected_view == "emg" and emg_section == "features":
@@ -590,23 +614,19 @@ def session_detail(session_id: str):
             feature_error = "這筆測試尚未保存原始 EMG CSV，無法計算肌電特徵。"
         else:
             try:
-                emg_file = _get_file(session_id, "emg")
-                if emg_file is None:
-                    raise ValueError("原始 EMG CSV 不在伺服器上（紀錄存在但檔案遺失），無法計算肌電特徵。")
-                with temporary_files() as temp_path:
-                    emg_path = temp_path("emg.csv")
-                    emg_path.write_bytes(emg_file[1])
-                    settings = FeatureSettings()
-                    features = extract_features(emg_path, settings)
-                    trends = fatigue_trends(features, settings)
-                    labels = _channel_labels(features["channels"], document.get("channels"))
-                    feature_report_html = feature_report(trends, labels)
-                    try:
-                        emg_fatigue_data = emg_fatigue(
-                            emg_path, _emg_channel_sides(emg_path, document.get("channels", {})),
-                            labels, features=features)
-                    except (ValueError, OSError, KeyError, TypeError) as exc:
-                        fatigue_error = str(exc)
+                channels = document.get("channels", {})
+                emg_sha = source_sha256(session_id, "emg")
+                if emg_sha is None:
+                    raise ValueError("找不到原始 EMG CSV，無法計算肌電特徵。")
+                config = (ROOT / "sensor_mapping.json").stat().st_mtime_ns
+                # Bump the revision whenever the feature calculations or report format change.
+                key = json.dumps(["emg-features-v1", emg_sha, channels, config], sort_keys=True)
+                signature = hashlib.sha256(key.encode()).hexdigest()
+                cached = analysis_cache.emg_features(
+                    session_id, signature, lambda: _compute_emg_features(session_id, channels))
+                feature_report_html = Markup(cached["report"])
+                emg_fatigue_data = cached["fatigue"]
+                fatigue_error = cached["fatigue_error"]
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 feature_error = str(exc)
     if selected_view == "combined" and angle_section == "cycle":
@@ -658,7 +678,7 @@ def session_detail(session_id: str):
     }
     session_videos = video_store.present(session_id)
     saved_video_kind = None
-    if selected_view == "video":
+    if selected_view == "combined" and angle_section == "video":
         saved_video = [
             (kind, video_store.load_video_analysis(session_id, kind))
             for kind in video_store.SLOTS
@@ -709,7 +729,9 @@ def delete_session(session_id: str):
     try:
         deleted = _normalized_delete(session_id)
         _clear_session_cache(session_id)
-        video_store.purge(session_id)
+    except video_jobs.BusyError as exc:
+        flash(str(exc), "warning")
+        return redirect(url_for("analysis.session_detail", session_id=session_id, view="video"))
     except OSError:
         flash("測試資料已刪除，但部分來源檔案無法移除。", "warning")
     else:
@@ -764,10 +786,8 @@ def download_pdf_report(session_id: str):
     if ready_video:
         _video_routes.refresh_stale_reports(session_id)
     video_cycle_report = video_store.load_cycle_report(session_id) if ready_video else None
-    if video_cycle_report:
-        emg_file = _get_file(session_id, "emg")
-        if emg_file is None or video_cycle_report.get("emg_sha256") != hashlib.sha256(emg_file[1]).hexdigest():
-            video_cycle_report = None
+    if video_cycle_report and video_cycle_report.get("emg_sha256") != source_sha256(session_id, "emg"):
+        video_cycle_report = None
     if not video_cycle_report:
         angle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能在報告中加入影片週期分析。"
                        if ready_video

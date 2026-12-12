@@ -12,6 +12,7 @@ from werkzeug.utils import secure_filename
 from modules.services import pg
 from modules.services.analysis_cache import invalidate as invalidate_analysis_cache
 from modules.services.analysis_cache import session_directory
+from modules.services import video_jobs
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_TIMEZONE = ZoneInfo("Asia/Taipei")
@@ -112,6 +113,34 @@ def _session_pk(cur, capture_id: str):
     cur.execute("SELECT session_id FROM session WHERE capture_id = %s", (capture_id,))
     row = cur.fetchone()
     return row[0] if row else None
+
+
+def exists(test_id: str) -> bool:
+    with pg.connect() as conn, conn.cursor() as cur:
+        return _session_pk(cur, test_id) is not None
+
+
+def source_sha256(test_id: str, kind: str) -> str | None:
+    with pg.connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """SELECT f.sha256 FROM source_file f JOIN session s USING (session_id)
+               WHERE s.capture_id = %s AND f.kind = %s AND f.is_current
+               ORDER BY f.revision DESC LIMIT 1""",
+            (test_id, kind),
+        )
+        row = cur.fetchone()
+        return row[0] if row else None
+
+
+def channels(test_id: str) -> dict:
+    with pg.connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """SELECT sc.channel_no, COALESCE(sc.muscle_label, 'S'||(sc.channel_no+1)), sc.sensor_serial
+               FROM session_channel sc JOIN session s USING (session_id) WHERE s.capture_id = %s""",
+            (test_id,),
+        )
+        return {str(number + 1): {"label": label, "mapping_name": label, "sensor_serial": serial}
+                for number, label, serial in cur.fetchall()}
 
 
 def _purge_session(cur, session_id: int) -> None:
@@ -321,7 +350,8 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
 
 def replace(test_id: str, session: dict, files: dict[str, tuple[str, bytes]],
             *, action_type: str | None = None) -> str:
-    return save(session, files, source="upload", test_id=test_id, action_type=action_type)
+    with video_jobs.edit(test_id):
+        return save(session, files, source="upload", test_id=test_id, action_type=action_type)
 
 
 # --------------------------------------------------------------------------- #
@@ -365,6 +395,11 @@ def get_file(test_id: str, kind: str):
 
 
 def delete(test_id: str) -> bool:
+    with video_jobs.edit(test_id):
+        return _delete(test_id)
+
+
+def _delete(test_id: str) -> bool:
     with pg.transaction() as conn, conn.cursor() as cur:
         session_id = _session_pk(cur, test_id)
         if session_id is None:

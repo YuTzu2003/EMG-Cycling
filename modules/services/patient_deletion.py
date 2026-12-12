@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import shutil
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from modules.services import pg
+from modules.services import pg, video_jobs
 from modules.services.normalized_sessions import _purge_session, _source_root
 
 
@@ -30,7 +31,7 @@ def delete_patient(patient_id: str) -> PatientDeletion | None:
         staged.append((path, staging))
 
     try:
-        with pg.transaction() as conn, conn.cursor() as cur:
+        with ExitStack() as reservations, pg.transaction() as conn, conn.cursor() as cur:
             cur.execute("SELECT patient_id FROM patient WHERE patient_id = %s FOR UPDATE", (patient_id,))
             prow = cur.fetchone()
             if not prow:
@@ -40,6 +41,8 @@ def delete_patient(patient_id: str) -> PatientDeletion | None:
             cur.execute("SELECT session_id, capture_id FROM session WHERE patient_id = %s FOR UPDATE", (patient_pk,))
             sessions = cur.fetchall()
             result.test_ids = [str(capture_id) for _sid, capture_id in sessions]
+            for test_id in result.test_ids:
+                reservations.enter_context(video_jobs.edit(test_id))
 
             owned = []
             for _sid, capture_id in sessions:

@@ -59,13 +59,15 @@ def feature_report(trends: list[dict], labels: dict | None = None) -> Markup:
     for row in trends:
         rms, mdf, mnf = row["rms_mv"], row["mdf_hz"], row["mnf_hz"]
         sig = ""
+        mdf_value = _fmt(mdf["start"], 1) + " → " + _fmt(mdf["end"], 1)
         if mdf.get("p_value") is not None and mdf["p_value"] < 0.01:
             sig = ' <span class="sig">*</span>'
+            mdf_value = f'<strong>{mdf_value}</strong>'
         rows.append(
             f'<tr><td>{escape(_label(row["channel"], labels))}</td>'
             f'<td>{_fmt(rms["start"], 3)} → {_fmt(rms["end"], 3)}</td>'
             f'<td>{_fmt(rms["percent"], 0, "%")}</td>'
-            f'<td>{_fmt(mdf["start"], 1)} → {_fmt(mdf["end"], 1)}{sig}</td>'
+            f'<td>{mdf_value}{sig}</td>'
             f'<td>{_fmt(mnf["start"], 1)} → {_fmt(mnf["end"], 1)}</td></tr>')
     parts.append(
         '<section class="feature-section feature-section--summary">'
@@ -120,59 +122,14 @@ def cycle_report(report: dict) -> Markup:
     import pandas as pd
 
     cycles = pd.DataFrame(report.get("cycles") or [])
-    profiles = pd.DataFrame(report.get("profiles") or [])
-    sync = report.get("sync") or {}
     if cycles.empty:
         return Markup('<div class="surface empty">影片週期內沒有可分析的 EMG。</div>')
-    # Every channel with cycles gets cards; the summary (which needs two cycles
-    # in both the early and late thirds) only decides the order.
-    ranked = [row["channel"] for row in report.get("summary") or []]
-    order = [c for c in ranked if c in set(cycles.channel)] + [c for c in dict.fromkeys(cycles.channel) if c not in ranked]
-    turns = cycles.drop_duplicates("cycle")
-    cadence = 60 / (turns.end_s - turns.start_s)
-    cov = float(cadence.std() / cadence.mean() * 100) if len(cadence) > 1 and cadence.mean() else None
-    leg = "左" if sync.get("video_reference_side") == "L" else "右"
-    parts = [
-        '<div class="cycle-stat-row">'
-        + _stat("有效踩踏圈", str(sync.get("valid_cycles", len(turns))))
-        + _stat("中位踏頻", _fmt(float(cadence.median()), 1, " rpm"))
-        + _stat("踏頻變異 CoV", _fmt(cov, 1, "%") if cov is not None else "--")
-        + _stat("曲柄角度", "影片量測" if sync.get("angle_source") == "measured" else "依時間估計")
-        + _stat("EMG 取樣率", _fmt(sync.get("fs_real_hz"), 0, " Hz"))
-        + '</div>']
-    first, last = int(cycles.cycle.min()), int(cycles.cycle.max())
-
-    def name_of(channel: str) -> str:
-        rows = cycles[cycles.channel == channel]
-        return escape(str(rows.location_zh.iloc[0]) if len(rows) else channel)
-
-    def channel_cards(metric: str, color: str) -> str:
-        cards = []
-        for channel in order:
-            data = cycles[cycles.channel == channel].sort_values("cycle").dropna(subset=[metric])
-            cards.append(f'<figure class="feature-card"><figcaption>{name_of(channel)}</figcaption>'
-                         + _trend_svg(data.cycle.tolist(), data[metric].tolist(), float(last), color,
-                                      start=float(first), labels=(f"原影片第 {first} 圈", f"第 {last} 圈")) + '</figure>')
-        return '<div class="feature-grid">' + "".join(cards) + '</div>'
-
-    parts.append('<h3 class="h6 mt-3">各肌肉 RMS 逐圈（振幅，mV）</h3>' + channel_cards("rms_mv", "#1479df"))
-    parts.append('<h3 class="h6 mt-3">各肌肉 MDF 逐圈（中位頻率，Hz；下降代表疲勞）</h3>' + channel_cards("mdf_hz", "#c0392b"))
-    shapes = []
-    for channel in order:
-        chan = profiles[profiles.channel == channel] if not profiles.empty else profiles
-        start = chan[chan.phase == "start"].sort_values("angle_deg") if len(chan) else chan
-        end = chan[chan.phase == "end"].sort_values("angle_deg") if len(chan) else chan
-        centers = (start.angle_deg.tolist() or end.angle_deg.tolist()) if len(chan) else []
-        shapes.append(f'<figure class="feature-card"><figcaption>{name_of(channel)}</figcaption>'
-                      + _profile_svg(centers, start.mean_percent.tolist() if len(start) else [],
-                                     end.mean_percent.tolist() if len(end) else [], span=360.0, labels=("0°", "360°"))
-                      + '</figure>')
-    parts.append(
-        '<h3 class="h6 mt-3">曲柄角度活化波形（前段藍／後段紅）</h3>'
-        f'<p class="text-secondary small mb-2">每一圈 = 影片中{leg}腳最低點到下一次最低點；橫軸為曲柄角度 0–360°'
-        f'（0° = {leg}腳上死點，180° = {leg}腳下死點），縱軸為相對自身參考值 %。</p>'
-        '<div class="feature-grid">' + "".join(shapes) + '</div>')
-    return Markup("".join(parts))
+    return Markup(
+        '<section class="surface form-panel cycle-trend-section" aria-label="RMS 逐圈變化">'
+        '<div id="cycle-rms-trend" class="qt-chart cycle-trend-chart"></div></section>'
+        '<section class="surface form-panel cycle-trend-section" aria-label="MDF 逐圈變化">'
+        '<div id="cycle-mdf-trend" class="qt-chart cycle-trend-chart"></div></section>'
+    )
 
 
 def _line_points(t, values, x0, x1, y0, y1, tmin, tmax, vmin, vmax):

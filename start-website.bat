@@ -19,10 +19,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem Open the browser after Flask has had a moment to start; keep this window for logs.
-start "Open EMG Cycling Website" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:5000'"
+rem Open the local address, respecting WEB_PORT from the environment or .env.
+start "Open EMG Cycling Website" /b powershell -NoProfile -WindowStyle Hidden -Command "$websitePort = $env:WEB_PORT; if (-not $websitePort -and (Test-Path '.env')) { $portLine = Get-Content '.env' | Where-Object { $_ -match '^WEB_PORT=\d+$' } | Select-Object -Last 1; if ($portLine) { $websitePort = ($portLine -split '=', 2)[1] } }; if (-not $websitePort) { $websitePort = '5000' }; Start-Sleep -Seconds 2; Start-Process ('http://127.0.0.1:' + $websitePort)"
 
-echo Starting server at http://127.0.0.1:5000 ...
+echo Starting Waitress ...
 echo.
 uv run app.py
 

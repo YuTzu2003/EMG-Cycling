@@ -125,19 +125,19 @@ def _video_phase_figures(pdf: PdfPages, profiles: list[dict], font: FontProperti
     for row in all_rows:
         if row.get('mean_percent') is not None:
             matrix[channels.index(row['channel']), bins.index(float(row['angle_deg']))] = float(row['mean_percent'])
-    figure = _page('曲柄角度 EMG 熱圖', font)
+    figure = _page('踩踏角度 EMG 熱圖', font)
     axis = figure.add_subplot(111)
     image = axis.imshow(matrix, aspect='auto', vmin=0, vmax=100, cmap='magma',
                         extent=(0, 360, len(channels) - .5, -.5))
     axis.set_yticks(range(len(channels)), channels, fontproperties=font)
-    axis.set_xlabel('曲柄角度 °（0 = 上死點，180 = 下死點）', fontproperties=font)
+    axis.set_xlabel('踩踏角度 °（0 = 最高點，180 = 最低點）', fontproperties=font)
     axis.set_xticks(range(0, 361, 45))
     colorbar = figure.colorbar(image, ax=axis)
-    colorbar.set_label('自身峰值 %', fontproperties=font)
+    colorbar.set_label('肌肉活化程度 %', fontproperties=font)
     figure.subplots_adjust(left=.17, right=.9, bottom=.12, top=.83)
     pdf.savefig(figure)
     for offset in range(0, len(channels), 4):
-        figure = _page('曲柄角度 EMG 圓形圖', font)
+        figure = _page('踩踏角度 EMG 圓形圖', font)
         for index, channel in enumerate(channels[offset:offset + 4], 1):
             axis = figure.add_subplot(2, 2, index, projection='polar')
             for phase, label, color in (('start', '前段', '#34343a'), ('end', '後段', '#176b62')):
@@ -257,8 +257,8 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
             confidence = {'high': '高', 'medium': '中', 'low': '低', 'user': '手動'}
             uncertainty = alignment.get('uncertainty_s')
             measured = sync.get('angle_source') == 'measured'
-            _lines(pdf, '影片曲柄角度 EMG 分析', [
-                '曲柄角度 0–360°（0° = 追蹤側腳上死點）：' + (
+            _lines(pdf, '影片踩踏角度 EMG 分析', [
+                '踩踏角度 0–360°（0° = 追蹤側腳最高點）：' + (
                     f"由影片量測，每圈最低點定為 180°，中間依腳踝繞曲柄的實際位置（最低點一致性 ±{_number(sync.get('crank_bdc_sd_deg'), '°', 0)}）。"
                     if measured else '依時間比例估計（影片軌跡無法量測）。'),
                 f"完整週期：{_text(sync.get('valid_cycles'))}；EMG 實際取樣率：{_number(sync.get('fs_real_hz'), ' Hz', 2)}",
