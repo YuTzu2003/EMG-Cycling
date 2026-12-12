@@ -87,7 +87,7 @@ def enqueue(session_id, kind, parameters, work):
             raise QueueFullError("影片分析佇列已滿，請稍後再試。")
         if _executor is None:
             _executor = ThreadPoolExecutor(
-                max_workers=int(os.getenv("VIDEO_ANALYSIS_WORKERS", "1")), thread_name_prefix="video-analysis")
+                max_workers=int(os.getenv("VIDEO_ANALYSIS_WORKERS", "2")), thread_name_prefix="video-analysis")
         job = Job(session_id, kind, parameters)
         _busy[session_id] = job
         _jobs[job.id] = job
