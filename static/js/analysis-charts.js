@@ -124,7 +124,7 @@
       option.dataZoom = [{ type: 'inside', xAxisIndex: 0, filterMode: 'none' }];
       option.tooltip = { trigger: 'item', formatter: item => `${rows[item.dataIndex].label}<br>${title}：${Number(item.value).toFixed(3)} mV` };
       option.grid = { left: 48, right: 24, top: 64, bottom: 60, containLabel: true };
-      option.xAxis = { type: 'category', data: rows.map(row => String(row.label).split(' ')[0]), axisLabel: { interval: 0, rotate: 0, margin: 10 } };
+      option.xAxis = { type: 'category', data: rows.map(row => row.label), axisLabel: { interval: 0, rotate: 35, margin: 10 } };
       option.yAxis = { type: 'value', name: 'RMS（mV）', min: 0 };
       option.series = [{
         name: title, type: 'bar', barMaxWidth: 48, itemStyle: { color: palette[0] },

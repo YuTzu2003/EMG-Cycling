@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 SLOTS = ("video1", "video2")
 SLOT_LABELS = {"video1": "攝影機 1", "video2": "攝影機 2"}
+# Version 4 stores angle metrics relative to the side of each muscle.
+CYCLE_REPORT_VERSION = 4
 ALLOWED_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="video-transcode")
 _PROCESS_ID = uuid4().hex
@@ -85,15 +87,11 @@ def save_cycle_report(test_id: str, slot: str, report: dict) -> None:
 
 
 def _current_report(report):
-    """Drop EMG results made before cycles were measured in crank degrees.
-
-    Older reports used time-based cycle percent; keeping their cycles and
-    alignment lets them be recomputed in about a second without pose tracking.
-    """
+    """Keep the original cycle boundaries and alignment for report upgrades."""
     settings = (report or {}).get("settings") or {} if isinstance(report, dict) else {}
     if isinstance(report, dict) and report.get("profiles") and (
-            settings.get("angle_unit") != "deg" or settings.get("version", 1) < 3):
-        return {key: report[key] for key in ("video", "alignment") if key in report} | {"stale": True}
+            settings.get("angle_unit") != "deg" or settings.get("version", 1) < CYCLE_REPORT_VERSION):
+        return {key: report[key] for key in ("video", "alignment", "emg_sha256") if key in report} | {"stale": True}
     return report
 
 

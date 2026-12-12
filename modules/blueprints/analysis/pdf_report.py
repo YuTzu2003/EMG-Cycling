@@ -115,7 +115,7 @@ def _points(rows: list[dict], key: str) -> list[tuple[float, float]]:
 
 
 def _video_phase_figures(pdf: PdfPages, profiles: list[dict], font: FontProperties) -> None:
-    """Heatmap and polar figures over crank angle (0 deg = TDC of the tracked leg)."""
+    """Heatmap and polar figures use the pedal angle on each muscle's side."""
     all_rows = [row for row in profiles if row.get('phase') == 'all']
     channels = sorted({row.get('channel') for row in all_rows if row.get('channel')})
     if not channels:
@@ -130,7 +130,7 @@ def _video_phase_figures(pdf: PdfPages, profiles: list[dict], font: FontProperti
     image = axis.imshow(matrix, aspect='auto', vmin=0, vmax=100, cmap='magma',
                         extent=(0, 360, len(channels) - .5, -.5))
     axis.set_yticks(range(len(channels)), channels, fontproperties=font)
-    axis.set_xlabel('踩踏角度 °（0 = 最高點，180 = 最低點）', fontproperties=font)
+    axis.set_xlabel('各肌肉同側腳的踩踏角度（0° 為最高點，180° 為最低點）', fontproperties=font)
     axis.set_xticks(range(0, 361, 45))
     colorbar = figure.colorbar(image, ax=axis)
     colorbar.set_label('肌肉活化程度 %', fontproperties=font)
@@ -258,9 +258,10 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
             uncertainty = alignment.get('uncertainty_s')
             measured = sync.get('angle_source') == 'measured'
             _lines(pdf, '影片踩踏角度 EMG 分析', [
-                '踩踏角度 0–360°（0° = 追蹤側腳最高點）：' + (
+                '影片追蹤側踩踏角度：' + (
                     f"由影片量測，每圈最低點定為 180°，中間依腳踝繞曲柄的實際位置（最低點一致性 ±{_number(sync.get('crank_bdc_sd_deg'), '°', 0)}）。"
                     if measured else '依時間比例估計（影片軌跡無法量測）。'),
+                '每條肌肉使用同側腳的角度（0° 為最高點，180° 為最低點）。同一時間，左右腳角度相差 180°。',
                 f"完整週期：{_text(sync.get('valid_cycles'))}；EMG 實際取樣率：{_number(sync.get('fs_real_hz'), ' Hz', 2)}",
                 f"對齊：{methods.get(alignment.get('method'), _text(alignment.get('method')))}"
                 f"（可信度{confidence.get(alignment.get('confidence'), _text(alignment.get('confidence')))}"

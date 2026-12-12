@@ -619,7 +619,7 @@
 
 .analysis-sidebar-muscles li {
     display: grid;
-    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     align-items: center;
     padding: 8px;

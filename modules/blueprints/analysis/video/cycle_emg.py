@@ -1,4 +1,4 @@
-"""EMG on video BDC-to-BDC cycles; phase is elapsed cycle percent, not crank angle."""
+"""EMG on video BDC-to-BDC cycles, using each muscle's pedal angle."""
 from __future__ import annotations
 
 import re
@@ -8,13 +8,9 @@ import numpy as np
 import pandas as pd
 from scipy.signal import welch
 from scipy.stats import linregress, mannwhitneyu
+from modules.services.video_store import CYCLE_REPORT_VERSION
 
 from ..pedal.angle_emg import MUSCLES, _emg, _filter, _muscle_key, _side_name
-
-
-# Bump when saved reports need recomputing (2 = per-cycle 20-ms traces,
-# 3 = original-video cycle numbers, first analysed cycle = 2).
-REPORT_VERSION = 3
 
 
 def _angle_mean(degrees: np.ndarray, weights: np.ndarray | None = None) -> float:
@@ -260,6 +256,7 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
     filtered, envelope = _filter(raw, fs)
     centers = (np.arange(bins) + .5) * 360 / bins
     crank = video.get("crank")
+    reference_side = video.get("side") or "R"
     rows = []
     refs = {}
     for column, name in enumerate(names):
@@ -285,6 +282,10 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
             segment = filtered[first:last, column]
             env = envelope[first:last, column]
             angles, measured = cycle_angles(t[first:last] - anchor_s, float(clip_a), float(clip_b), crank)
+            # The two crank arms are opposite at the same instant. Apply the
+            # offset before binning so traces, peaks and activation windows agree.
+            if side != reference_side:
+                angles = (angles + 180) % 360
             bin_id = np.minimum(bins - 1, np.floor(angles / 360 * bins).astype(int))
             if len(np.unique(bin_id)) != bins:
                 continue
@@ -299,7 +300,7 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
             # Every 20 ms of the envelope at its measured crank angle, for the
             # per-cycle firing-point chart (all data, not only the 15-deg bins).
             step = max(1, int(round(.02 * fs)))
-            trace_deg = np.round(angles[::step], 1)
+            trace_deg = np.round(angles[::step], 1) % 360
             trace_pct = np.round(env[::step] / reference * 100, 1)
             rows.append({"channel": name, "channel_label": _side_name(name, side),
                          "slot": f"S{int(match.group(1)):02d}" if match else name,
@@ -376,12 +377,12 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
                         "end_window_s": [float(late.start_s.min()), float(late.end_s.max())],
                         **intervals})
     return {"cycles": cycles, "profiles": pd.DataFrame(profiles), "summary": pd.DataFrame(summary),
-            "settings": {"bins": bins, "start": start, "end": end, "angle_unit": "deg", "version": REPORT_VERSION},
+            "settings": {"bins": bins, "start": start, "end": end, "angle_unit": "deg", "version": CYCLE_REPORT_VERSION},
             "sync": {"anchor_s": float(anchor_s), "valid_cycles": int(cycles.cycle.nunique()),
                      "fs_file_hz": float(fs_file), "fs_real_hz": float(fs),
                      "timebase": timebase["source"],
-                     "angle_label": f"踩踏角度（0° = {'左' if video.get('side') == 'L' else '右'}腳最高點）",
+                     "angle_label": "踩踏角度（0° = 該肌肉同側腳的最高點）",
                      "angle_source": "measured" if cycles.angle_measured.mean() >= .5 else "time",
                      "measured_cycle_share": float(cycles.drop_duplicates("cycle").angle_measured.mean()),
                      "crank_bdc_sd_deg": (crank or {}).get("bdc_sd_deg"),
-                     "video_reference_side": video.get("side", "R")}}
+                     "video_reference_side": reference_side}}

@@ -221,7 +221,7 @@ def _emg_ride_charts(document: dict, result: dict) -> tuple[list[dict], list[dic
         if stats.get("mean") is None:
             continue
         label = chineseChannelName("", mappings, channels.get(str(slot), {}))
-        display = f"S{int(slot):02d} {label}" if str(slot).isdigit() else str(label)
+        display = str(label)
         rows = [row for row in document.get("emg", []) if str(row.get("slot")) == str(slot)]
         # Use p95 as the "burst level" instead of max — matches the teacher's
         # DataLake plots.py `muscles` chart and shrugs off single-sample spikes
@@ -585,8 +585,9 @@ def session_detail(session_id: str):
     files = _list_files(session_id)
     source_kinds = {item["kind"] for item in files}
     ready_video = any(video_store.has_video(session_id, slot) for slot in video_store.SLOTS)
+    updating_angles = False
     if ready_video and selected_view == "combined" and angle_section != "video":
-        _video_routes.refresh_stale_reports(session_id)
+        updating_angles = _video_routes.refresh_stale_reports(session_id)
     video_cycle_report = video_store.load_cycle_report(session_id) if ready_video and selected_view == "combined" and angle_section != "video" else None
     if video_cycle_report and video_cycle_report.get("emg_sha256") != source_sha256(session_id, "emg"):
         video_cycle_report = None
@@ -618,9 +619,10 @@ def session_detail(session_id: str):
     fatigue_error = None
     cycle_report_html = None
     cycle_error = None
+    angle_update_message = "正在更新左右腳的角度資料，稍後重新整理即可查看。"
     if selected_view == "combined" and angle_section not in {"video", "cycle", "continuous"} and not video_cycle_report:
-        angle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示踩踏角度分析。"
-                       "若之前已分析過，打開影片頁會自動更新為量測的踩踏角度。"
+        angle_error = (angle_update_message if updating_angles else
+                       "需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示踩踏角度分析。"
                        if ready_video
                        else "需要先上傳側面影片，並在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示週期分析。")
     if selected_view == "emg" and emg_section == "features":
@@ -648,7 +650,8 @@ def session_detail(session_id: str):
         if video_cycle_report:
             cycle_report_html = cycle_report(video_cycle_report)
         else:
-            cycle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，逐圈 EMG 會以影片偵測到的每一圈計算。"
+            cycle_error = (angle_update_message if updating_angles else
+                           "需要先在影片頁完成踩踏週期偵測與 EMG 對齊，逐圈 EMG 會以影片偵測到的每一圈計算。"
                            if ready_video else "需要先上傳側面影片並在影片頁完成踩踏週期偵測，逐圈 EMG 以影片偵測到的每一圈計算。")
     mappings = loadMappings(ROOT / "sensor_mapping.json")
     emg_channel_names = {}

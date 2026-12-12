@@ -48,7 +48,7 @@
     <section class="analysis-sidebar-section analysis-sidebar-muscles">
       <h2>肌肉</h2>
       <ul>{% for slot, name in emg_channel_names|dictsort %}
-        <li><span>S{{ slot }}</span><strong>{{ name }}</strong></li>
+        <li><strong>{{ name }}</strong></li>
         {% else %}<li class="analysis-sidebar-empty">尚無肌肉資料</li>{% endfor %}
       </ul>
     </section>
@@ -362,7 +362,7 @@
             <div class="angle-chart-placeholder-plot" role="img" aria-label="熱圖預留位置">
               <span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
-            <p>完成影片踩踏週期分析與 EMG 對齊後，熱圖會顯示在這裡。</p>
+            <p>{{ angle_error or '完成影片踩踏週期分析與 EMG 對齊後，熱圖會顯示在這裡。' }}</p>
           </div>
           {% else %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
@@ -655,5 +655,5 @@
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
 {% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='45') }}"></script>{% endif %}
 {% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='16') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='43') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='44') }}"></script>{% endif %}
 {% endblock %}

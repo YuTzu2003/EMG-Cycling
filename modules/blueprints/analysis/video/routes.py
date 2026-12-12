@@ -153,7 +153,8 @@ def _with_crank(session_id: str, kind: str, video: dict) -> dict:
     return {**video, "crank": crank_angle_track(rows, video.get("cycles") or []) if rows else None}
 
 
-def _video_emg(session_id: str, kind: str, channels: dict, video: dict, manual: float | None) -> dict:
+def _video_emg(session_id: str, kind: str, channels: dict, video: dict, manual: float | None,
+               *, saved_alignment: dict | None = None) -> dict:
     """Align the video cycles to EMG (automatically unless ``manual``) and analyse EMG per cycle.
 
     Returns ``emg_alignment`` plus either ``emg_cycles`` (also saved for the
@@ -163,13 +164,16 @@ def _video_emg(session_id: str, kind: str, channels: dict, video: dict, manual: 
     video = _with_crank(session_id, kind, video)
     # Kept with every report so the alignment can be redone without pose tracking.
     # A report without emg_sha256 is never shown on the combined-analysis page.
-    cycles_only = {key: video.get(key) for key in ("cycles", "source_start_s", "source_end_s", "side", "crank")}
+    cycle_keys = ("cycles", "source_start_s", "source_end_s", "side", "crank", "first_cycle_number")
+    cycles_only = {key: video.get(key) for key in cycle_keys}
 
     def keep_cycles(alignment: dict) -> None:
         # A failed re-alignment of the same cycles never replaces the finished
         # analysis; new cycles (a new pose analysis) always replace it.
         saved = video_store.load_slot_cycle_report(session_id, kind) or {}
-        if not saved.get("profiles") or (saved.get("video") or {}).get("cycles") != cycles_only["cycles"]:
+        saved_video = saved.get("video") or {}
+        same_cycles = all(saved_video.get(key) == cycles_only[key] for key in ("cycles", "side"))
+        if not (same_cycles and (saved.get("profiles") or saved.get("stale"))):
             video_store.save_cycle_report(session_id, kind, {"video": cycles_only, "alignment": alignment})
 
     emg_file = _get_file(session_id, "emg")
@@ -181,12 +185,14 @@ def _video_emg(session_id: str, kind: str, channels: dict, video: dict, manual: 
     with temporary_files() as temp_path:
         emg_path = temp_path("emg.csv")
         emg_path.write_bytes(emg_file[1])
-        pedal_file = _get_file(session_id, "pedal")
-        pedal_path = None
-        if pedal_file is not None:
-            pedal_path = temp_path("pedal.csv")
-            pedal_path.write_bytes(pedal_file[1])
-        alignment = estimate_emg_anchor(emg_path, video, video_store.capture_metadata(session_id, kind), pedal_path)
+        alignment = saved_alignment
+        if alignment is None:
+            pedal_file = _get_file(session_id, "pedal")
+            pedal_path = None
+            if pedal_file is not None:
+                pedal_path = temp_path("pedal.csv")
+                pedal_path.write_bytes(pedal_file[1])
+            alignment = estimate_emg_anchor(emg_path, video, video_store.capture_metadata(session_id, kind), pedal_path)
         if manual is not None:
             alignment = {**alignment, "state": "aligned", "anchor_s": manual, "method": "manual",
                          "confidence": "user", "auto_anchor_s": alignment.get("anchor_s"),
@@ -295,8 +301,9 @@ def _restore_skeleton(session_id, kind, stage):
     video_store.prune_skeletons(session_id, kind, keep={result["skeleton_revision"], revision})
 
 
-def refresh_stale_reports(session_id: str) -> None:
-    """Queue migration of legacy cycle-percent reports without blocking a reader."""
+def refresh_stale_reports(session_id: str) -> bool:
+    """Queue upgrades of saved angle reports without blocking a reader."""
+    queued = False
     for kind in video_store.SLOTS:
         report = video_store.load_slot_cycle_report(session_id, kind) or {}
         alignment = report.get("alignment") or {}
@@ -309,13 +316,20 @@ def refresh_stale_reports(session_id: str) -> None:
             if not current.get("stale") or current_alignment.get("anchor_s") is None:
                 return
             stage("emg")
-            anchor = current_alignment["anchor_s"] if current_alignment.get("method") == "manual" else None
-            _video_emg(session_id, slot, _session_channels(session_id), current["video"], anchor)
+            saved_sha = current.get("emg_sha256")
+            saved_alignment = current_alignment if saved_sha and saved_sha == source_sha256(session_id, "emg") else None
+            manual = None
+            if saved_alignment is None and current_alignment.get("method") == "manual":
+                manual = current_alignment["anchor_s"]
+            _video_emg(session_id, slot, _session_channels(session_id), current["video"], manual,
+                       saved_alignment=saved_alignment)
 
         try:
             video_jobs.enqueue(session_id, kind, ("upgrade-emg",), work)
+            queued = True
         except (video_jobs.BusyError, video_jobs.QueueFullError):
             continue
+    return queued
 
 
 def _with_clip(session_id: str, kind: str, result: dict) -> dict:
@@ -394,11 +408,14 @@ def saved_video_analysis(session_id: str, kind: str):
     if result is None:
         return jsonify({"error": "這支影片尚未分析。"}), 404
     report = video_store.load_slot_cycle_report(session_id, kind) or {}
-    same_cycles = (report.get("video") or {}).get("cycles") == result.get("cycles")
+    report_video = report.get("video") or {}
+    same_cycles = report_video.get("cycles") == result.get("cycles") and (
+        report_video.get("side") or "R") == (result.get("side") or "R")
     # Attach the EMG report only if it was made from these very cycles and the
     # EMG file it used is still the session's current one.
     result["emg_alignment"] = (report.get("alignment") or {}) if same_cycles else {}
-    if same_cycles and report.get("profiles") and report.get("emg_sha256") != source_sha256(session_id, "emg"):
+    emg_sha = report.get("emg_sha256")
+    if same_cycles and emg_sha and emg_sha != source_sha256(session_id, "emg"):
         result["emg_alignment"] = {**result["emg_alignment"], "anchor_s": None,
                                    "reason": "EMG 檔案已更換，請重新分析影片。"}
     _with_clip(session_id, kind, result)
