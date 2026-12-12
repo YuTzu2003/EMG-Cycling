@@ -18,5 +18,11 @@
    uv sync
    ```
 
-3. 雙擊 `start-website.bat`，瀏覽器會開啟 `http://127.0.0.1:5000`，命令視窗會顯示網站 log。
+3. 雙擊 `start-website.bat` 啟動 Waitress。瀏覽器會開啟 `http://127.0.0.1:5000`，命令視窗會顯示網站紀錄。
+4. 要長期架設時，改為執行以下指令：網站在背景執行、不顯示終端機，開機登入後自動啟動。
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File deploy\website.ps1 start
+   ```
+
 詳細步驟與停止方式見 [網站架設說明](docs/系統部屬說明.md)。

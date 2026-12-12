@@ -123,7 +123,6 @@ class SessionMixin:
         self.collectionSummary = None
         self.collectionError = None
         self.latestPedalRecords = []
-        self.currentSessionSummaryButton.setEnabled(False)
         self.collectionOutput = output
         self.collectionSubject = self.subjectInfo()
         self.infoOutput = infoOutput
@@ -176,7 +175,6 @@ class SessionMixin:
             return
         output = self.outputPathForCollection(directory)
         self.latestPedalRecords = []
-        self.currentSessionSummaryButton.setEnabled(False)
         self.collectionOutput = output
         self.collectionSubject = self.subjectInfo()
         self.trainerOutput = trainerOutputPath(output) if self.useTrainerCheck.isChecked() else None
@@ -402,11 +400,6 @@ class SessionMixin:
         # Every QThread must finish before its Python/Qt owner is destroyed.
         # In particular, a shared BLE scan can still be running during the
         # first few seconds after the application opens.
-        for worker in (self.angleAnalysisWorker, self.angleExportWorker):
-            if worker is not None and worker.isRunning():
-                event.ignore()
-                QTimer.singleShot(250, self.close)
-                return
         if self.bluetoothScanWorker and self.bluetoothScanWorker.isRunning():
             self.bluetoothScanWorker.stop()
             if not self.bluetoothScanWorker.wait(3000):

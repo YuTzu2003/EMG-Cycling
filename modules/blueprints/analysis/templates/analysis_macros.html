@@ -1,0 +1,73 @@
+{# 分析頁共用：數值格式、原始檔名稱，以及逐圈分析的說明與統計表。 #}
+{% macro num(value, pattern, empty='—') -%}
+{{ pattern|format(value) if value is number else empty }}
+{%- endmacro %}
+
+{% macro raw_file_label(kind) -%}
+{{ {'emg': 'EMG', 'pedal': '踏板', 'trainer': '訓練器／阻力', 'angle': '踏板角度'}.get(kind, kind|upper) }}{{ '' if kind in ('pedal', 'trainer', 'angle') else ' ' }}原始資料
+{%- endmacro %}
+
+{% macro active_interval(row, phase) -%}
+{% set onset, offset = row['active_onset_deg_' ~ phase], row['active_offset_deg_' ~ phase] -%}
+{% if onset is number and offset is number %}{{ '%.0f°–%.0f°'|format(onset, offset) }}{% else %}—{% endif %}
+{%- endmacro %}
+
+{% macro cycle_window(report, phase, label) -%}
+{% set first = report.summary[0] if report.summary else {} %}
+{% set rows = report.cycles|selectattr('channel', 'equalto', first.channel)|selectattr('phase', 'equalto', phase)|list %}
+{% set window = [rows|map(attribute='start_s')|min, rows|map(attribute='end_s')|max] if rows else first[phase ~ '_window_s'] %}
+{% if window %}<li>{{ label }}的圈（EMG {{ num(window[0], '%.1f') }}–{{ num(window[1], '%.1f') }} 秒，{{ first['n_' ~ phase] }} 圈）</li>{% endif %}
+{%- endmacro %}
+
+{% macro cycle_method(report) %}
+{% set left = report.sync.video_reference_side == 'L' %}
+<details class="video-cycle-method">
+  <summary aria-label="查看分析方式與前後段範圍" title="分析方式與前後段範圍"><i class="bi bi-question-circle" aria-hidden="true"></i></summary>
+  <ul class="video-cycle-method-list">
+    <li>分析圈數：{{ report.sync.valid_cycles }} 圈</li>
+    {% if report.sync.angle_source == 'measured' %}
+    <li>踩踏角度：由影片量測，每圈最低點為 180°，中間依腳踝繞曲柄的位置計算；最低點一致性 ±{{ num(report.sync.crank_bdc_sd_deg, '%.0f') }}°。</li>
+    {% else %}
+    <li>踩踏角度：影片軌跡無法量測，依時間比例估計。</li>
+    {% endif %}
+    <li>影片追蹤{{ '左' if left else '右' }}腳，同一時間{{ '右' if left else '左' }}腳的角度相差 180°。各肌肉的角度以同側腳為準（0° 為最高點，180° 為最低點）。</li>
+    {{ cycle_window(report, 'start', '前段：前 1/3 ') }}
+    {{ cycle_window(report, 'end', '後段：後 1/3 ') }}
+    <li>活化區間：平均曲線高於「最低值 + 20% 振幅」的最長連續角度範圍。</li>
+    <li>肌肉活化程度：以這次測試中該肌肉較高的訊號作為 100%，顯示各角度的相對程度。不同肌肉的百分比不能直接比較實際出力。</li>
+  </ul>
+</details>
+{% endmacro %}
+
+{% macro cycle_summary_table(rows) %}
+{% if rows %}
+<table class="table table-sm feature-table video-emg-summary-table">
+  <thead>
+    <tr>
+      <th>肌肉</th><th>前段 RMS mV</th><th>後段 RMS mV</th><th>RMS 變化 %</th><th>MDF 變化 Hz</th>
+      <th>活化區間（前段）</th><th>活化區間（後段）</th><th>活化比例 %</th><th>RMS 斜率 %/min</th>
+      <th>MDF 斜率 Hz/min</th><th>p (EMG)</th><th>p (MDF)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.location_zh or row.channel_label }}</td>
+      <td>{{ num(row.rms_mv_start, '%.3f') }}</td>
+      <td>{{ num(row.rms_mv_end, '%.3f') }}</td>
+      <td>{{ num(row.rms_change_percent, '%.2f') }}</td>
+      <td>{{ num(row.mdf_change_hz, '%.2f') }}</td>
+      <td>{{ active_interval(row, 'start') }}</td>
+      <td>{{ active_interval(row, 'end') }}</td>
+      <td>{{ num(row.active_duty_pct, '%.1f') }}</td>
+      <td>{{ num(row.rms_slope_percent_per_min, '%.2f') }}</td>
+      <td>{{ num(row.mdf_slope_hz_per_min, '%.2f') }}</td>
+      {% for p in (row.p_mean, row.p_mdf) %}
+      <td{% if p is number and p < 0.01 %} class="cycle-significant"{% endif %}>{{ num(p, '%.4f') }}</td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}前段與後段各需至少兩圈才能比較。{% endif %}
+{% endmacro %}

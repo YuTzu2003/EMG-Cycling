@@ -1,47 +1,22 @@
+"""測試資料的讀寫：一次測試分散在多個資料表，這裡負責組合與拆分。"""
 from __future__ import annotations
+
 import hashlib
 import json
-import math
 import re
 import shutil
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
-from zoneinfo import ZoneInfo
+
 from werkzeug.utils import secure_filename
-from modules.services import pg
+
+from modules.common import LOCAL_TIMEZONE, finite, format_local_time
+from modules.services import pg, video_jobs
+from modules.services.analysis_cache import SESSIONS_ROOT, session_directory
 from modules.services.analysis_cache import invalidate as invalidate_analysis_cache
-from modules.services.analysis_cache import session_directory
-
-ROOT = Path(__file__).resolve().parents[2]
-LOCAL_TIMEZONE = ZoneInfo("Asia/Taipei")
-
-def format_local_datetime(value: datetime | str | None, empty: str = "—") -> str:
-    """Render an instant as concise Taiwan-local time for user-facing output."""
-    if isinstance(value, str):
-        try:
-            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            return empty
-    if not isinstance(value, datetime):
-        return empty
-    local = (value.replace(tzinfo=LOCAL_TIMEZONE) if value.tzinfo is None
-             else value.astimezone(LOCAL_TIMEZONE))
-    return local.strftime("%Y/%m/%d %H:%M")
-
-
-def format_local_datetime_seconds(value: datetime | str | None, empty: str = "") -> str:
-    """Render Taiwan-local time with seconds, without a timezone suffix."""
-    if isinstance(value, str):
-        try:
-            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            return empty
-    if not isinstance(value, datetime):
-        return empty
-    local = (value.replace(tzinfo=LOCAL_TIMEZONE) if value.tzinfo is None
-             else value.astimezone(LOCAL_TIMEZONE))
-    return local.strftime("%Y-%m-%d %H:%M:%S")
+from modules.services.file_storage import temporary_files
 
 _ALERT_MAP = {
     "green": "green", "normal": "green", "正常": "green",
@@ -50,16 +25,8 @@ _ALERT_MAP = {
 }
 
 
-def _number(value):
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return None
-    return value if math.isfinite(value) else None
-
-
-def _int(value):
-    number = _number(value)
+def _whole(value) -> int | None:
+    number = finite(value)
     return None if number is None else int(number)
 
 
@@ -86,7 +53,6 @@ def _alert(value) -> str:
 
 
 def _started_at(session: dict) -> datetime:
-    """Convert a submitted local timestamp to an aware UTC database value."""
     try:
         value = datetime.fromisoformat(str(session.get("started_at", "")).replace("Z", "+00:00"))
     except ValueError:
@@ -96,91 +62,114 @@ def _started_at(session: dict) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _source_root() -> Path:
-    # One folder per test under data/sessions/<test_id>/: raw CSVs sit at the
-    # top, with videos/ and cache/ subfolders beside them.
-    path = ROOT / "data" / "sessions"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+def source_root() -> Path:
+    SESSIONS_ROOT.mkdir(parents=True, exist_ok=True)
+    return SESSIONS_ROOT
 
 
 def _mean(rows: list[dict], field: str):
-    values = [v for row in rows if (v := _number(row.get(field))) is not None]
+    values = [v for row in rows if (v := finite(row.get(field))) is not None]
     return sum(values) / len(values) if values else None
 
 
 def _duration(session: dict) -> int | None:
-    values = [_number(row.get("time_s")) for stream in ("emg", "pedal", "trainer")
+    values = [finite(row.get("time_s")) for stream in ("emg", "pedal", "trainer")
               for row in session.get(stream, [])]
     values = [v for v in values if v is not None]
     return int(max(values)) if values else None
 
 
-def _sha256_bytes(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()
-
-
-def _session_pk(cur, capture_id: str):
+def session_pk(cur, capture_id: str):
     cur.execute("SELECT session_id FROM session WHERE capture_id = %s", (capture_id,))
     row = cur.fetchone()
     return row[0] if row else None
 
 
-def _purge_session(cur, session_id: int) -> None:
-    """刪一個 session 的全部資料（hypertable 無 FK，需手動刪；關聯表靠 FK cascade）。"""
+def source_sha256(test_id: str, kind: str) -> str | None:
+    with pg.connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """SELECT f.sha256 FROM source_file f JOIN session s USING (session_id)
+               WHERE s.capture_id = %s AND f.kind = %s AND f.is_current
+               ORDER BY f.revision DESC LIMIT 1""",
+            (test_id, kind),
+        )
+        row = cur.fetchone()
+        return row[0] if row else None
+
+
+def _read_channels(cur, session_id: int) -> dict:
+    cur.execute(
+        """SELECT channel_no, COALESCE(muscle_label, 'S'||(channel_no+1)), sensor_serial
+           FROM session_channel WHERE session_id = %s ORDER BY channel_no""",
+        (session_id,),
+    )
+    return {str(number + 1): {"label": label, "mapping_name": label, "sensor_serial": serial}
+            for number, label, serial in cur.fetchall()}
+
+
+def exists(test_id: str) -> bool:
+    with pg.connect() as conn, conn.cursor() as cur:
+        return session_pk(cur, test_id) is not None
+
+
+def channels(test_id: str) -> dict:
+    with pg.connect() as conn, conn.cursor() as cur:
+        return _read_channels(cur, session_pk(cur, test_id))
+
+
+def purge_session(cur, session_id: int) -> None:
+    """刪除測試在各資料表的資料。"""
     for table in ("emg_sample", "emg_feature", "pedal_sample", "trainer_sample"):
         cur.execute(f"DELETE FROM {table} WHERE session_id = %s", (session_id,))
     cur.execute("DELETE FROM session WHERE session_id = %s", (session_id,))
 
 
-# --------------------------------------------------------------------------- #
-# 寫入
-# --------------------------------------------------------------------------- #
 def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "upload",
          test_id: str | None = None, capture_id: str | None = None,
          action_type: str | None = None) -> str:
 
+    """以單一交易寫入測試、通道、基準值、時間序列與原始檔紀錄，失敗時還原資料庫。
+
+    原始檔在交易提交後才替換；這一步失敗時，資料庫與舊檔案都不會還原。
+    """
     patient_code = str((session.get("subject") or {}).get("patientId") or "").strip()
     if not patient_code:
         raise ValueError("A patient ID is required.")
     replacing = test_id is not None
     test_id = test_id or capture_id or f"TEST-{uuid4()}"
     started_at = _started_at(session)
-    root = _source_root().resolve()
+    root = source_root().resolve()
     target_folder = (root / test_id).resolve()
-    # test_id 可能來自收集端（capture_id），不可以讓它跳出受控目錄
     if target_folder.parent != root:
         raise ValueError("The test identifier is not a valid folder name.")
     if replacing:
         invalidate_analysis_cache(test_id)
-    # 一律先寫到暫存目錄再原子換上：中途失敗不會留下半套目錄，重傳也不會撞名
     folder = root / f".staging-{uuid4()}"
     folder.mkdir()
-    saved: dict[str, tuple[Path, str, int]] = {}  # kind -> (path, sha256, size)
+    saved: dict[str, tuple[Path, str, int]] = {}
     try:
         for kind, (filename, content) in files.items():
             path = folder / (secure_filename(filename) or f"{kind}.csv")
             path.write_bytes(content)
-            saved[kind] = (path, _sha256_bytes(content), len(content))
+            saved[kind] = (path, hashlib.sha256(content).hexdigest(), len(content))
 
         pedal = session.get("pedal", [])
         trainer = session.get("trainer", [])
         left_balance = _mean(pedal, "left_balance_percent")
-        distances = [v for row in trainer if (v := _number(row.get("session_distance_meters"))) is not None]
+        distances = [v for row in trainer if (v := finite(row.get("session_distance_meters"))) is not None]
 
-        with pg.transaction() as conn, conn.cursor() as cur:
-            # 病人必須已存在（由病人管理頁建立）
+        with pg.connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT patient_id FROM patient WHERE patient_id = %s", (patient_code,))
             prow = cur.fetchone()
             if not prow:
                 raise ValueError("The selected patient does not exist.")
             patient_id = prow[0]
 
-            existing = _session_pk(cur, test_id)
+            existing = session_pk(cur, test_id)
             if replacing and existing is None:
                 raise ValueError("The selected test does not exist.")
             if existing is not None:
-                _purge_session(cur, existing)
+                purge_session(cur, existing)
 
             cur.execute(
                 """INSERT INTO session
@@ -195,14 +184,13 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
                  bool(session.get("baselines")), session.get("sample_rate_hz"),
                  _filter_signature(session.get("filter")),
                  _mean(pedal, "power_w"),
-                 max((_number(r.get("power_w")) or 0 for r in pedal), default=None),
+                 max((finite(r.get("power_w")) or 0 for r in pedal), default=None),
                  _mean(pedal, "cadence_rpm"),
                  (max(distances) / 1000) if distances else None,
                  left_balance, None if left_balance is None else 100 - left_balance),
             )
             session_id = cur.fetchone()[0]
 
-            # 通道↔肌肉
             channels = session.get("channels") or {}
             for slot, meta in channels.items():
                 try:
@@ -217,7 +205,6 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
                     (session_id, channel_no, label, (meta or {}).get("sensor_serial")),
                 )
 
-            # 基線門檻（量測設定一起存，之後收集端才能判斷相容性）
             for slot, baseline in (session.get("baselines") or {}).items():
                 try:
                     channel_no = int(slot) - 1
@@ -233,81 +220,77 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON CONFLICT (session_id, channel_no, action_type) DO NOTHING""",
                     (session_id, channel_no, baseline.get("protocol") or action_type or "baseline",
-                     _number(baseline.get("rms_mv")),
-                     _number(baseline.get("yellow_dev_pct")) or 20,
-                     _number(baseline.get("red_dev_pct")) or 40,
+                     finite(baseline.get("rms_mv")),
+                     finite(baseline.get("yellow_dev_pct")) or 20,
+                     finite(baseline.get("red_dev_pct")) or 40,
                      str(baseline.get("quality") or "VALID").upper(),
                      baseline.get("source") or baseline.get("method") or "measured", 0,
                      baseline.get("mapping_name") or meta.get("mapping_name") or meta.get("label"),
                      baseline.get("sensor_serial") or meta.get("sensor_serial"),
-                     _int(baseline.get("sample_rate_hz")) or _int(session.get("sample_rate_hz")),
+                     _whole(baseline.get("sample_rate_hz")) or _whole(session.get("sample_rate_hz")),
                      _filter_signature(baseline.get("filter")) or _filter_signature(session.get("filter")),
                      baseline.get("source_path"), baseline.get("reason")),
                 )
 
-            # EMG 200ms 特徵（上傳時已算好）→ emg_feature
             with cur.copy(
                 "COPY emg_feature (bucket_start, session_id, channel_no, rms_mv, max_rms_mv, "
                 "base_rms_mv, deviation_pct, alert, quality) FROM STDIN"
             ) as copy:
                 for row in session.get("emg", []):
-                    t = _number(row.get("time_s"))
+                    t = finite(row.get("time_s"))
                     slot = row.get("slot")
                     if t is None or slot is None:
                         continue
-                    rms = _number(row.get("rms_mv"))
+                    rms = finite(row.get("rms_mv"))
                     copy.write_row((
                         started_at + timedelta(seconds=t), session_id, int(slot) - 1,
-                        rms, _number(row.get("rms_peak_mv")) or rms, _number(row.get("base_rms_mv")),
-                        _number(row.get("deviation_pct")), _alert(row.get("alert_status")),
+                        rms, finite(row.get("rms_peak_mv")) or rms, finite(row.get("base_rms_mv")),
+                        finite(row.get("deviation_pct")), _alert(row.get("alert_status")),
                         str(row.get("quality") or "")[:40] or None,
                     ))
 
-            # 踏板
             with cur.copy(
                 "COPY pedal_sample (ts, session_id, total_power_w, left_power_w, right_power_w, "
                 "left_balance_pct, right_balance_pct, cadence_rpm, crank_revolutions, "
                 "crank_event_time, left_pedal_deg, right_pedal_deg, pedaling, quality) FROM STDIN"
             ) as copy:
                 for row in pedal:
-                    t = _number(row.get("time_s"))
+                    t = finite(row.get("time_s"))
                     if t is None:
                         continue
-                    left = _number(row.get("left_balance_percent"))
+                    left = finite(row.get("left_balance_percent"))
                     copy.write_row((
                         started_at + timedelta(seconds=t), session_id,
-                        _number(row.get("power_w")), _number(row.get("left_power_w")),
-                        _number(row.get("right_power_w")), left,
-                        None if left is None else 100 - left, _number(row.get("cadence_rpm")),
-                        _int(row.get("crank_revolutions")), _number(row.get("crank_event_time")),
-                        _number(row.get("left_pedal_deg")), _number(row.get("right_pedal_deg")),
+                        finite(row.get("power_w")), finite(row.get("left_power_w")),
+                        finite(row.get("right_power_w")), left,
+                        None if left is None else 100 - left, finite(row.get("cadence_rpm")),
+                        _whole(row.get("crank_revolutions")), finite(row.get("crank_event_time")),
+                        finite(row.get("left_pedal_deg")), finite(row.get("right_pedal_deg")),
                         _bool(row.get("pedaling")),
                         str(row.get("quality") or "")[:40] or None,
                     ))
 
-            # 訓練台
             with cur.copy(
                 "COPY trainer_sample (ts, session_id, distance_km, speed_kmh, power_w, "
                 "cadence_rpm, resistance_level, resistance_native_commanded, "
                 "resistance_native_reported, heart_rate_bpm, energy_kcal, quality) FROM STDIN"
             ) as copy:
                 for row in trainer:
-                    t = _number(row.get("time_s"))
+                    t = finite(row.get("time_s"))
                     if t is None:
                         continue
-                    distance = _number(row.get("session_distance_meters"))
+                    distance = finite(row.get("session_distance_meters"))
                     copy.write_row((
                         started_at + timedelta(seconds=t), session_id,
-                        None if distance is None else distance / 1000, _number(row.get("speed_kph")),
-                        _number(row.get("power_watts")), _number(row.get("cadence_rpm")),
-                        _number(row.get("resistance_level")),
-                        _number(row.get("resistance_native_commanded")),
-                        _number(row.get("resistance_native_reported")),
-                        _number(row.get("heart_rate_bpm")), _number(row.get("energy_kcal")),
+                        None if distance is None else distance / 1000, finite(row.get("speed_kph")),
+                        finite(row.get("power_watts")), finite(row.get("cadence_rpm")),
+                        finite(row.get("resistance_level")),
+                        finite(row.get("resistance_native_commanded")),
+                        finite(row.get("resistance_native_reported")),
+                        finite(row.get("heart_rate_bpm")), finite(row.get("energy_kcal")),
                         str(row.get("quality") or "")[:40] or None,
                     ))
 
-            # 原始檔記錄（檔案留磁碟）
             for kind, (path, sha, size) in saved.items():
                 file_kind = kind if kind in {"emg", "pedal", "trainer", "angle"} else "meta"
                 cur.execute(
@@ -333,12 +316,10 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
 
 def replace(test_id: str, session: dict, files: dict[str, tuple[str, bytes]],
             *, action_type: str | None = None) -> str:
-    return save(session, files, source="upload", test_id=test_id, action_type=action_type)
+    with video_jobs.edit(test_id):
+        return save(session, files, source="upload", test_id=test_id, action_type=action_type)
 
 
-# --------------------------------------------------------------------------- #
-# 檔案
-# --------------------------------------------------------------------------- #
 def list_files(test_id: str) -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -349,7 +330,7 @@ def list_files(test_id: str) -> list[dict]:
         )
         result = []
         for kind, filename, rel_path in cur.fetchall():
-            path = _source_root() / rel_path
+            path = source_root() / rel_path
             result.append({"kind": kind, "filename": filename or path.name,
                            "size": path.stat().st_size if path.is_file() else 0})
         return result
@@ -360,63 +341,58 @@ def get_file(test_id: str, kind: str):
         cur.execute(
             "SELECT rel_path FROM source_file "
             "WHERE session_id = (SELECT session_id FROM session WHERE capture_id = %s) "
-            "AND kind = %s AND is_current ORDER BY revision DESC LIMIT 1",
+            "AND kind::text = %s AND is_current ORDER BY revision DESC LIMIT 1",
             (test_id, kind),
         )
         row = cur.fetchone()
     if not row:
         return None
-    path = (_source_root() / row[0]).resolve()
+    path = (source_root() / row[0]).resolve()
     try:
-        path.relative_to(_source_root().resolve())
+        path.relative_to(source_root().resolve())
     except ValueError:
         return None
     return (path.name, path.read_bytes()) if path.is_file() else None
 
 
-def get_file_path(test_id: str, kind: str):
-    """Return the on-disk path of a stored source file without reading it.
+@contextmanager
+def source_paths(test_id: str, *kinds: str):
+    """把原始 CSV 複製到暫存資料夾再計算，避免計算途中檔案被換掉；缺少的種類不列入。"""
+    with temporary_files() as temp_path:
+        paths = {}
+        for kind in kinds:
+            found = get_file(test_id, kind)
+            if found is not None:
+                paths[kind] = temp_path(f"{kind}.csv")
+                paths[kind].write_bytes(found[1])
+        yield paths
 
-    Large binaries such as video must be streamed from disk (with HTTP Range
-    support) rather than loaded into memory the way ``get_file`` does.
-    """
+
+def rename(test_id: str, test_item: str) -> str | None:
+    """修改測試項目，回傳受測者編號；找不到測試時回傳 None。"""
     with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT rel_path, original_filename FROM source_file "
-            "WHERE session_id = (SELECT session_id FROM session WHERE capture_id = %s) "
-            "AND kind = %s AND is_current ORDER BY revision DESC LIMIT 1",
-            (test_id, kind),
-        )
+        cur.execute("UPDATE session SET action_type = %s WHERE capture_id = %s RETURNING patient_id",
+                    (test_item, test_id))
         row = cur.fetchone()
-    if not row:
-        return None
-    path = (_source_root() / row[0]).resolve()
-    try:
-        path.relative_to(_source_root().resolve())
-    except ValueError:
-        return None
-    return (path, row[1] or path.name) if path.is_file() else None
+        return row[0] if row else None
 
 
 def delete(test_id: str) -> bool:
-    with pg.transaction() as conn, conn.cursor() as cur:
-        session_id = _session_pk(cur, test_id)
-        if session_id is None:
-            return False
-        _purge_session(cur, session_id)
-    # The whole test lives in one guarded folder (raw CSVs + videos/ + cache/);
-    # removing it takes everything with it.
-    try:
-        shutil.rmtree(session_directory(test_id), ignore_errors=True)
-    except ValueError:
-        pass
-    return True
+    with video_jobs.edit(test_id):
+        with pg.connect() as conn, conn.cursor() as cur:
+            session_id = session_pk(cur, test_id)
+            if session_id is None:
+                return False
+            purge_session(cur, session_id)
+        try:
+            shutil.rmtree(session_directory(test_id), ignore_errors=True)
+        except ValueError:
+            pass
+        return True
 
 
-# --------------------------------------------------------------------------- #
-# 讀取（重建分析文件）
-# --------------------------------------------------------------------------- #
 def load_session(test_id: str):
+    """讀出一次測試的完整內容，時間一律換算成從起點起算的秒數。"""
     from modules.blueprints.analysis.emg.session_analysis import add_point, compare_rms, new_session
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -433,25 +409,13 @@ def load_session(test_id: str):
         (session_id, capture_id, patient_code, name, sex, started_at, state, test_time,
          sample_rate_hz, filter_version, patient_pk, created_at, action_type) = row
 
-        # 取樣率與濾波設定要還原，否則 session_compare 會判定「取樣率缺失／濾波不同」
         document = new_session({"patientId": patient_code, "name": name, "gender": sex}, {},
-                               _number(sample_rate_hz))
+                               finite(sample_rate_hz))
         document["filter"] = filter_version
-        document["started_at"] = format_local_datetime_seconds(started_at)
+        document["started_at"] = format_local_time(started_at)
 
-        # 通道
-        cur.execute(
-            """SELECT sc.channel_no, COALESCE(sc.muscle_label, 'S'||(sc.channel_no+1)), sc.sensor_serial
-               FROM session_channel sc
-               WHERE sc.session_id = %s ORDER BY sc.channel_no""",
-            (session_id,),
-        )
-        document["channels"] = {}
-        for channel_no, label, serial in cur.fetchall():
-            document["channels"][str(channel_no + 1)] = {
-                "label": label, "mapping_name": label, "sensor_serial": serial}
+        document["channels"] = _read_channels(cur, session_id)
 
-        # 本次測試的基線
         cur.execute(
             "SELECT channel_no, base_rms_mv, action_type, quality FROM session_baseline WHERE session_id = %s",
             (session_id,),
@@ -462,14 +426,13 @@ def load_session(test_id: str):
             if channel_no is None:
                 continue
             meta = document["channels"].get(str(channel_no + 1), {})
-            entry = {"mapping_name": meta.get("label", ""), "rms_mv": _number(base_rms),
+            entry = {"mapping_name": meta.get("label", ""), "rms_mv": finite(base_rms),
                      "protocol": action_type, "quality": quality,
                      "sensor_serial": meta.get("sensor_serial")}
             baseline_by_channel[int(channel_no)] = entry
             if entry["rms_mv"] is not None:
                 document["baselines"][str(channel_no + 1)] = entry
 
-        # 同病人較早測試留下的基線（依肌肉名稱對應，沿用舊行為）
         cur.execute(
             """SELECT sc.muscle_label, b.base_rms_mv, s2.created_at
                FROM session_baseline b
@@ -483,16 +446,15 @@ def load_session(test_id: str):
         prior_by_muscle: dict[str, dict] = {}
         for muscle_name, value, recorded_at in cur.fetchall():
             key = _muscle_key(muscle_name)
-            if key and key not in prior_by_muscle and (_number(value) or 0) > 1e-9:
-                prior_by_muscle[key] = {"rms_mv": _number(value),
-                                        "recorded_at": format_local_datetime_seconds(recorded_at)}
+            if key and key not in prior_by_muscle and (finite(value) or 0) > 1e-9:
+                prior_by_muscle[key] = {"rms_mv": finite(value),
+                                        "recorded_at": format_local_time(recorded_at)}
         document["prior_baselines"] = {
             slot: prior_by_muscle[_muscle_key(meta.get("label"))]
             for slot, meta in document["channels"].items()
             if _muscle_key(meta.get("label")) in prior_by_muscle
         }
 
-        # EMG 特徵
         cur.execute(
             """SELECT channel_no, bucket_start, rms_mv, max_rms_mv, base_rms_mv, deviation_pct, alert, quality
                FROM emg_feature WHERE session_id = %s ORDER BY channel_no, bucket_start""",
@@ -500,9 +462,8 @@ def load_session(test_id: str):
         )
         for channel_no, bucket, rms, peak, base, deviation, alert, quality in cur.fetchall():
             elapsed = (bucket - started_at).total_seconds() if (bucket and started_at) else 0.0
-            baseline = _number(base)
-            # 重算 comparison 作為權威值（與舊版一致），資料庫的 alert 另外帶回
-            comparison = compare_rms(_number(rms), baseline)
+            baseline = finite(base)
+            comparison = compare_rms(finite(rms), baseline)
             slot = str(channel_no + 1)
             muscle_key = _muscle_key(document["channels"].get(slot, {}).get("label"))
             has_reference = (int(channel_no) in baseline_by_channel) or (muscle_key in prior_by_muscle)
@@ -519,12 +480,11 @@ def load_session(test_id: str):
             if baseline is None and has_reference and point_quality == "無基準值":
                 point_quality = "本次測試未套用基準"
             add_point(document, "emg", {
-                "time_s": float(elapsed), "slot": channel_no + 1, "rms_mv": _number(rms),
-                "rms_peak_mv": _number(peak), "base_rms_mv": baseline,
-                "deviation_pct": _number(deviation), "alert_status": alert,
+                "time_s": float(elapsed), "slot": channel_no + 1, "rms_mv": finite(rms),
+                "rms_peak_mv": finite(peak), "base_rms_mv": baseline,
+                "deviation_pct": finite(deviation), "alert_status": alert,
                 **{k: v for k, v in comparison.items() if k != "quality"}, "quality": point_quality})
 
-        # 踏板
         cur.execute(
             """SELECT ts, total_power_w, left_power_w, right_power_w, left_balance_pct,
                       right_balance_pct, cadence_rpm, crank_revolutions, crank_event_time,
@@ -536,15 +496,14 @@ def load_session(test_id: str):
              left_deg, right_deg, pedaling, quality) in cur.fetchall():
             elapsed = (ts - started_at).total_seconds() if (ts and started_at) else 0.0
             add_point(document, "pedal", {
-                "time_s": float(elapsed), "timestamp": float(elapsed), "power_w": _number(total),
-                "left_power_w": _number(left), "right_power_w": _number(right),
-                "left_balance_percent": _number(left_pct), "right_balance_percent": _number(right_pct),
-                "cadence_rpm": _number(cadence), "crank_revolutions": _int(revolutions),
-                "crank_event_time": _number(event_time), "left_pedal_deg": _number(left_deg),
-                "right_pedal_deg": _number(right_deg), "pedaling": pedaling,
+                "time_s": float(elapsed), "timestamp": float(elapsed), "power_w": finite(total),
+                "left_power_w": finite(left), "right_power_w": finite(right),
+                "left_balance_percent": finite(left_pct), "right_balance_percent": finite(right_pct),
+                "cadence_rpm": finite(cadence), "crank_revolutions": _whole(revolutions),
+                "crank_event_time": finite(event_time), "left_pedal_deg": finite(left_deg),
+                "right_pedal_deg": finite(right_deg), "pedaling": pedaling,
                 "quality": str(quality or "UNKNOWN")})
 
-        # 訓練台
         cur.execute(
             """SELECT ts, distance_km, speed_kmh, power_w, cadence_rpm, resistance_level,
                       resistance_native_commanded, resistance_native_reported,
@@ -557,19 +516,19 @@ def load_session(test_id: str):
             elapsed = (ts - started_at).total_seconds() if (ts and started_at) else 0.0
             add_point(document, "trainer", {
                 "time_s": float(elapsed),
-                "session_distance_meters": None if distance is None else _number(distance) * 1000,
-                "speed_kph": _number(speed), "power_watts": _number(power),
-                "cadence_rpm": _number(cadence), "resistance_level": _number(resistance),
-                "resistance_native_commanded": _number(native_commanded),
-                "resistance_native_reported": _number(native_reported),
-                "heart_rate_bpm": _number(heart_rate), "energy_kcal": _number(energy),
+                "session_distance_meters": None if distance is None else finite(distance) * 1000,
+                "speed_kph": finite(speed), "power_watts": finite(power),
+                "cadence_rpm": finite(cadence), "resistance_level": finite(resistance),
+                "resistance_native_commanded": finite(native_commanded),
+                "resistance_native_reported": finite(native_reported),
+                "heart_rate_bpm": finite(heart_rate), "energy_kcal": finite(energy),
                 "quality": str(quality or "UNKNOWN")})
 
     meta = {"session_id": capture_id, "patient_id": patient_code, "patient_name": name,
             "test_item": action_type or "",
             "started_at": document["started_at"],
             "source": "upload" if list_files(test_id) else "qt",
-            "status": state or "completed", "duration_seconds": _number(test_time)}
+            "status": state or "completed", "duration_seconds": finite(test_time)}
     return (meta, document)
 
 

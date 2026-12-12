@@ -16,40 +16,9 @@ from .components import (
 
 class PlotUiMixin:
 
-    @staticmethod
-    def lockAnalysisPlots(*plots) -> None:
-        """Keep report charts readable; body-map zoom remains intentionally separate."""
-        for plot in plots:
-            item = plot.getPlotItem() if hasattr(plot, "getPlotItem") else plot
-            item.setMouseEnabled(x=False, y=False)
-            item.setMenuEnabled(False)
 
     def applySummaryPlotTheme(self, *_args) -> None:
         tokens = FluentThemeManager.DARK if QApplication.instance().styleHints().colorScheme().name == "Dark" else FluentThemeManager.LIGHT
-        for widget in (self.summaryPlots, self.ridePlots, self.angleCurvePlot,
-                       self.angleHeatPlot, self.anglePhasePlot, self.angleReportRmsPlot,
-                       self.angleReportMdfPlot, self.angleReportProfiles,
-                       self.angleReportCycleLeftPlot, self.angleReportCycleRightPlot,
-                       *self.angleReportFatigueTrendPlots):
-            widget.setBackground(tokens["surface_background"])
-        for plot in (self.powerAnalysisPlot, self.cadenceAnalysisPlot, self.balanceAnalysisPlot,
-                     self.rmsAverageBarPlot, self.rmsPeakBarPlot, self.emgEnvelopePlot,
-                     self.angleCurvePlot.getPlotItem(),
-                     self.angleHeatPlot.getPlotItem(), self.anglePhasePlot.getPlotItem(),
-                     self.angleReportRmsPlot.getPlotItem(), self.angleReportMdfPlot.getPlotItem(),
-                     self.angleReportCycleLeftPlot.getPlotItem(), self.angleReportCycleRightPlot.getPlotItem(),
-                     *(plot.getPlotItem() for plot in self.angleReportFatigueTrendPlots)):
-            for axis_name in ("left", "bottom"):
-                axis = plot.getAxis(axis_name)
-                axis.setPen(tokens["text_secondary"])
-                axis.setTextPen(tokens["text_primary"])
-        for plot in getattr(self, "databaseComparisonPlots", []):
-            plot.setBackground("#ffffff")
-            for axis_name in ("left", "bottom"):
-                axis = plot.getAxis(axis_name)
-                axis.setPen("#667085")
-                axis.setTextPen("#1f2937")
-            plot.getPlotItem().titleLabel.setAttr("color", "#1f2937")
         if hasattr(self, "plotWidget"):
             self.plotWidget.setBackground(tokens["surface_background"])
             for plot, _curve, stats in self.curves.values():

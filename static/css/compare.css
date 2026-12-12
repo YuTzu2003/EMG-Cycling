@@ -1,3 +1,4 @@
+/* 測試比較頁：左側選擇測試，右側預覽與圖表，下方為比較結果 */
 .page-shell--compare {
   display: flex;
   flex-direction: column;
@@ -205,7 +206,6 @@
   padding: 24px clamp(20px, 3vw, 56px) 52px;
 }
 
-.compare-filter-head,
 .compare-choose-head {
   display: flex;
   align-items: center;
@@ -214,18 +214,9 @@
   min-height: 76px;
   padding: 14px 24px;
   border-bottom: 1px solid var(--border-strong);
-}
-
-.compare-filter-head {
-  background: var(--brand-charcoal);
-  color: var(--brand-paper);
-}
-
-.compare-choose-head {
   background: var(--brand-canvas);
 }
 
-.compare-filter-head h2,
 .compare-choose-head h2 {
   display: inline-flex;
   align-items: center;
@@ -235,7 +226,6 @@
   font-weight: 700;
 }
 
-.compare-filter-head>span,
 .compare-choose-head>span {
   font-size: .9rem;
   font-weight: 650;
@@ -295,7 +285,6 @@
   padding: 24px;
 }
 
-/* ---- A / B chooser with a reserved preview panel for each pick ---- */
 .compare-ab-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -354,7 +343,6 @@
   background-color: var(--brand-paper);
 }
 
-/* reserved display area — filled server-side, kept live by compare.js */
 .compare-ab-preview {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -391,7 +379,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- window + submit row ---- */
 .compare-window {
   display: flex;
   align-items: flex-end;
@@ -445,7 +432,6 @@
   min-height: 48px;
 }
 
-/* ---- empty states ---- */
 .compare-empty {
   display: grid;
   justify-items: center;
@@ -473,7 +459,6 @@
   font-size: .92rem;
 }
 
-/* ---- results ---- */
 .compare-results {
   display: grid;
   gap: 20px;
@@ -528,7 +513,6 @@
   font-size: .8rem;
 }
 
-.compare-chart-card,
 .compare-metrics,
 .compare-window-panel,
 .compare-trend-panel {
@@ -574,7 +558,6 @@
   margin: 12px;
 }
 
-/* tables */
 .compare-table {
   min-width: 1050px;
   margin: 0;
@@ -653,7 +636,6 @@
   color: var(--warm);
 }
 
-/* trend overlay + detail */
 .compare-trend-content {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -702,7 +684,6 @@
   background: var(--brand-canvas);
 }
 
-/* insights */
 .compare-insight-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -770,15 +751,14 @@
   line-height: 1.6;
 }
 
-/* focus + motion */
 .compare-page :is(button, a, select, input, summary):focus-visible,
 .compare-results :is(button, a, select, input, summary):focus-visible {
   outline: 3px solid var(--brand-mint-deep);
   outline-offset: 2px;
 }
 
+/* ── 動態效果與窄螢幕調整 ── */
 @media (prefers-reduced-motion: reduce) {
-
   .compare-page *,
   .compare-results * {
     animation-duration: .01ms !important;
@@ -786,7 +766,6 @@
   }
 }
 
-/* responsive */
 @media (max-width: 900px) {
   .compare-workspace {
     grid-template-columns: minmax(0, 1fr);

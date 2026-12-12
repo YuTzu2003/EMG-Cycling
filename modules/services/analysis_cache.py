@@ -1,17 +1,21 @@
+"""分析結果快取：存在各測試資料夾的 cache 中，來源檔案改變時自動失效。"""
 from __future__ import annotations
-import hashlib
-import os
-import pickle
-from dataclasses import asdict
+import gzip
+import json
+import logging
 from pathlib import Path
+from threading import Lock
+from uuid import uuid4
 
-ROOT = Path(__file__).resolve().parents[2]
+from modules.common import ROOT
 
 SESSIONS_ROOT = ROOT / "data" / "sessions"
-ANGLE_CACHE_VERSION = 1
+_locks = [Lock() for _ in range(32)]
+logger = logging.getLogger(__name__)
 
 
 def session_directory(test_id: str) -> Path:
+    """測試資料夾路徑；拒絕會跳出 data/sessions 的編號。"""
     root = SESSIONS_ROOT.resolve()
     directory = (SESSIONS_ROOT / test_id).resolve()
     if directory.parent != root:
@@ -23,35 +27,47 @@ def _cache_directory(test_id: str) -> Path:
     return session_directory(test_id) / "cache"
 
 
-def _key(settings: object) -> str:
-    values = asdict(settings) if hasattr(settings, "__dataclass_fields__") else repr(settings)
-    return hashlib.sha256(repr((ANGLE_CACHE_VERSION, values)).encode("utf-8")).hexdigest()
-
-
-def load_angle(test_id: str, settings: object):
-    try:
-        path = _cache_directory(test_id) / f"angle-{_key(settings)}.pickle"
-        with path.open("rb") as source:
-            return pickle.load(source)
-    except (OSError, EOFError, pickle.UnpicklingError, AttributeError, ImportError, ValueError):
-        return None
-
-
-def save_angle(test_id: str, settings: object, result: dict) -> None:
+def _cached_result(test_id: str, signature: str, compute, name: str, cacheable) -> dict:
+    """簽章相同就讀檔，否則重新計算並以「暫存檔改名」寫入，避免留下不完整的檔案。"""
     directory = _cache_directory(test_id)
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"angle-{_key(settings)}.pickle"
-    temporary = path.with_suffix(".tmp")
-    try:
-        with temporary.open("wb") as destination:
-            pickle.dump(result, destination, protocol=pickle.HIGHEST_PROTOCOL)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    target = directory / f"{name}.json.gz"
+    with _locks[hash(test_id) % len(_locks)]:
+        try:
+            with gzip.open(target, "rt", encoding="utf-8") as stream:
+                cached = json.load(stream)
+            if cached["signature"] == signature:
+                return cached["result"]
+        except (OSError, ValueError, KeyError, EOFError):
+            pass
+
+        result = compute()
+        if not cacheable(result):
+            return result
+        temporary = directory / f".{name}-{uuid4().hex}.tmp"
+        try:
+            directory.mkdir(exist_ok=True)
+            with gzip.open(temporary, "wt", compresslevel=3, encoding="utf-8") as stream:
+                json.dump({"signature": signature, "result": result}, stream, ensure_ascii=False)
+            temporary.replace(target)
+        except OSError:
+            logger.warning("Unable to store %s cache for %s", name, test_id, exc_info=True)
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Unable to remove temporary cache file %s", temporary.name)
+        return result
+
+
+def emg_features(test_id: str, signature: str, compute) -> dict:
+    return _cached_result(test_id, signature, compute, "emg-features", lambda result: not result.get("fatigue_error"))
+
+
+def emg_waveforms(test_id: str, signature: str, compute) -> dict:
+    return _cached_result(test_id, signature, compute, "emg-waveforms", bool)
 
 
 def invalidate(test_id: str) -> None:
-    """Drop a test's analysis cache only — raw CSVs and videos are untouched."""
     try:
         directory = _cache_directory(test_id)
     except ValueError:

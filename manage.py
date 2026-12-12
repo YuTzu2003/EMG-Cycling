@@ -1,13 +1,4 @@
-"""建立／管理網站帳號與 Qt 裝置上傳 token。
-
-用法：
-    python manage.py create-user --username doctor1 --name 王醫師
-    python manage.py set-password --username doctor1
-    python manage.py create-token --username doctor1
-    python manage.py ingest-emg --csv sample.csv --patient P-001
-
-密碼以互動方式輸入（不會出現在指令或歷史紀錄）。token 只在建立時顯示一次。
-"""
+"""管理指令：建立帳號、重設密碼、管理 API 金鑰與匯入資料。"""
 from __future__ import annotations
 
 import argparse
@@ -75,14 +66,13 @@ def main() -> None:
         token = auth.create_token(args.username)
         print("裝置 token（請立刻複製，之後無法再顯示）：")
         print(token)
-        print(f"\n在 Qt 設定這個 token，上傳時以 Authorization: Bearer <token> 送出。")
+        print("\n在 Qt 設定這個 token，上傳時以 Authorization: Bearer <token> 送出。")
     elif args.command == "list-tokens":
         rows = auth.list_tokens()
         if not rows:
             print("（尚無 token）")
         for row in rows:
-            print(f"{row['label']:<24} 帳號={row['username'] or '-':<12} "
-                  f"最後使用={row['last_used_at'] or '從未'}")
+            print(f"帳號={row['username']:<24} 最後使用={row['last_used_at'] or '從未'}")
     elif args.command == "revoke-token":
         print("已停用。" if auth.revoke_token(args.username) else "找不到該 token。")
     elif args.command == "ingest-emg":

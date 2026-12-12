@@ -1,0 +1,29 @@
+{% macro value(number, digits, unit='') %}{{ ('%.' ~ digits ~ 'f')|format(number) ~ unit if number is not none and number == number else '--' }}{% endmacro %}
+<div class="feature-report">
+  <section class="feature-section feature-section--summary">
+    <header class="feature-section-header">
+      <div><h3>肌肉訊號前後段比較</h3></div>
+      <p>前後段 RMS、MDF、MNF；趨勢見下方曲線。<span class="sig">*</span> 表示 MDF 前後比較 p &lt; 0.01。</p>
+    </header>
+    <div class="table-responsive feature-table-wrap">
+      <table class="table table-sm feature-table">
+        <thead>
+          <tr><th>肌肉</th><th>RMS (mV)</th><th>RMS Δ</th><th>MDF (Hz)</th><th>MNF (Hz)</th></tr>
+        </thead>
+        <tbody>
+          {% for row in trends %}
+          {% set mdf = row.mdf_hz %}
+          {% set mdf_change = value(mdf.start, 1) ~ ' → ' ~ value(mdf.end, 1) %}
+          <tr>
+            <td>{{ labels[row.channel] }}</td>
+            <td>{{ value(row.rms_mv.start, 3) }} → {{ value(row.rms_mv.end, 3) }}</td>
+            <td>{{ value(row.rms_mv.percent, 0, '%') }}</td>
+            <td>{% if mdf.p_value is not none and mdf.p_value < 0.01 %}<strong>{{ mdf_change }}</strong> <span class="sig">*</span>{% else %}{{ mdf_change }}{% endif %}</td>
+            <td>{{ value(row.mnf_hz.start, 1) }} → {{ value(row.mnf_hz.end, 1) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

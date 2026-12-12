@@ -5,8 +5,6 @@ import sys
 from PySide6.QtGui import QIcon
 
 from .components import (
-    AngleAnalysisWorker,
-    AngleExportWorker,
     BaselineManager,
     BaselineRecord,
     CHANNEL_COUNT,
@@ -16,7 +14,6 @@ from .components import (
     CyclingDeviceScanWorker,
     UploadConfig,
     UploadWriter,
-    EMGAnalysisImportWorker,
     EMGPreprocessor,
     FilterSettings,
     FluentThemeManager,
@@ -134,8 +131,6 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.pedalRecorder: PedalCsvRecorder | None = None
         self.pedalOutput: Path | None = None
         self.latestPedalRecords: list[dict] = []
-        self.summaryRecords: list[dict] = []
-        self.pedalSummarySource = "current"
         self.rideSession: dict | None = None
         self.latestRideSession: dict | None = None
         self.collectedRideSession: dict | None = None
@@ -158,8 +153,6 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.countdownDeadline: float | None = None
         self.databaseTestId: str | None = None
         self.databaseLastTestId: str | None = None
-        self.databaseComparePendingPatient: str | None = None
-        self.databaseComparePendingTestId: str | None = None
         self.databaseDiscardAfterWriter: dict[UploadWriter, str] = {}
         self.databaseStartedAt: datetime | None = None
         self.activeDatabaseConfig: UploadConfig | None = None
@@ -176,13 +169,6 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.filterSettings = FilterSettings()
         self.preprocessor: EMGPreprocessor | None = None
         self.rmsExtractor: RMSFeatureExtractor | None = None
-        self.emgAnalysisImportWorker: EMGAnalysisImportWorker | None = None
-        self.angleAnalysisWorker: AngleAnalysisWorker | None = None
-        self.angleExportWorker: AngleExportWorker | None = None
-        self.angleAnalysisResult: dict | None = None
-        self.angleEmgPath: Path | None = None
-        self.anglePedalPath: Path | None = None
-        self.pendingAutoAngleAnalysis = False
         self.calibrationSession: CalibrationSession | None = None
         self.calibrationOnly = False
         self.calibrationRecording = False
@@ -209,10 +195,6 @@ class EmgCyclingWindow(SetupUiMixin, PlotUiMixin, DatabaseMixin, DevicesMixin, E
         self.connectionStateTimer.setInterval(500)
         self.connectionStateTimer.timeout.connect(self.refreshConnectionStates)
         self.connectionStateTimer.start()
-        self.analysisTimer = QTimer(self)
-        self.analysisTimer.setInterval(1000)
-        self.analysisTimer.timeout.connect(self.refreshLiveRideSummary)
-        self.analysisTimer.start()
         self.setStreaming(False)
         self.setEmgStatus("尚未連線", "idle")
         self.setTrainerConnectionState(False)

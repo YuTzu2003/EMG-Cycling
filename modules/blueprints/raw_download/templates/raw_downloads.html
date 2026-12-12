@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<title>原始資料下載</title>
+<style>
+ body{font-family:"Microsoft JhengHei",sans-serif;margin:2rem;color:#1f2a44}
+ h1{color:#1f4e79} table{border-collapse:collapse;width:100%;max-width:960px}
+ th,td{border:1px solid #c9d6e5;padding:.5rem .7rem;text-align:left}
+ th{background:#1f4e79;color:#fff} tr:nth-child(even){background:#edf2f9}
+ a.btn{background:#2e74b5;color:#fff;padding:.3rem .7rem;border-radius:4px;text-decoration:none}
+ .muted{color:#888}
+</style></head><body>
+<h1>原始資料下載</h1>
+<p class="muted">共 {{ rows|length }} 筆已入庫（ready）測試。資料來源：PostgreSQL + TimescaleDB。</p>
+<table><tr><th>#</th><th>病人</th><th>capture_id</th><th>開始時間</th><th>長度(秒)</th><th>通道</th><th>下載</th></tr>
+{% for r in rows %}
+<tr><td>{{ r.session_id }}</td><td>{{ r.patient }}</td><td>{{ r.capture_id }}</td>
+<td>{{ r.started_at }}</td><td>{{ r.test_time_sec }}</td><td>{{ r.channels }}</td>
+<td><a class="btn" href="{{ url_for('raw_download.download_emg', session_id=r.session_id) }}">EMG CSV</a></td></tr>
+{% else %}
+<tr><td colspan="7" class="muted">目前沒有已入庫的測試。</td></tr>
+{% endfor %}
+</table></body></html>
