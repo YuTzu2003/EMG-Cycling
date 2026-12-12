@@ -9,7 +9,6 @@ from .components import (
     CHANNEL_COUNT,
     CalibrationSession,
     CollectionInfoRecorder,
-    EMGAnalysisImportWorker,
     EMGPreprocessor,
     FilterSettings,
     FluentThemeManager,
@@ -382,51 +381,9 @@ class EmgMixin:
         self.baselineManager.save()
         self.updateSensorRows()
 
-    def importEmgAnalysis(self) -> None:
-        if self.emgAnalysisImportWorker is not None:
-            return
-        filename, _ = QFileDialog.getOpenFileName(self, "匯入 EMG 分析 CSV", self.pathEdit.text().strip(), "EMG CSV (*.csv)")
-        if not filename:
-            return
-        path = Path(filename)
-        baselines = {str(slot): asdict(record) for slot, record in self.baselineManager.records.items()}
-        self.pendingAutoAngleAnalysis = False
-        self.angleEmgPath = None
-        self.angleAnalysisResult = None
-        self.angleExportButton.setEnabled(False)
-        self.updateAngleFileStatus()
-        self.importEmgAnalysisButton.setEnabled(False)
-        worker = EMGAnalysisImportWorker(path, list(self.mappings), baselines, asdict(self.collectionSubject), self.filterSettings,)
-        self.emgAnalysisImportWorker = worker
-        worker.completed.connect(self.emgAnalysisImported)
-        worker.failed.connect(self.emgAnalysisImportFailed)
-        worker.finished.connect(worker.deleteLater)
-        worker.finished.connect(self.emgAnalysisImportFinished)
-        worker.start()
 
-    def emgAnalysisImported(self, session: dict, filename: str) -> None:
-        self.latestRideSession = session
-        self.angleEmgPath = Path(filename)
-        if self.anglePedalPath != pedalOutputPath(self.angleEmgPath):
-            self.anglePedalPath = None
-            if self.pedalSummarySource == "imported":
-                self.summaryRecords = []
-                self.refreshSummaryAnalysis()
-        self.updateAngleFileStatus()
-        self.angleAnalysisResult = None
-        self.angleExportButton.setEnabled(False)
-        self.collectedRideSession = None
-        self.updateAngleFileStatus()
-        self.refreshRideAnalysis()
-        self.summaryTabs.setCurrentIndex(0)
-        self.queueAngleAnalysis()
 
-    def emgAnalysisImportFailed(self, message: str) -> None:
-        QMessageBox.warning(self, "匯入 EMG 資料失敗", message)
 
-    def emgAnalysisImportFinished(self) -> None:
-        self.importEmgAnalysisButton.setEnabled(True)
-        self.emgAnalysisImportWorker = None
 
     def startCalibrationStream(self) -> None:
         host = self.hostEdit.text().strip()

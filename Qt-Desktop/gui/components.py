@@ -26,18 +26,14 @@ from pipeline.pedal.recording import PedalCsvRecorder, pedalOutputPath
 from pipeline.pedal.analysis import analyze_pedal_records, pedal_analysis_lines, pedal_summary_lines, summarize_pedal_records
 from pipeline.pedal.worker import PedalWorker
 from pipeline.pedal.fit_export import exportPedalFit
-from pipeline.pedal.csv_import import is_calibrated_angle_csv, load_pedal_csv
-from pipeline.pedal.angle_emg import (AngleSettings, _angles, analysis_summary_text, analyze_angle_emg,export_angle_emg, phase_intensities)
 from pipeline.cycling_bluetooth import CyclingDeviceScanWorker
 from pipeline.gopro import GoProCommandWorker, GoProDownloadWorker, GoProMediaListWorker, GoProResult, GoProWifiConnectWorker
 from .theme import FluentThemeManager
 from pipeline.session_analysis import (add_point, analyze, compare_rms, load_session, new_session, peak_envelope, save_session)
-from pipeline.session_compare import compare_sessions
 from pipeline.storage_db import SecondAggregator, prefixed_id
 # Model B:收集端不連資料庫，改用 HTTP 上傳到網站伺服器
 from pipeline.uploader import UploadConfig, UploadError, new_capture_id
 from pipeline.upload_worker import UploadWriter
-from pipeline.reporting import export_report
 
 COLORS = (
     "#1684d7", "#e95f54", "#7e57c2", "#00897b",
@@ -47,170 +43,10 @@ COLORS = (
 )
 MAPPING_PATH = Path(__file__).resolve().parents[1] / "sensor_mapping.json"
 
-class AngleAnalysisWorker(QThread):
-    completed = Signal(object)
-    failed = Signal(str)
-    def __init__(self, emg_path: Path, pedal_path: Path, sides: dict[str, str],
-                 settings: AngleSettings, side_source: str) -> None:
-        super().__init__()
-        self.emg_path, self.pedal_path, self.sides, self.settings = emg_path, pedal_path, sides, settings
-        self.side_source = side_source
-    def run(self) -> None:
-        try:
-            result = analyze_angle_emg(self.emg_path, self.pedal_path, self.sides, self.settings)
-            result["sync"]["side_source"] = self.side_source
-            self.completed.emit(result)
-        except Exception as exc:
-            self.failed.emit(str(exc))
-
-class AngleExportWorker(QThread):
-    completed = Signal(str)
-    failed = Signal(str)
-    def __init__(self, result: dict, directory: Path, include_raw: bool) -> None:
-        super().__init__()
-        self.result, self.directory, self.include_raw = result, directory, include_raw
-    def run(self) -> None:
-        try:
-            export_angle_emg(self.result, self.directory, self.include_raw)
-            self.completed.emit(str(self.directory))
-        except Exception as exc:
-            self.failed.emit(str(exc))
 
 
-class PolarAngleProfileWidget(QWidget):
-    """Read-only polar view of early and late EMG activation by pedal angle."""
 
-    def __init__(self, title: str, start_angles, start_values, end_angles, end_values, parent=None) -> None:
-        super().__init__(parent)
-        self.title = title
-        self.start_angles = np.asarray(start_angles, dtype=float)
-        self.start_values = np.asarray(start_values, dtype=float)
-        self.end_angles = np.asarray(end_angles, dtype=float)
-        self.end_values = np.asarray(end_values, dtype=float)
-        self.setMinimumSize(280, 280)
-        self.setAccessibleName(f"圓形踩踏角度圖：{title}")
 
-    @staticmethod
-    def _point(center: QPointF, radius: float, angle: float, value: float) -> QPointF:
-        theta = np.deg2rad(angle)
-        scale = max(0.0, min(1.0, value / 100.0))
-        return QPointF(center.x() + radius * scale * np.sin(theta),
-                       center.y() - radius * scale * np.cos(theta))
-
-    def _draw_curve(self, painter: QPainter, center: QPointF, radius: float,
-                    angles: np.ndarray, values: np.ndarray, color: str) -> None:
-        if len(angles) == 0:
-            return
-        path = QPainterPath()
-        valid_points = [self._point(center, radius, angle, value)
-                        for angle, value in zip(angles, values, strict=False)
-                        if np.isfinite(value)]
-        if len(valid_points) < 2:
-            return
-        path.moveTo(valid_points[0])
-        for point in valid_points[1:]:
-            path.lineTo(point)
-        path.lineTo(valid_points[0])
-        painter.setPen(QPen(QColor(color), 2.2))
-        painter.drawPath(path)
-
-    def paintEvent(self, _event) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        background = self.palette().color(QPalette.ColorRole.Base)
-        text = self.palette().color(QPalette.ColorRole.Text)
-        muted = self.palette().color(QPalette.ColorRole.Mid)
-        painter.fillRect(self.rect(), background)
-
-        title_rect = self.rect().adjusted(10, 8, -10, 0)
-        painter.setPen(text)
-        title_font = QFont(self.font())
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.drawText(title_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-                         self.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, title_rect.width()))
-
-        bounds = self.rect().adjusted(28, 38, -28, -30)
-        radius = max(10.0, min(bounds.width(), bounds.height()) / 2.0 - 12.0)
-        center = QPointF(bounds.center().x(), bounds.center().y())
-        painter.setPen(QPen(muted, 1))
-        for fraction, label in ((.25, "25"), (.5, "50"), (.75, "75"), (1.0, "100")):
-            painter.drawEllipse(center, radius * fraction, radius * fraction)
-            painter.drawText(QPointF(center.x() + 4, center.y() - radius * fraction + 12), label)
-        for angle in range(0, 360, 45):
-            theta = np.deg2rad(angle)
-            outer = QPointF(center.x() + radius * np.sin(theta), center.y() - radius * np.cos(theta))
-            painter.drawLine(center, outer)
-            label_point = QPointF(center.x() + (radius + 14) * np.sin(theta),
-                                  center.y() - (radius + 14) * np.cos(theta))
-            label_rect = QRectF(label_point.x() - 16, label_point.y() - 9, 32, 18)
-            painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, f"{angle}°")
-        self._draw_curve(painter, center, radius, self.start_angles, self.start_values, "#1684d7")
-        self._draw_curve(painter, center, radius, self.end_angles, self.end_values, "#d13438")
-        painter.setPen(QPen(QColor("#1684d7"), 3))
-        painter.drawLine(10, self.height() - 13, 26, self.height() - 13)
-        painter.setPen(text)
-        painter.drawText(31, self.height() - 8, "前段")
-        painter.setPen(QPen(QColor("#d13438"), 3))
-        painter.drawLine(76, self.height() - 13, 92, self.height() - 13)
-        painter.setPen(text)
-        painter.drawText(97, self.height() - 8, "後段")
-
-class EMGAnalysisImportWorker(QThread):
-    completed = Signal(object, str)
-    failed = Signal(str)
-    def __init__(self, path: Path, mappings: list[SensorMapping], baselines: dict,subject: dict, settings: FilterSettings) -> None:
-        super().__init__()
-        self.path = path
-        self.mappings = mappings
-        self.baselines = baselines
-        self.subject = subject
-        self.settings = settings
-
-    def run(self) -> None:
-        try:
-            times, columns, sample_rate = load_raw_emg_csv(self.path, limit_seconds=None)
-            channel_columns: list[tuple[int, str]] = []
-            for channel, mapping in enumerate(self.mappings):
-                header = next((name for name in columns if matchesCsvColumn(mapping, name)), None)
-                if header is not None:
-                    channel_columns.append((channel, header))
-            if not channel_columns:
-                raise ValueError("CSV does not contain a mapped EMG channel.")
-
-            session = new_session(self.subject, self.baselines, sample_rate)
-            session["filter"] = asdict(self.settings)
-            session["raw_files"] = {"emg": self.path.name}
-            session["channels"] = {
-                str(channel + 1): {"mapping_name": f"{mapping.english_name.strip()}|{mapping.abbreviation.strip()}",
-                                   "label": mapping.chinese_name,
-                                   "sensor_serial": "Imported CSV"}
-                for channel, mapping in ((channel, self.mappings[channel]) for channel, _ in channel_columns)
-            }
-            frames = np.column_stack([columns[header] for _, header in channel_columns])
-            preprocessor = EMGPreprocessor(len(channel_columns), sample_rate, self.settings)
-            extractor = RMSFeatureExtractor(len(channel_columns), sample_rate)
-            update_samples = max(1, round(sample_rate * 0.2))
-            for start in range(0, len(frames), update_samples):
-                end = min(len(frames), start + update_samples)
-                rms_values = extractor.add(preprocessor.process(frames[start:end]))
-                for compact_channel, (channel, _header) in enumerate(channel_columns):
-                    mapping = self.mappings[channel]
-                    record = self.baselines.get(str(channel + 1))
-                    mapping_name = f"{mapping.english_name.strip()}|{mapping.abbreviation.strip()}"
-                    compatible = bool(record and record.get("mapping_name") == mapping_name
-                                      and abs(float(record.get("sample_rate_hz", 0)) - sample_rate) <= 5
-                                      and record.get("filter") == asdict(self.settings))
-                    comparison = compare_rms(rms_values.get(compact_channel),
-                                             record.get("rms_mv") if record else None)
-                    if record is not None and not compatible:
-                        comparison["quality"] = "基準不相容"
-                    add_point(session, "emg", {
-                        "time_s": float(times[end - 1]), "slot": channel + 1,
-                        "rms_mv": rms_values.get(compact_channel), **comparison,})
-            self.completed.emit(session, str(self.path))
-        except (OSError, ValueError, TypeError) as exc:
-            self.failed.emit(str(exc))
 
 def baselineSettingsPath() -> Path:
     location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
@@ -514,24 +350,3 @@ class BaselineSettingsDialog(QDialog):
             QMessageBox.warning(self, "基準值格式無效", str(exc))
             return
         super().accept()
-
-
-class PedalSummaryDialog(QDialog):
-    def __init__(self, summary: dict[str, float | int | None], parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("本次騎乘摘要")
-        self.resize(480, 310)
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("本次踏板功率／踏頻資料", objectName="sectionTitle"))
-        details = QPlainTextEdit()
-        details.setReadOnly(True)
-        details.setPlainText("\n".join(pedal_summary_lines(summary)))
-        layout.addWidget(details, 1)
-        note = QLabel("左右功率由總功率與踏板回報的左右平衡估算，並非 Power Phase。", objectName="muted")
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close)
-        buttons.rejected.connect(self.reject)
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
-

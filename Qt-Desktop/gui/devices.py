@@ -1146,9 +1146,6 @@ class DevicesMixin:
             if self.infoRecorder:
                 device = self.pedalDevices.currentText().strip() or "已連線踏板"
                 self.infoRecorder.setSettings("踏板", [f"功率計裝置：{device}"])
-            self.pedalSummarySource = "current"
-            self.summaryRecords = []
-            self.currentSessionSummaryButton.setEnabled(True)
             self.appendLog(f"踏板 CSV 開始輸出：{self.pedalOutput.name}")
         except OSError as exc:
             self.pedalRecorder = None
@@ -1162,7 +1159,6 @@ class DevicesMixin:
         elapsed = recorder.close()
         self.latestPedalRecords = list(recorder.records)
         summary = summarize_pedal_records(self.latestPedalRecords)
-        self.showCurrentSessionSummary()
         self.appendLog(f"踏板 CSV 已完成：{recorder.rows} 筆資料")
         if recorder.records:
             try:
