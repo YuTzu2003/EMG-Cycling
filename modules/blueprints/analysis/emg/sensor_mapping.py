@@ -1,10 +1,14 @@
+"""感測器與肌肉、左右側的對應，並把通道代號轉成中文名稱。"""
 from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from modules.common import ROOT
+
 CHANNEL_COUNT = 16
+MAPPING_FILE = ROOT / "sensor_mapping.json"
 
 @dataclass(frozen=True)
 class SensorMapping:
@@ -12,13 +16,8 @@ class SensorMapping:
     chinese_name: str
     english_name: str
     abbreviation: str
-    def displayName(self) -> str:
-        suffix = f" ({self.abbreviation})" if self.abbreviation else ""
-        return f"{self.chinese_name} · {self.english_name}{suffix}"
 
 def defaultMappings() -> list[SensorMapping]:
-    # Physical sensor order supplied for the 16-channel lower-limb setup.
-    # This is also the fallback if sensor_mapping.json is missing or invalid.
     names = (
         ("右股內側肌", "Vastus medialis", "VM-R"),
         ("右股直肌", "Rectus femoris", "RF-R"),
@@ -39,7 +38,8 @@ def defaultMappings() -> list[SensorMapping]:
     )
     return [SensorMapping(slot, *names[slot - 1]) for slot in range(1, CHANNEL_COUNT + 1)]
 
-def loadMappings(path: Path) -> list[SensorMapping]:
+def loadMappings(path: Path = MAPPING_FILE) -> list[SensorMapping]:
+    """讀取 sensor_mapping.json；檔案不存在或內容錯誤時使用預設對應。"""
     if not path.is_file():
         return defaultMappings()
     try:
@@ -61,53 +61,27 @@ def loadMappings(path: Path) -> list[SensorMapping]:
     return [by_slot[slot] for slot in range(1, CHANNEL_COUNT + 1)]
 
 
+def _csvColumnName(mapping: SensorMapping) -> str:
+    """網站匯出與收集端共用的欄名格式：肌肉英文名加左右側。"""
+    name = mapping.english_name.strip() or mapping.chinese_name.strip() or "Unassigned"
+    return "_".join(name.split()) + _sideSuffix(mapping)
 
+def _sideSuffix(mapping: SensorMapping) -> str:
+    side = mapping.abbreviation.upper().rsplit("-", 1)[-1]
+    return f"_{side}" if side in {"L", "R"} else ""
 
-def projectMappingPath() -> Path:
-    return Path(__file__).resolve().parents[2] / "sensor_mapping.json"
-
-
-def _analysisOutputPath(emgPath: Path) -> Path:
-    """Return the analysis JSON paired with an uploaded EMG recording."""
-    marker = "_EMG_"
-    if marker in emgPath.stem:
-        filename = emgPath.stem.replace(marker, "_Analysis_", 1)
-        return emgPath.with_name(filename + ".json")
-    return emgPath.with_name(f"{emgPath.stem}_Analysis.json")
-
-
-
-
-
-def csvColumnNames(mappings: list[SensorMapping]) -> list[str]:
-    columns = []
-    for mapping in mappings:
-        name = mapping.english_name.strip() or mapping.chinese_name.strip() or "Unassigned"
-        suffix = mapping.abbreviation.upper().rsplit("-", 1)[-1]
-        side = f"_{suffix}" if suffix in {"L", "R"} else ""
-        columns.append(f"{'_'.join(name.split())}{side}")
-    return columns
 
 def matchesCsvColumn(mapping: SensorMapping, column: str) -> bool:
-    english = mapping.english_name.strip()
-    suffix = mapping.abbreviation.upper().rsplit("-", 1)[-1]
-    side = f"_{suffix}" if suffix in {"L", "R"} else ""
-    # The canonical name is muscle plus side, so CSV imports are independent
-    # of which Delsys sensor slot recorded that muscle.  The remaining forms
-    # keep historical exports importable.
-    candidates = {
-        csvColumnNames([mapping])[0],
-        f"S{mapping.slot:02d}_{english}{side}",
-        f"S{mapping.slot:02d}_{english}",
-        english,
-        mapping.abbreviation.strip(),
-    }
+    """欄名以「肌肉＋側別」比對，不綁感測器編號；同時相容舊版匯出的欄名。"""
+    english, side = mapping.english_name.strip(), _sideSuffix(mapping)
+    candidates = {_csvColumnName(mapping), f"S{mapping.slot:02d}_{english}{side}",
+                  f"S{mapping.slot:02d}_{english}", english, mapping.abbreviation.strip()}
     return column.strip().casefold() in {candidate.casefold() for candidate in candidates if candidate}
 
 
 def chineseChannelName(column: str, mappings: list[SensorMapping],
                        saved: dict | None = None, fallback: str = "未設定肌肉名稱") -> str:
-    """Use the recorded mapping first, then resolve known CSV names to Chinese."""
+    """依錄製時的對應、已儲存名稱、欄位名稱的順序決定中文名稱。"""
     saved = saved or {}
     identity = str(saved.get("mapping_name") or "").strip()
     label = str(saved.get("label") or "").strip()
@@ -145,35 +119,23 @@ def chineseChannelName(column: str, mappings: list[SensorMapping],
     return fallback
 
 
-def recordingChannelSides(emg_path: Path, columns: list[str], mappings: list[SensorMapping],
-                          saved_channels: dict | None = None) -> tuple[dict[str, str], str]:
-    saved: dict = saved_channels if saved_channels is not None else {}
-    if saved_channels is None:
-        for companion in (_analysisOutputPath(emg_path), emg_path.with_suffix(".analysis.json")):
-            try:
-                document = json.loads(companion.read_text(encoding="utf-8"))
-                if document.get("raw_files", {}).get("emg") == emg_path.name:
-                    saved = document.get("channels", {})
-                    break
-            except (OSError, ValueError, TypeError):
-                continue
+def recordingChannelSides(columns: list[str], mappings: list[SensorMapping], saved: dict) -> dict[str, str]:
+    """判斷每個 CSV 欄位的左右側：錄製時對應優先，其次欄名，最後目前設定。"""
+    def side_of(abbreviation: str) -> str:
+        return abbreviation.upper().rsplit("-", 1)[-1] if "-" in abbreviation else ""
+
     sides: dict[str, str] = {}
-    sources = set()
     for column in columns:
-        match = re.match(r"^S(\d+)_", column, flags=re.IGNORECASE)
-        slot = str(int(match.group(1))) if match else None
-        record = saved.get(slot, {}) if slot else {}
-        abbreviation = str(record.get("mapping_name", "")).rsplit("|", 1)[-1].upper()
-        recorded_side = abbreviation.rsplit("-", 1)[-1] if "-" in abbreviation else ""
-        header_match = re.search(r"_([RL])$", column, flags=re.IGNORECASE)
-        header_side = header_match.group(1).upper() if header_match else ""
-        if recorded_side in {"L", "R"} and header_side in {"L", "R"} and recorded_side != header_side:
+        slot = re.match(r"^S(\d+)_", column, flags=re.IGNORECASE)
+        record = saved.get(str(int(slot.group(1))), {}) if slot else {}
+        recorded = side_of(str(record.get("mapping_name", "")).rsplit("|", 1)[-1])
+        suffix = re.search(r"_([RL])$", column, flags=re.IGNORECASE)
+        header = suffix.group(1).upper() if suffix else ""
+        if recorded in {"L", "R"} and header and recorded != header:
             raise ValueError(f"{column} 的 CSV 側別與錄製時對應不一致。")
         mapping = next((item for item in mappings if matchesCsvColumn(item, column)), None)
-        mapped = mapping.abbreviation.upper().rsplit("-", 1)[-1] if mapping and "-" in mapping.abbreviation else ""
-        for value, source in ((recorded_side, "錄製時對應"), (header_side, "CSV 欄名"), (mapped, "目前設定")):
-            if value in {"L", "R"}:
-                sides[column] = value
-                sources.add(source)
+        for side in (recorded, header, side_of(mapping.abbreviation) if mapping else ""):
+            if side in {"L", "R"}:
+                sides[column] = side
                 break
-    return sides, "、".join(sorted(sources)) if sources else "無側別資料"
+    return sides

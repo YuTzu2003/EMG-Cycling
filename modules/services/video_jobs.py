@@ -1,4 +1,4 @@
-"""Bounded video analysis queue for the single Waitress process."""
+"""影片背景作業佇列：同一筆測試一次只處理一件，狀態保存在記憶體。"""
 from __future__ import annotations
 
 import logging
@@ -33,15 +33,16 @@ class Job:
     id: str = field(default_factory=lambda: uuid4().hex)
     state: str = "queued"
     stage: str = "queued"
+    progress: int = 0
     error: str | None = None
     finished_at: float | None = None
 
     def snapshot(self):
-        return {"id": self.id, "state": self.state, "stage": self.stage, "error": self.error}
+        return {"id": self.id, "state": self.state, "stage": self.stage, "progress": self.progress, "error": self.error}
 
 
 def claim(session_id):
-    """Reserve a test while a write or background transcode is in flight."""
+    """占用這筆測試，回傳釋放函式；已被占用時丟出 BusyError。"""
     token = object()
     with _lock:
         if session_id in _busy:
@@ -57,6 +58,7 @@ def claim(session_id):
 
 @contextmanager
 def edit(session_id):
+    """修改測試資料期間占用該測試，避免與影片作業互相覆蓋。"""
     release = claim(session_id)
     try:
         yield
@@ -72,6 +74,7 @@ def _prune_finished():
 
 
 def enqueue(session_id, kind, parameters, work):
+    """送出作業；相同作業已在執行時回傳現有的那一件。"""
     global _executor
     with _lock:
         _prune_finished()
@@ -98,9 +101,14 @@ def enqueue(session_id, kind, parameters, work):
 
 
 def _run(job, work):
-    def stage(value):
+    def stage(value, fraction=None):
         with _lock:
             job.stage = value
+            start, span = {"pose": (0, 65), "render": (65, 25), "transcode": (90, 0), "emg": (95, 0)}.get(value, (0, 0))
+            if fraction is not None:
+                job.progress = max(job.progress, min(99, int(start + span * max(0, min(1, fraction)))))
+            else:
+                job.progress = max(job.progress, start)
 
     with _lock:
         job.state = "running"
@@ -116,6 +124,8 @@ def _run(job, work):
         with _lock:
             job.error = error
             job.state = "error" if error else "done"
+            if not error:
+                job.progress = 100
             job.finished_at = time.monotonic()
             del _busy[job.session_id]
 

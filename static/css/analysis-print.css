@@ -1,3 +1,4 @@
+/* 列印報告：A4 橫式分頁，隱藏網站導覽與操作元件 */
 @page {
   size: A4 landscape;
   margin: 10mm;
@@ -42,9 +43,7 @@ body>.site-footer,
   display: block !important;
 }
 
-.report-section .table-responsive,
-.report-section .angle-table,
-.report-section .angle-chart-scroll {
+.report-section .table-responsive {
   max-height: none;
   overflow: visible;
 }
@@ -103,7 +102,6 @@ body>.site-footer,
   grid-template-columns: 1fr;
 }
 
-.report-section .row>.col-lg-6,
 .report-section .emg-chart-row>.col-xl-6 {
   width: 50%;
 }
@@ -135,7 +133,6 @@ body>.site-footer,
 }
 
 @media print {
-
   html,
   body {
     background: white;

@@ -59,15 +59,55 @@
       </div>
       <p class="account-key-hint">{{ '之後登入此頁面，仍可複製相同的完整金鑰。' if account.token_recoverable else ('重發金鑰後即可隨時複製。' if
         account.token_active else '建立金鑰後即可複製。') }}</p>
-      {% if issued_key %}<div class="account-issued-key" id="account-issued-key"><strong>金鑰已建立，可複製保存。</strong>
-        <div class="user-key-field"><input class="form-control" id="issued-account-key" type="text"
-            value="{{ issued_key }}" readonly aria-label="完整 API 金鑰"><button type="button" class="btn btn-dark"
-            id="copy-account-key">複製完整金鑰</button></div>
-        <p id="account-copy-status" role="status"></p>
-      </div>{% endif %}
     </section>
+  </div>
+</div>
+{# 剛建立金鑰時自動開啟；瀏覽器不允許自動複製時，也用同一個視窗讓使用者手動選取。 #}
+<div class="modal fade" id="account-key-modal" tabindex="-1" aria-labelledby="account-key-title" aria-hidden="true" {% if
+  issued_key %}data-auto-open{% endif %}>
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="account-key-title">{{ 'API 金鑰已建立' if issued_key else '複製完整金鑰' }}</h2><button
+          class="btn-close" type="button" data-bs-dismiss="modal" aria-label="關閉"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="issued-account-key">{{ '金鑰已建立，可複製保存。' if issued_key else '請選取金鑰後按 Ctrl+C 複製。' }}</label>
+        <input class="form-control" id="issued-account-key" type="text" value="{{ issued_key or '' }}" readonly
+          aria-label="完整 API 金鑰" onfocus="this.select()">
+      </div>
+      <div class="modal-footer">{% if issued_key %}<button type="button" class="btn btn-dark"
+          data-copy="{{ issued_key }}">複製完整金鑰</button>{% endif %}<button class="btn btn-secondary" type="button"
+          data-bs-dismiss="modal">完成</button></div>
+    </div>
   </div>
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/account.js', v='20261203-key-dialog') }}" defer></script>{% endblock %}
+{% if account.token_recoverable %}
+<script>
+  // 完整金鑰不放在頁面內容裡，按下複製時才向伺服器取得。
+  document.getElementById('account-copy-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await fetch(form.action, { method: 'POST', body: new FormData(form), cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '無法取得金鑰。');
+      if (await App.copyText(data.token)) {
+        App.notify('已複製完整金鑰。', 'success');
+      } else {
+        document.getElementById('issued-account-key').value = data.token;
+        bootstrap.Modal.getOrCreateInstance('#account-key-modal').show();
+      }
+    } catch (error) {
+      App.notify(error.message || '無法取得金鑰。', 'danger');
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+{% endif %}
+{% endblock %}

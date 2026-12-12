@@ -7,12 +7,12 @@
   <title>{% block title %}復健騎乘肌電分析{% endblock %}{% if self.title()|trim != '復健騎乘肌電分析' %}｜復健騎乘肌電分析{% endif %}</title>
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css', v='20261211-pedal-table-text-size') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css', v='20261212-video-progress') }}" rel="stylesheet">
   {% if request.blueprint == 'analysis' %}
-  <link href="{{ url_for('static', filename='css/analysis.css', v='20261212-muscle-names') }}" rel="stylesheet">{% endif %}
-  <link href="{{ url_for('static', filename='css/workspace.css', v='20261206-card-text') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/analysis.css', v='20261212-shared') }}" rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/workspace.css', v='20261212-shared') }}" rel="stylesheet">
   {% if request.endpoint == 'analysis.compare' %}
-  <link href="{{ url_for('static', filename='css/compare.css', v='20261203-compare-width') }}" rel="stylesheet">{% endif
+  <link href="{{ url_for('static', filename='css/compare.css', v='20261212-shared') }}" rel="stylesheet">{% endif
   %}
 </head>
 
@@ -73,18 +73,19 @@
     id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
   <script id="app-notifications"
     type="application/json">{{ get_flashed_messages(with_categories=true)|tojson }}</script>
-  <footer class="app-container site-footer">&copy; <span id="year"></span> 臺大醫院雲林分院斗六院區 & 國立虎尾科技大學人工智慧暨巨量資料實驗室</footer>
-  <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
+  <footer class="app-container site-footer">&copy; {{ current_year }} 臺大醫院雲林分院斗六院區 & 國立虎尾科技大學人工智慧暨巨量資料實驗室</footer>
   <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/app-notifications.js', v='20261204-bfcache-reload') }}"></script>
-  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261212-muscle-labels') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='20261212-shared') }}"></script>
+  <script src="{{ url_for('static', filename='js/video-job-progress.js', v='1') }}"></script>
   {% if request.blueprint == 'analysis' %}
-  <script src="{{ url_for('static', filename='js/analysis-page.js', v='20261212-rms-original') }}"></script>{% endif %}
+  <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261212-shared2') }}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
   {% if request.blueprint == 'analysis' and record is defined and request.endpoint != 'analysis.print_report' %}
   {% include 'pdf_export_modal.html' %}
-  <script src="{{ url_for('static', filename='js/pdf-export.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/pdf-export.js', v='20261212-shared') }}"></script>
   {% endif %}
   </body>
 

@@ -1,20 +1,4 @@
-"""Burn the tracked leg's skeleton, a crank dial and an English HUD into a video.
-
-Replaces the browser's live canvas overlay (``static/js/video-joint-angles.js``):
-instead of drawing the skeleton on top of the player every frame, we render a
-real video file once, store it with the session and play that. Only the
-analysed range (second BDC onward, ``source_start_s``..``source_end_s``) is
-rendered, so the output doubles as the bounded analysis clip.
-
-Design choices (see the session plan):
-- Only the selected patient's one leg (hip-knee-ankle) is drawn, reusing the
-  keypoints the pose pass already produced in ``result["rows"]`` — no second
-  YOLO pass, and no other people in frame are annotated.
-- The crank angle comes from ``cycle_emg.cycle_angles`` so the burned dial reads
-  exactly the same angle the per-cycle EMG analysis uses.
-- All text is English and drawn with the app's system UI sans-serif font through
-  Pillow; the crank angle uses "deg" so the label stays portable.
-"""
+"""產生骨架影片：在分析區間的原片上疊加骨架、曲柄角度盤與膝角資訊。"""
 from __future__ import annotations
 
 import logging
@@ -29,16 +13,14 @@ from .cycle_emg import cycle_angles
 
 logger = logging.getLogger(__name__)
 
-# BGR colours (OpenCV order).
-_SKELETON = (90, 230, 120)      # green-cyan limb segments and joints
+_SKELETON = (90, 230, 120)
 _DIAL_RING = (210, 210, 210)
-_DIAL_NEEDLE = (0, 209, 255)    # #ffd100
-_PANEL = (40, 23, 15)           # dark slate, blended translucent
+_DIAL_NEEDLE = (0, 209, 255)
+_PANEL = (40, 23, 15)
 _TEXT = (255, 255, 255)
 
 
 def _nearest_index(times: np.ndarray, value: float) -> int:
-    """Index of the row whose time is closest to ``value`` (times are sorted)."""
     pos = int(np.searchsorted(times, value))
     if pos <= 0:
         return 0
@@ -48,7 +30,6 @@ def _nearest_index(times: np.ndarray, value: float) -> int:
 
 
 def _system_font(size: int):
-    """Load the app's first system UI font, with portable sans-serif fallbacks."""
     from PIL import ImageFont
 
     candidates = (
@@ -61,25 +42,27 @@ def _system_font(size: int):
     return ImageFont.truetype(str(path), size) if path else ImageFont.load_default(size=size)
 
 
-def _draw_text(frame: np.ndarray, text: str, x: int, y: int, font) -> None:
-    """Draw system-font text into a small frame crop and preserve OpenCV BGR."""
+def _draw_text(frame: np.ndarray, text: str, x: int, y: int, font,
+               *, fill=_TEXT, stroke_width: int = 0) -> None:
+    """以 Pillow 繪製文字（OpenCV 內建字型不支援 ° 等符號），只轉換文字所在區塊。"""
     import cv2
     from PIL import Image, ImageDraw
 
     left, top, right, bottom = font.getbbox(text)
     width, height = max(1, right - left), max(1, bottom - top)
     frame_height, frame_width = frame.shape[:2]
-    x0, y0 = max(0, x), max(0, y)
-    x1, y1 = min(frame_width, x + width), min(frame_height, y + height)
+    x0, y0 = max(0, x - stroke_width), max(0, y - stroke_width)
+    x1 = min(frame_width, x + width + stroke_width)
+    y1 = min(frame_height, y + height + stroke_width)
     if x1 <= x0 or y1 <= y0:
         return
     crop = Image.fromarray(cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2RGB))
-    ImageDraw.Draw(crop).text((x - x0 - left, y - y0 - top), text, font=font, fill=_TEXT)
+    ImageDraw.Draw(crop).text((x - x0 - left, y - y0 - top), text, font=font,
+                              fill=fill, stroke_width=stroke_width, stroke_fill=(0, 0, 0))
     frame[y0:y1, x0:x1] = cv2.cvtColor(np.asarray(crop), cv2.COLOR_RGB2BGR)
 
 
 def _crank_angle(time: float, cycles: list, crank: dict | None) -> tuple[int, float | None]:
-    """(cycle index, crank angle deg) for a clip time, or (-1, None) between cycles."""
     for index, bounds in enumerate(cycles):
         start, end = float(bounds[0]), float(bounds[1])
         if start <= time < end:
@@ -88,8 +71,8 @@ def _crank_angle(time: float, cycles: list, crank: dict | None) -> tuple[int, fl
     return -1, None
 
 
-def _panel(frame: np.ndarray, x: int, y: int, w: int, h: int, radius: int = 8) -> None:
-    """Blend a translucent rounded dark panel onto the frame in place."""
+def _panel(frame: np.ndarray, x: int, y: int, w: int, h: int, radius: int = 8,
+           opacity: float = 0.65) -> None:
     x, y = max(0, x), max(0, y)
     x2, y2 = min(frame.shape[1], x + w), min(frame.shape[0], y + h)
     if x2 <= x or y2 <= y:
@@ -97,15 +80,11 @@ def _panel(frame: np.ndarray, x: int, y: int, w: int, h: int, radius: int = 8) -
     region = frame[y:y2, x:x2]
     tint = np.empty_like(region)
     tint[:] = _PANEL
-    frame[y:y2, x:x2] = (region * 0.35 + tint * 0.65).astype(np.uint8)
+    frame[y:y2, x:x2] = (region * (1 - opacity) + tint * opacity).astype(np.uint8)
 
 
-def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> Path:
-    """Render the skeleton clip for ``result`` and return the browser-playable file.
-
-    Raises ``ValueError``/``OSError`` on unreadable input; the caller keeps the
-    analysis even if this fails.
-    """
+def render_skeleton_video(source_video: Path, result: dict, out_path: Path, progress=None) -> Path:
+    """逐格疊圖輸出暫存檔，再轉成瀏覽器可播放的 MP4。"""
     import cv2
 
     rows = result.get("rows") or []
@@ -117,7 +96,6 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
     start_s = float(result.get("source_start_s") or 0.0)
     end_s = float(result.get("source_end_s") or 0.0)
 
-    # Rows carry clip-relative times (bounded_cycle_data); map a clip time to a row.
     row_times = np.array([float(row[0]) for row in rows], float)
 
     cap = cv2.VideoCapture(str(source_video))
@@ -138,7 +116,7 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
         raise OSError("無法建立骨架影片的輸出檔。")
 
     scale = max(0.5, height / 900)
-    hud_font = _system_font(max(12, round(28 * scale * 0.62)))
+    hud_font = _system_font(max(18, round(28 * scale)))
     dial_font = _system_font(max(12, round(28 * scale * 0.6)))
     line_w = max(2, round(height / 240))
     dot_r = max(3, round(height / 150))
@@ -150,6 +128,8 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
                 break
             frame_index += 1
             t = frame_index / fps
+            if progress and frame_index % max(1, round(fps)) == 0:
+                progress('render', max(0, min(1, (t - start_s) / max(end_s - start_s, 0.001))))
             if t < start_s - 1e-6:
                 continue
             if t > end_s + 1e-6:
@@ -194,6 +174,8 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
         cap.release()
 
     try:
+        if progress:
+            progress('transcode')
         video_transcode.make_web_playable(raw_path, out_path)
     finally:
         raw_path.unlink(missing_ok=True)
@@ -202,7 +184,7 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path) -> P
 
 
 def _draw_dial(frame, ankle, crank_deg, scale, font) -> None:
-    """Small crank dial near the ankle: 0 deg points up, turning clockwise."""
+    """在腳踝旁畫出曲柄角度盤，超出畫面時自動換邊。"""
     import cv2
 
     radius = max(14, round(28 * scale))
@@ -224,27 +206,27 @@ def _draw_dial(frame, ankle, crank_deg, scale, font) -> None:
     _panel(frame, x, y, w, h)
     cx, cy = x + pad + radius, y + h // 2
     cv2.circle(frame, (cx, cy), radius, _DIAL_RING, max(1, round(scale)), cv2.LINE_AA)
-    theta = math.radians(crank_deg - 90)            # 0 deg up, clockwise
+    theta = math.radians(crank_deg - 90)
     tip = (int(cx + radius * math.cos(theta)), int(cy + radius * math.sin(theta)))
     cv2.line(frame, (cx, cy), tip, _DIAL_NEEDLE, max(2, round(scale * 2)), cv2.LINE_AA)
     _draw_text(frame, text, cx + radius + pad, cy - th // 2, font)
 
 
 def _draw_hud(frame, lines, font) -> None:
-    """Top-right panel with the cycle/crank and knee-flexion readout."""
-    pad = max(6, round(font.size * 0.35))
+    """在右上角列出圈數、膝彎曲角度與曲柄角度。"""
+    pad = max(12, round(font.size * 0.9))
     sizes = [font.getbbox(line) for line in lines]
     widths = [bounds[2] - bounds[0] for bounds in sizes]
     heights = [bounds[3] - bounds[1] for bounds in sizes]
     tw = max(widths)
-    th = max(heights)
-    gap = round(th * 1.7)
-    w = tw + pad * 2
-    h = pad * 2 + sum(heights) + gap * (len(lines) - 1)
-    x = frame.shape[1] - w - pad
-    y = pad
-    _panel(frame, x, y, w, h)
-    line_y = y + pad
-    for index, line in enumerate(lines):
-        _draw_text(frame, line, x + pad, line_y, font)
-        line_y += heights[index] + gap
+    line_pad = max(2, round(font.size * 0.12))
+    gap = 2 * line_pad + max(2, round(font.size * 0.16))
+    x = max(pad, frame.shape[1] - tw - pad)
+    line_y = pad
+    line_height = max(heights)
+    for line in lines:
+        _panel(frame, x - line_pad, line_y - line_pad,
+               tw + 2 * line_pad, line_height + 2 * line_pad, opacity=0.3)
+        _draw_text(frame, line, x, line_y, font, fill=_TEXT,
+                   stroke_width=max(1, round(font.size / 24)))
+        line_y += line_height + gap

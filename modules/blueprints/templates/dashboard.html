@@ -111,4 +111,20 @@
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>{% endblock %}
+{% if sessions %}
+<script>
+  (() => {
+    const items = [...document.querySelectorAll('#recent-record-list .dashboard-record-card')];
+    const source = document.getElementById('recent-source');
+    App.filterList({
+      input: document.getElementById('recent-search'), select: source, items,
+      matches: card => !source.value || card.dataset.source === source.value,
+      onChange: visible => {
+        document.getElementById('recent-count').textContent = `顯示 ${visible.length} / ${items.length} 筆`;
+        document.getElementById('recent-filter-empty').hidden = visible.length > 0;
+      },
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

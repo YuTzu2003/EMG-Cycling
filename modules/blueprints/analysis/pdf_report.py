@@ -1,3 +1,4 @@
+"""以 matplotlib 產生整份測試的 PDF 報告（不需要瀏覽器）。"""
 from __future__ import annotations
 import io
 import math
@@ -45,6 +46,7 @@ def _page(title: str, font: FontProperties, *, landscape: bool = True) -> Figure
 
 
 def _lines(pdf: PdfPages, title: str, lines: list[str], font: FontProperties) -> None:
+    """把文字自動換行並分頁。"""
     wrapped = []
     for line in lines:
         wrapped.extend(textwrap.wrap(_text(line), width=55, break_long_words=True) or [''])
@@ -59,6 +61,7 @@ def _lines(pdf: PdfPages, title: str, lines: list[str], font: FontProperties) ->
 
 def _table(pdf: PdfPages, title: str, headers: list[str], rows: list[tuple], font: FontProperties,
            *, widths: list[float] | None = None, per_page: int = 17) -> None:
+    """把表格依每頁列數分頁輸出。"""
     if not rows:
         _lines(pdf, title, ['沒有可列出的資料。'], font)
         return
@@ -83,6 +86,7 @@ def _table(pdf: PdfPages, title: str, headers: list[str], rows: list[tuple], fon
 
 def _plot_pages(pdf: PdfPages, title: str, series: list[tuple[str, list[tuple[float, float]], str]],
                 font: FontProperties, *, unit: str = '') -> None:
+    """每頁四張折線圖，每條最多約 1000 點。"""
     if not series:
         return
     for start in range(0, len(series), 4):
@@ -115,7 +119,7 @@ def _points(rows: list[dict], key: str) -> list[tuple[float, float]]:
 
 
 def _video_phase_figures(pdf: PdfPages, profiles: list[dict], font: FontProperties) -> None:
-    """Heatmap and polar figures use the pedal angle on each muscle's side."""
+    """影片踩踏角度的熱圖，以及各肌肉前後段的圓形圖。"""
     all_rows = [row for row in profiles if row.get('phase') == 'all']
     channels = sorted({row.get('channel') for row in all_rows if row.get('channel')})
     if not channels:
@@ -162,7 +166,6 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
                       pedal_performance=None, files: list[dict] | None = None,
                       angle_error: str | None = None,
                       video_cycle_report: dict | None = None) -> bytes:
-    """Create one PDF containing the available EMG, pedal, trainer and angle results."""
     font = _font()
     output = io.BytesIO()
     channels = document.get('channels') or {}

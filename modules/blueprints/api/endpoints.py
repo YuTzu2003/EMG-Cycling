@@ -1,46 +1,36 @@
+"""提供收集端程式使用的 API：受測者、基準值與 CSV 上傳，以 API 金鑰驗證。"""
 from __future__ import annotations
 
-import csv
 import json
 import re
 from pathlib import Path
 
 from flask import Blueprint, g, jsonify, request
 
-from modules.blueprints.analysis.emg.importers import attach_pedal_csv, import_emg_csv
-from modules.blueprints.analysis.emg.sensor_mapping import loadMappings
-from modules.blueprints.analysis.emg.session_analysis import add_point, new_session
+from modules.blueprints.analysis.emg.importers import build_recording, selected_uploads
+from modules.common import format_local_time
 from modules.services import auth, pg
-from modules.services.file_storage import temporary_files
-from modules.services.normalized_sessions import format_local_datetime_seconds, save as _save
+from modules.services.normalized_sessions import save
+from modules.services.patients import get_patient, list_patients
 
 api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
-ROOT = Path(__file__).resolve().parents[3]
-KINDS = ("emg", "pedal", "trainer", "angle")
 
 
 @api_bp.get("/ping")
 @auth.token_required
 def ping():
-    actor = getattr(g, "api_actor", {}) or {}
-    return jsonify({"ok": True, "device": actor.get("label"), "user": actor.get("username")})
+    return jsonify({"ok": True, "device": g.api_actor["label"], "user": g.api_actor["username"]})
 
 
 @api_bp.get("/patients")
 @auth.token_required
 def patients():
-    """收集端取得病人清單（取代 Qt 直連資料庫撈 Patients 表）。"""
-    with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT patient_id, name, sex, notes FROM patient ORDER BY name, patient_id"
-        )
-        rows = [{"patient_code": r[0], "name": r[1], "gender": r[2], "notes": r[3]}
-                for r in cur.fetchall()]
+    rows = [{"patient_code": item["patient_id"], "name": item["name"],
+             "gender": item["gender"], "notes": item["notes"]} for item in list_patients()]
     return jsonify({"ok": True, "patients": rows, "count": len(rows)})
 
 
 def _filter_dict(filter_version):
-    """``session.filter_version``（正規化 JSON）→ dict，供收集端做相容性比對。"""
     if not filter_version:
         return None
     try:
@@ -51,11 +41,6 @@ def _filter_dict(filter_version):
 
 
 def _incoming_baselines(raw: str | None) -> dict:
-    """收集端隨上傳帶來的基準值（``{slot: BaselineRecord}`` 的 JSON）。
-
-    這些值讓伺服器能算出偏離百分比與警示色（原本 Qt 自己算、寫進 SQL Server），
-    並存進 ``session_baseline`` 供下次「從伺服器取得基準」使用。
-    """
     if not (raw or "").strip():
         return {}
     try:
@@ -79,7 +64,7 @@ def _incoming_baselines(raw: str | None) -> dict:
         except (TypeError, ValueError):
             raise ValueError(f"baselines[{slot}] 的 rms_mv 不是數字。") from None
         if not (rms_mv > 1e-9) or rms_mv != rms_mv:
-            continue                                    # 無效基準直接忽略，不讓它進資料庫
+            continue
         filters = record.get("filter")
         cleaned[str(slot_no)] = {
             "rms_mv": rms_mv,
@@ -99,7 +84,6 @@ def _incoming_baselines(raw: str | None) -> dict:
 
 
 def _baseline_metadata(sample_rate_hz, filter_version, sids):
-    """量測設定三件組；缺任何一項就回 None（收集端會改走「人工確認」路徑）。"""
     filters = _filter_dict(filter_version)
     if not sample_rate_hz or not filters or not sids:
         return None
@@ -109,7 +93,6 @@ def _baseline_metadata(sample_rate_hz, filter_version, sids):
 @api_bp.get("/baselines")
 @auth.token_required
 def baseline_sessions():
-    """某病人歷次「有基準值」的測試清單，給收集端挑一筆套用。"""
     patient_code = (request.args.get("patient_code") or "").strip()
     if not patient_code:
         return jsonify({"ok": False, "error": "缺少 patient_code。"}), 400
@@ -118,13 +101,9 @@ def baseline_sessions():
     except (TypeError, ValueError):
         limit = 20
 
+    if get_patient(patient_code) is None:
+        return jsonify({"ok": False, "error": f"找不到病人 {patient_code}。"}), 404
     with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT patient_id FROM patient WHERE patient_id = %s", (patient_code,))
-        row = cur.fetchone()
-        if row is None:
-            return jsonify({"ok": False, "error": f"找不到病人 {patient_code}。"}), 404
-        patient_pk = row[0]
-
         cur.execute(
             """SELECT s.session_id, s.capture_id, s.created_at,
                       coalesce(max(b.sample_rate_hz), s.sample_rate_hz) AS sample_rate_hz,
@@ -141,7 +120,7 @@ def baseline_sessions():
                         s.filter_version, s.action_type
                ORDER BY s.created_at DESC
                LIMIT %s""",
-            (patient_pk, limit),
+            (patient_code, limit),
         )
         sessions = cur.fetchall()
         if not sessions:
@@ -169,7 +148,7 @@ def baseline_sessions():
         protocol = (protocols or "").strip(" /") or (action_type or "")
         payload.append({
             "test_id": capture_id,
-            "created_at": format_local_datetime_seconds(created_at),
+            "created_at": format_local_time(created_at),
             "action_type": protocol,
             "muscle_count": int(muscle_count),
             "metadata": _baseline_metadata(sample_rate_hz, filter_version,
@@ -181,7 +160,6 @@ def baseline_sessions():
 @api_bp.get("/baselines/<path:capture_id>")
 @auth.token_required
 def baseline_rows(capture_id: str):
-    """某次測試的逐肌肉基準值（``muscle_name`` 為 ``english|abbrev``）。"""
     capture_id = (capture_id or "").strip()
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -224,60 +202,42 @@ def baseline_rows(capture_id: str):
         "protocol": action_type or "",
         "sensor_serial": serial or "",
         "method": method or "",
-        # 基線自己的量測設定（可能與本次 session 不同，例如沿用前次基準）
         "sample_rate_hz": float(row_rate) if row_rate else None,
         "filter": _filter_dict(row_filter),
     } for (channel_no, muscle_name, base_rms, quality, action_type, serial, method,
            row_rate, row_filter) in rows]
 
-    # 量測設定以基線列為優先；基線列沒有才退回 session 層
     rate = next((item["sample_rate_hz"] for item in payload if item["sample_rate_hz"]), None)
     filters = next((item["filter"] for item in payload if item["filter"]), None)
-    # SID 以基線自己記的為優先（session_channel 對上傳檔只會是 "Imported CSV"）
     serials = {str(item["slot"]): item["sensor_serial"] for item in payload if item["sensor_serial"]}
     metadata = _baseline_metadata(rate or sample_rate_hz,
                                   json.dumps(filters, sort_keys=True, ensure_ascii=False)
                                   if filters else filter_version,
                                   serials or sids)
     return jsonify({"ok": True, "test_id": capture_id,
-                    "created_at": format_local_datetime_seconds(created_at),
+                    "created_at": format_local_time(created_at),
                     "metadata": metadata, "rows": payload, "count": len(payload)})
-
-
-def _lookup_patient(patient_code: str):
-    with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT patient_id, name, sex FROM patient WHERE patient_id = %s",
-            (patient_code,),
-        )
-        row = cur.fetchone()
-    return {"patient_id": row[0], "name": row[1], "gender": row[2]} if row else None
-
-
-def _existing_capture(capture_id: str):
-    with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT capture_id, state FROM session WHERE capture_id = %s", (capture_id,))
-        return cur.fetchone()
 
 
 @api_bp.post("/uploads")
 @auth.token_required
 def upload():
+    """接收一次測試的 CSV 與基準值並入庫；相同 capture_id 重複上傳時直接回傳既有測試。"""
     patient_code = (request.form.get("patient_code") or "").strip()
     capture_id = (request.form.get("capture_id") or "").strip() or None
     if not patient_code:
         return jsonify({"ok": False, "error": "缺少 patient_code。"}), 400
-    # capture_id 會成為受控目錄名稱，只收安全字元
     if capture_id and not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", capture_id):
         return jsonify({"ok": False, "error": "capture_id 只能用英數字與 . _ -（最多 120 字）。"}), 400
 
-    patient = _lookup_patient(patient_code)
+    patient = get_patient(patient_code)
     if patient is None:
         return jsonify({"ok": False, "error": f"找不到病人 {patient_code}，請先在網站建立。"}), 404
 
-    # 冪等：同一個 capture_id 已上傳過就直接回報，不重複入庫
     if capture_id:
-        existing = _existing_capture(capture_id)
+        with pg.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT capture_id, state FROM session WHERE capture_id = %s", (capture_id,))
+            existing = cur.fetchone()
         if existing:
             return jsonify({"ok": True, "status": "exists", "capture_id": existing[0],
                             "state": existing[1]}), 200
@@ -288,8 +248,7 @@ def upload():
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
-    uploads = {kind: request.files.get(kind) for kind in KINDS}
-    uploads = {kind: f for kind, f in uploads.items() if f and f.filename}
+    uploads = selected_uploads(request.files)
     if not uploads:
         return jsonify({"ok": False, "error": "沒有收到任何 CSV 檔。"}), 400
     bad = [f.filename for f in uploads.values() if Path(f.filename).suffix.lower() != ".csv"]
@@ -297,31 +256,8 @@ def upload():
         return jsonify({"ok": False, "error": f"只接受 .csv：{bad}"}), 400
 
     try:
-        with temporary_files() as temp_path:
-            paths = {}
-            for kind, file in uploads.items():
-                path = temp_path(f"{kind}_{Path(file.filename).name}")
-                file.save(path)
-                paths[kind] = path
-            subject = {"patientId": patient["patient_id"], "name": patient["name"],
-                       "gender": patient["gender"]}
-            recording = (import_emg_csv(paths["emg"], loadMappings(ROOT / "sensor_mapping.json"),
-                                        subject, baselines)
-                         if "emg" in paths else new_session(subject, baselines))
-            if "pedal" in paths:
-                attach_pedal_csv(recording, paths["pedal"])
-            if "trainer" in paths:
-                with paths["trainer"].open(encoding="utf-8-sig", newline="") as stream:
-                    reader = csv.DictReader(stream)
-                    if "time_seconds" not in (reader.fieldnames or []):
-                        raise ValueError("訓練器 CSV 必須含有 time_seconds 欄位。")
-                    for row in reader:
-                        point = {key: (float(value) if value else None) for key, value in row.items()}
-                        add_point(recording, "trainer", {"time_s": point.pop("time_seconds"), **point})
-            recording["raw_files"] = {kind: uploads[kind].filename for kind in uploads}
-            files = {kind: (uploads[kind].filename, path.read_bytes()) for kind, path in paths.items()}
-            identifier = _save(recording, files, source="qt-upload", capture_id=capture_id,
-                               action_type=action_type)
+        recording, files = build_recording(uploads, patient, baselines)
+        identifier = save(recording, files, source="qt-upload", capture_id=capture_id, action_type=action_type)
     except (ValueError, OSError, TypeError, OverflowError) as exc:
         auth.audit("upload_failed", target=capture_id or patient_code, detail=str(exc)[:300])
         return jsonify({"ok": False, "error": f"入庫失敗：{exc}"}), 400

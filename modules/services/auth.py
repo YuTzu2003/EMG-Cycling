@@ -1,3 +1,4 @@
+"""帳號、登入狀態、API 金鑰與操作紀錄。"""
 from __future__ import annotations
 import hashlib
 import os
@@ -5,15 +6,14 @@ import secrets
 from functools import wraps
 from flask import abort, g, redirect, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from modules.common import format_local_time, rows_as_dicts
 from modules.services import pg
 
 SESSION_KEY = "auth_user"
 ROLES = {"admin", "user"}
 
 
-# --------------------------------------------------------------------------- #
-# 使用者
-# --------------------------------------------------------------------------- #
 def create_user(username: str, password: str, display_name: str | None = None,
                 role: str = "user") -> int:
     username = (username or "").strip()
@@ -23,13 +23,16 @@ def create_user(username: str, password: str, display_name: str | None = None,
         raise ValueError("密碼至少 8 個字元。")
     if role not in ROLES:
         raise ValueError("角色必須是 admin 或 user。")
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
             """INSERT INTO app_user (username, password_hash, display_name, role)
-               VALUES (%s,%s,%s,%s) RETURNING user_id""",
+               VALUES (%s,%s,%s,%s) ON CONFLICT (username) DO NOTHING RETURNING user_id""",
             (username, generate_password_hash(password), display_name or username, role),
         )
-        return cur.fetchone()[0]
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError("這個帳號已經存在。")
+        return row[0]
 
 
 def bootstrap_admin(username: str, password: str, display_name: str | None = None) -> bool:
@@ -38,7 +41,7 @@ def bootstrap_admin(username: str, password: str, display_name: str | None = Non
         return False
     if len(password) < 8:
         raise ValueError("BOOTSTRAP_ADMIN_PASSWORD 至少需要 8 個字元。")
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT 1 FROM app_user LIMIT 1")
         if cur.fetchone():
             return False
@@ -53,7 +56,7 @@ def bootstrap_admin(username: str, password: str, display_name: str | None = Non
 def set_password(username: str, password: str) -> bool:
     if len(password or "") < 8:
         raise ValueError("密碼至少 8 個字元。")
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("UPDATE app_user SET password_hash=%s WHERE username=%s",
                     (generate_password_hash(password), (username or "").strip()))
         return cur.rowcount > 0
@@ -62,7 +65,7 @@ def set_password(username: str, password: str) -> bool:
 def change_own_password(user_id: int, current_password: str, new_password: str) -> bool:
     if len(new_password or "") < 8:
         raise ValueError("新密碼至少 8 個字元。")
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT password_hash FROM app_user WHERE user_id=%s FOR UPDATE", (user_id,))
         row = cur.fetchone()
         if not row or not check_password_hash(row[0], current_password or ""):
@@ -74,18 +77,10 @@ def change_own_password(user_id: int, current_password: str, new_password: str) 
 
 def get_account(user_id: int) -> dict | None:
     with pg.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT username, display_name, role, api_token IS NOT NULL, api_token_suffix, api_token_encrypted IS NOT NULL FROM app_user WHERE user_id=%s", (user_id,))
-        row = cur.fetchone()
-        return dict(zip(("username", "display_name", "role", "token_active", "token_suffix", "token_recoverable"), row)) if row else None
-
-
-def update_user(username: str, *, role: str) -> bool:
-    if role not in ROLES:
-        raise ValueError("角色必須是 admin 或 user。")
-    with pg.transaction() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE app_user SET role=%s WHERE username=%s",
-                    (role, (username or "").strip()))
-        return cur.rowcount > 0
+        cur.execute("""SELECT username, display_name, role, api_token IS NOT NULL AS token_active,
+                              api_token_suffix AS token_suffix, api_token_encrypted IS NOT NULL AS token_recoverable
+                       FROM app_user WHERE user_id=%s""", (user_id,))
+        return next(iter(rows_as_dicts(cur)), None)
 
 
 def update_user_profile(username: str, *, display_name: str, role: str, password: str = "") -> bool:
@@ -97,7 +92,7 @@ def update_user_profile(username: str, *, display_name: str, role: str, password
     password = password or ""
     if password and len(password) < 8:
         raise ValueError("新密碼至少 8 個字元。")
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         if password:
             cur.execute("UPDATE app_user SET display_name=%s, role=%s, password_hash=%s WHERE username=%s",
                         (display_name, role, generate_password_hash(password), username.strip()))
@@ -108,7 +103,7 @@ def update_user_profile(username: str, *, display_name: str, role: str, password
 
 
 def delete_user(username: str) -> bool:
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM app_user WHERE username=%s", (username.strip(),))
         return cur.rowcount > 0
 
@@ -117,46 +112,41 @@ def list_users() -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("""SELECT username, display_name, role, created_at,
                               last_login_at, token_created_at, token_last_used_at,
-                              (api_token IS NOT NULL) AS token_active, api_token_suffix
+                              api_token IS NOT NULL AS token_active, api_token_suffix AS token_suffix
                        FROM app_user ORDER BY role DESC, username""")
-        columns = ("username", "display_name", "role", "created_at",
-                   "last_login_at", "token_created_at", "token_last_used_at", "token_active", "token_suffix")
-        return [dict(zip(columns, row)) for row in cur.fetchall()]
+        return rows_as_dicts(cur)
+
+
+API_ACTIVITY = {"api_access": "API 讀取", "upload": "API 上傳", "upload_failed": "上傳失敗",
+                "token_rotated": "建立／重發金鑰", "token_revoked": "撤銷金鑰"}
 
 
 def list_api_activity(username: str, query: str = "", limit: int = 100) -> list[dict]:
-    """Return recorded API access and token lifecycle events for one user."""
+    """帳號自己的 API 呼叫，以及管理員對其金鑰的操作；可用操作名稱、對象或說明搜尋。"""
     needle = query.strip()[:100]
     search = f"%{needle}%"
+    matching = [action for action, label in API_ACTIVITY.items() if needle.casefold() in label.casefold()]
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
             """SELECT at, action, target, detail
                FROM audit_log
                WHERE ((actor = %s AND action IN ('api_access', 'upload', 'upload_failed'))
                    OR (target = %s AND action IN ('token_rotated', 'token_revoked')))
-                 AND (%s = '' OR action ILIKE %s OR COALESCE(target, '') ILIKE %s
-                      OR COALESCE(detail, '') ILIKE %s
-                      OR CASE action
-                           WHEN 'api_access' THEN 'API 讀取'
-                           WHEN 'upload' THEN 'API 上傳'
-                           WHEN 'upload_failed' THEN '上傳失敗'
-                           WHEN 'token_rotated' THEN '建立 重發金鑰'
-                           WHEN 'token_revoked' THEN '撤銷金鑰'
-                         END ILIKE %s)
+                 AND (action = ANY(%s) OR action ILIKE %s OR target ILIKE %s OR detail ILIKE %s)
                ORDER BY at DESC, audit_id DESC LIMIT %s""",
-            (f"token:{username}", username, needle, search, search, search, search,
-             min(max(limit, 1), 200)),
+            (f"token:{username}", username, matching, search, search, search, min(max(limit, 1), 200)),
         )
-        return [{"at": row[0].isoformat(), "action": row[1],
-                 "target": row[2], "detail": row[3]} for row in cur.fetchall()]
+        return [{"at": format_local_time(at, pattern="%Y/%m/%d %H:%M:%S"), "label": API_ACTIVITY[action],
+                 "detail": " · ".join(filter(None, (target, detail))) or "—"}
+                for at, action, target, detail in cur.fetchall()]
 
 
 def authenticate(username: str, password: str) -> dict | None:
-    """驗證帳密；成功回傳使用者資料並更新 last_login_at。"""
+    """驗證帳號密碼，成功時更新最後登入時間。"""
     username = (username or "").strip()
     if not username or not password:
         return None
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT user_id, username, password_hash, display_name, role "
             "FROM app_user WHERE username = %s",
@@ -169,16 +159,12 @@ def authenticate(username: str, password: str) -> dict | None:
         return {"user_id": row[0], "username": row[1], "display_name": row[3], "role": row[4]}
 
 
-
-
-# --------------------------------------------------------------------------- #
-# 裝置 token
-# --------------------------------------------------------------------------- #
 def _token_hash(token: str) -> str:
     return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
 
 
 def _token_encryption_key() -> str:
+    """API 金鑰只存雜湊；另以此鑰匙加密一份，供使用者日後複製。"""
     key = os.environ.get("API_TOKEN_ENCRYPTION_KEY") or os.environ.get("WEB_SECRET_KEY")
     if not key:
         raise ValueError("伺服器尚未設定金鑰加密密碼，請聯絡管理員。")
@@ -193,11 +179,10 @@ def get_own_token(user_id: int) -> str | None:
 
 
 def create_token(username: str) -> str:
-    """替指定帳號建立單一 token；舊 token 隨更新失效。"""
     if not (username or "").strip():
         raise ValueError("請指定 token 所屬帳號。")
     token = secrets.token_urlsafe(32) + secrets.token_hex(3)[-5:]
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
             """UPDATE app_user SET api_token=%s, api_token_suffix=%s, api_token_encrypted=pgp_sym_encrypt(%s, %s),
                       token_created_at=now(), token_last_used_at=NULL WHERE username=%s""",
@@ -209,16 +194,15 @@ def create_token(username: str) -> str:
 
 
 def revoke_token(username: str) -> bool:
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute("UPDATE app_user SET api_token = NULL, api_token_suffix = NULL, api_token_encrypted = NULL WHERE username = %s", ((username or "").strip(),))
         return cur.rowcount > 0
 
 
 def verify_token(token: str) -> dict | None:
-    """驗證裝置 token；成功回傳 {label, username} 並更新 last_used_at。"""
     if not token:
         return None
-    with pg.transaction() as conn, conn.cursor() as cur:
+    with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
             """SELECT user_id, username FROM app_user
                WHERE api_token = %s""",
@@ -234,41 +218,31 @@ def verify_token(token: str) -> dict | None:
 def list_tokens() -> list[dict]:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            """SELECT username, username, token_created_at, token_last_used_at
-               FROM app_user WHERE api_token_sha256 IS NOT NULL
-               ORDER BY token_created_at DESC"""
+            """SELECT username, token_created_at AS created_at, token_last_used_at AS last_used_at
+               FROM app_user WHERE api_token IS NOT NULL ORDER BY token_created_at DESC"""
         )
-        return [{"label": r[0], "username": r[1],
-                 "created_at": r[2], "last_used_at": r[3]} for r in cur.fetchall()]
+        return rows_as_dicts(cur)
 
 
-# --------------------------------------------------------------------------- #
-# 稽核
-# --------------------------------------------------------------------------- #
 def audit(action: str, target: str | None = None, detail: str | None = None,
           actor: str | None = None) -> None:
-    """寫一筆稽核紀錄。稽核失敗不應讓主要操作失敗，但會把例外吞掉後忽略。"""
     try:
         who = actor or current_actor()
         ip = request.headers.get("X-Forwarded-For", request.remote_addr or "") if request else None
-        with pg.transaction() as conn, conn.cursor() as cur:
+        with pg.connect() as conn, conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO audit_log (actor, action, target, detail, ip) VALUES (%s,%s,%s,%s,%s)",
                 (who, action, target, detail, (ip or "").split(",")[0].strip() or None),
             )
-    except Exception:  # 稽核不可阻斷臨床操作
+    except Exception:
         pass
 
 
-# --------------------------------------------------------------------------- #
-# 請求層
-# --------------------------------------------------------------------------- #
 def current_user() -> dict | None:
     return session.get(SESSION_KEY)
 
 
 def current_actor() -> str | None:
-    """目前操作者：瀏覽器登入的帳號，或 API token 的標籤。"""
     token_actor = getattr(g, "api_actor", None)
     if token_actor:
         return f"token:{token_actor.get('label')}"
@@ -287,7 +261,6 @@ def logout_user() -> None:
 
 
 def login_required(view):
-    """瀏覽器頁面：未登入導向登入頁。"""
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not current_user():
@@ -309,7 +282,6 @@ def admin_required(view):
 
 
 def token_required(view):
-    """API：需要 Authorization: Bearer <token>。"""
     @wraps(view)
     def wrapped(*args, **kwargs):
         header = request.headers.get("Authorization", "")

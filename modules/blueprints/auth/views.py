@@ -1,7 +1,4 @@
-"""登入／登出路由。
-
-沒有自助註冊：帳號由管理頁面或 `python manage.py create-user` 建立。
-"""
+"""登入、個人帳號與管理員的使用者管理。"""
 from __future__ import annotations
 
 from urllib.parse import urlparse
@@ -15,7 +12,7 @@ auth_bp = Blueprint("auth", __name__)
 
 
 def _safe_next(target: str | None) -> str:
-    """只允許站內相對路徑，避免 open redirect。"""
+    """登入後只允許導回本站網址，避免被導向外部網站。"""
     if not target:
         return url_for("general.dashboard")
     parsed = urlparse(target)
@@ -140,24 +137,6 @@ def create_user():
     except ValueError as exc:
         flash(str(exc), "danger")
     return redirect(url_for("auth.users", selected=request.form.get("username", "").strip()))
-
-
-@auth_bp.post("/admin/users/<username>")
-@auth.admin_required
-def update_user(username: str):
-    role = request.form.get("role", "user")
-    actor = auth.current_user() or {}
-    if username == actor.get("username") and role != "admin":
-        flash("不可降級目前登入的管理員。", "danger")
-        return redirect(url_for("auth.users", selected=username))
-    try:
-        if not auth.update_user(username, role=role):
-            abort(404)
-        auth.audit("user_updated", target=username, detail=f"role={role}")
-        flash("使用者設定已更新。", "success")
-    except ValueError as exc:
-        flash(str(exc), "danger")
-    return redirect(url_for("auth.users", selected=username))
 
 
 @auth_bp.post("/admin/users/<username>/profile")

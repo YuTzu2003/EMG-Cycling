@@ -70,13 +70,12 @@
             <div class="subject-card-edit-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
                 data-bs-target="#edit-patient-modal"
                 data-edit-url="{{ url_for('patients.edit_patient', patient_id=person.patient_id) }}"
-                data-patient-id="{{ person.patient_id }}" data-patient-name="{{ person.name }}"
-                data-patient-gender="{{ person.gender or '未指定' }}" data-patient-notes="{{ person.notes or '' }}"
-                data-patient-height="{{ person.height_cm if person.height_cm is not none else '' }}"
-                data-patient-weight="{{ person.weight_kg if person.weight_kg is not none else '' }}"><i
+                data-fields='{{ {"id": person.patient_id, "name": person.name, "gender": person.gender or "", "notes": person.notes or "",
+                  "height": person.height_cm if person.height_cm is not none else "",
+                  "weight": person.weight_kg if person.weight_kg is not none else ""}|tojson }}'><i
                   class="bi bi-pencil" aria-hidden="true"></i>編輯</button>
               <form method="post" action="{{ url_for('patients.delete_patient', patient_id=person.patient_id) }}"
-                data-confirm-delete data-confirm-message="將刪除 {{ person.name }} 的資料、測試紀錄與網站保存的原始檔，且無法復原。"><input
+                data-confirm-title="是否要刪除？" data-confirm-message="將刪除 {{ person.name }} 的資料、測試紀錄與網站保存的原始檔，且無法復原。"><input
                   type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-danger" type="submit"><i
                     class="bi bi-trash" aria-hidden="true"></i>刪除</button></form>
             </div>
@@ -121,31 +120,31 @@
       </div>
       <div class="modal-body">
         <div class="mb-3"><label class="form-label" for="edit-patient-id">受測者編號</label><input class="form-control"
-            id="edit-patient-id" readonly>
+            id="edit-patient-id" data-field="id" readonly>
           <div class="form-text">編號用於對應測試紀錄，無法在此變更。</div>
         </div>
         <div class="row g-3">
           <div class="col-sm-7"><label class="form-label" for="edit-patient-name">姓名</label><input class="form-control"
-              id="edit-patient-name" name="name" maxlength="100" required></div>
+              id="edit-patient-name" data-field="name" name="name" maxlength="100" required></div>
           <div class="col-sm-5"><label class="form-label" for="edit-patient-gender">性別</label><select
-              class="form-select" id="edit-patient-gender" name="gender" required>
+              class="form-select" id="edit-patient-gender" data-field="gender" name="gender" required>
               <option value="">請選擇性別</option>
               <option>男性</option>
               <option>女性</option>
               <option>其他</option>
             </select></div>
           <div class="col-sm-6"><label class="form-label" for="edit-patient-height">身高</label>
-            <div class="input-group"><input class="form-control" type="number" id="edit-patient-height" name="height_cm"
+            <div class="input-group"><input class="form-control" type="number" id="edit-patient-height" data-field="height" name="height_cm"
                 min="0.01" max="999.99" step="0.01" inputmode="decimal" required><span
                 class="input-group-text">cm</span></div>
           </div>
           <div class="col-sm-6"><label class="form-label" for="edit-patient-weight">體重</label>
-            <div class="input-group"><input class="form-control" type="number" id="edit-patient-weight" name="weight_kg"
+            <div class="input-group"><input class="form-control" type="number" id="edit-patient-weight" data-field="weight" name="weight_kg"
                 min="0.01" max="999.99" step="0.01" inputmode="decimal" required><span
                 class="input-group-text">kg</span></div>
           </div>
           <div class="col-12"><label class="form-label" for="edit-patient-notes">備註</label><textarea
-              class="form-control" id="edit-patient-notes" name="notes" rows="3" maxlength="1000"></textarea></div>
+              class="form-control" id="edit-patient-notes" data-field="notes" name="notes" rows="3" maxlength="1000"></textarea></div>
         </div>
       </div>
       <div class="modal-footer"><button class="btn btn-secondary" type="button"
@@ -156,30 +155,17 @@
 {% endblock %}
 {% block scripts %}
 <script>
-  const subjectSearch = document.getElementById('subject-search');
-  const subjectResults = [...document.querySelectorAll('.subject-result')];
-  subjectSearch.addEventListener('input', () => {
-    const query = subjectSearch.value.trim().normalize('NFKC').toLocaleLowerCase();
-    let visible = 0;
-    subjectResults.forEach(item => {
-      item.hidden = !item.dataset.search.normalize('NFKC').toLocaleLowerCase().includes(query);
-      if (!item.hidden) visible += 1;
+  (() => {
+    const items = [...document.querySelectorAll('.subject-result')];
+    App.filterList({
+      input: document.getElementById('subject-search'), items,
+      onChange: visible => {
+        const noMatch = items.length > 0 && !visible.length;
+        document.getElementById('subject-count').textContent = `共 ${visible.length} 位受測者`;
+        document.getElementById('subject-search-empty').hidden = !noMatch;
+        document.querySelector('.subject-list-panel').classList.toggle('is-search-empty', noMatch);
+      },
     });
-    document.getElementById('subject-count').textContent = `共 ${visible} 位受測者`;
-    const noMatch = visible === 0 && subjectResults.length > 0;
-    document.getElementById('subject-search-empty').hidden = !noMatch;
-    document.querySelector('.subject-list-panel').classList.toggle('is-search-empty', noMatch);
-  });
-  document.getElementById('edit-patient-modal').addEventListener('show.bs.modal', event => {
-    const button = event.relatedTarget;
-    if (!button) return;
-    document.getElementById('edit-patient-form').action = button.dataset.editUrl;
-    document.getElementById('edit-patient-id').value = button.dataset.patientId;
-    document.getElementById('edit-patient-name').value = button.dataset.patientName;
-    document.getElementById('edit-patient-gender').value = button.dataset.patientGender;
-    document.getElementById('edit-patient-notes').value = button.dataset.patientNotes;
-    document.getElementById('edit-patient-height').value = button.dataset.patientHeight;
-    document.getElementById('edit-patient-weight').value = button.dataset.patientWeight;
-  });
+  })();
 </script>
 {% endblock %}

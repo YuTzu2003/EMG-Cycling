@@ -1,3 +1,4 @@
+"""網站啟動入口：部署時由 waitress 提供服務。"""
 import os
 
 from flask import Flask

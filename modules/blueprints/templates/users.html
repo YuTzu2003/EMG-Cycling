@@ -21,19 +21,18 @@
       </div>
       <div class="user-directory-list">
         {% for item in users %}
-        <div class="user-directory-row"><button class="user-directory-item" type="button"
+        <div class="user-directory-row" data-role="{{ item.role }}"
+          data-search="{{ (item.display_name or '') ~ ' ' ~ item.username }}"><button class="user-directory-item" type="button"
             data-user-select="{{ item.username }}"
-            data-user-search="{{ (item.display_name or '') ~ ' ' ~ item.username }}" data-user-role="{{ item.role }}"
-            data-user-name="{{ item.display_name or item.username }}" aria-pressed="false">
+            aria-pressed="false">
             <span class="user-avatar" aria-hidden="true">{{ (item.display_name or item.username)[:1] }}</span>
             <span class="user-directory-identity"><strong>{{ item.display_name or item.username }}</strong><small>{{
                 item.username }}</small></span>
             <span class="user-directory-indicators"><span>{{ '管理員' if item.role == 'admin' else '使用者' }}</span>{% if
               item.token_active %}<i class="bi bi-key-fill" aria-label="已有 API 金鑰"></i>{% endif %}</span>
           </button>
-          <form method="post" action="{{ url_for('auth.delete_user', username=item.username) }}" data-confirm-delete
-            data-confirm-title="刪除使用者" data-confirm-message="確定永久刪除 {{ item.username }}？此操作無法復原。"
-            data-confirm-button="刪除使用者" class="user-directory-delete"><input type="hidden" name="csrf"
+          <form method="post" action="{{ url_for('auth.delete_user', username=item.username) }}" data-confirm-title="是否要刪除？" data-confirm-message="確定永久刪除 {{ item.username }}？此操作無法復原。"
+            class="user-directory-delete"><input type="hidden" name="csrf"
               value="{{ csrf_token }}"><button class="btn btn-danger" type="submit" aria-label="刪除 {{ item.username }}"
               title="刪除使用者"><i class="bi bi-trash" aria-hidden="true"></i></button></form>
         </div>
@@ -62,14 +61,6 @@
               }}</strong></div>
         </header>
 
-        {% if issued_token and issued_token.username == item.username %}
-        <div class="surface user-token-banner" role="status" data-issued-key><strong>新的 API 金鑰僅顯示這一次，請立即複製保存。</strong>
-          <div class="user-key-field"><code class="user-key-value">{{ issued_token.token }}</code><button type="button"
-              class="btn btn-dark js-copy-key" data-key="{{ issued_token.token }}" aria-label="複製完整金鑰"><i
-                class="bi bi-copy" aria-hidden="true"></i>複製</button></div>
-        </div>
-        {% endif %}
-
         <div class="user-detail-summary">
           <section class="user-detail-card">
             <h3><i class="bi bi-person" aria-hidden="true"></i>帳號資料</h3>
@@ -97,7 +88,7 @@
                 <dt>API Key金鑰</dt>
                 <dd><span>{{ ('********' ~ item.token_suffix) if item.token_suffix else ('重發金鑰後顯示' if item.token_active
                     else '尚未申請') }}</span>{% if item.token_suffix %} <button type="button"
-                    class="btn btn-light btn-sm js-copy-key" data-key="{{ '********' ~ item.token_suffix }}"
+                    class="btn btn-light btn-sm" data-copy="{{ '********' ~ item.token_suffix }}"
                     aria-label="複製遮罩金鑰" title="複製遮罩金鑰"><i class="bi bi-copy" aria-hidden="true"></i></button>{% endif %}
                 </dd>
               </div>
@@ -157,6 +148,29 @@
     </div>
   </div>
 </div>
+{% if issued_token %}
+<div class="modal fade" id="issued-key-modal" tabindex="-1" aria-labelledby="issued-key-title" aria-hidden="true" data-auto-open>
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="issued-key-title">API 金鑰已建立</h2><button class="btn-close" type="button"
+          data-bs-dismiss="modal" aria-label="關閉"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ issued_token.username }} 的完整金鑰僅顯示這一次，請立即複製保存。</p>
+        <div class="user-key-field"><code class="user-key-value">{{ issued_token.token }}</code><button type="button"
+            class="btn btn-dark" data-copy="{{ issued_token.token }}">複製</button></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" type="button" data-bs-dismiss="modal">完成</button></div>
+    </div>
+  </div>
+</div>
+{% endif %}
+<template id="user-activity-row">
+  <div class="user-activity-row">
+    <div><strong></strong><small></small></div><time></time>
+  </div>
+</template>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/users.js', v='20261203-role-filter') }}" defer></script>{% endblock %}
+<script src="{{ url_for('static', filename='js/users.js', v='20261212-shared') }}" defer></script>{% endblock %}

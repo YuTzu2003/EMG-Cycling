@@ -1,14 +1,10 @@
+"""EMG 前處理與 RMS：逐點因果濾波，與收集端即時計算的結果一致。"""
 from __future__ import annotations
 import math
 import csv
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
-
-SETTINGS_VERSION = 1
-CALIBRATION_SECONDS = 20.0
-DISCARD_SECONDS = 10.0
-FEATURE_METHOD = "filtered_rms_entire_final_10_seconds"
 
 @dataclass(frozen=True)
 class FilterSettings:
@@ -27,7 +23,6 @@ class FilterSettings:
 
 
 class _Biquad:
-    """Direct-form-II transposed biquad with persistent stream state."""
     def __init__(self, b: tuple[float, float, float], a1: float, a2: float) -> None:
         self.b0, self.b1, self.b2 = b
         self.a1, self.a2 = a1, a2
@@ -46,6 +41,7 @@ class _Biquad:
 
 
 def _rbj_filter(kind: str, frequency: float, sample_rate_hz: float, q: float = math.sqrt(0.5)) -> _Biquad:
+    """依 RBJ Audio EQ Cookbook 公式產生二階濾波器係數。"""
     omega = 2 * math.pi * frequency / sample_rate_hz
     cosine, sine = math.cos(omega), math.sin(omega)
     alpha = sine / (2 * q)
@@ -62,7 +58,7 @@ def _rbj_filter(kind: str, frequency: float, sample_rate_hz: float, q: float = m
 
 
 class EMGPreprocessor:
-    """Per-channel causal band-pass (and optional notch) filter in volts."""
+    """依序套用高通、低通與（選用的）市電陷波濾波；保留狀態，可連續分段處理。"""
     def __init__(self, channel_count: int, sample_rate_hz: float, settings: FilterSettings) -> None:
         settings.validate(sample_rate_hz)
         self.channel_count = channel_count
@@ -87,11 +83,9 @@ class EMGPreprocessor:
             filtered[:, channel] = series
         return filtered
 
-    def metadata(self) -> dict:
-        return {"sample_rate_hz": self.sample_rate_hz, "filter": asdict(self.settings), "unit": "mV"}
-
 
 class RMSFeatureExtractor:
+    """滑動視窗 RMS，只在累積滿一個視窗後輸出。"""
     def __init__(self, channel_count: int, sample_rate_hz: float, window_seconds: float = 0.2) -> None:
         self.window_samples = max(1, round(window_seconds * sample_rate_hz))
         self._buffers = [np.empty(0, dtype=np.float64) for _ in range(channel_count)]
@@ -105,22 +99,8 @@ class RMSFeatureExtractor:
             results[channel] = None if len(buffer) < self.window_samples else float(np.sqrt(np.mean(buffer * buffer)) * 1000)
         return results
 
-
-@dataclass
-class BaselineRecord:
-    slot: int
-    rms_mv: float
-    mapping_name: str
-    sensor_serial: str
-    timestamp: str
-    sample_rate_hz: float
-    filter: dict
-    method: str = FEATURE_METHOD
-    source: str = "measured"
-    protocol: str = ""
-    reason: str = ""
-
-def load_raw_emg_csv(path: Path, limit_seconds: float | None = CALIBRATION_SECONDS) -> tuple[np.ndarray, dict[str, np.ndarray], float]:
+def load_raw_emg_csv(path: Path) -> tuple[np.ndarray, dict[str, np.ndarray], float]:
+    """讀取原始 EMG CSV，檢查時間欄位並推算取樣率。"""
     try:
         with path.open("r", encoding="utf-8-sig", newline="") as source:
             reader = csv.DictReader(source)
@@ -145,13 +125,4 @@ def load_raw_emg_csv(path: Path, limit_seconds: float | None = CALIBRATION_SECON
     sample_rate_hz = 1.0 / float(np.median(intervals))
     if not math.isfinite(sample_rate_hz) or sample_rate_hz <= 0:
         raise ValueError("Unable to determine CSV sample rate.")
-    relative = times - times[0]
-    if limit_seconds is None:
-        keep = np.ones(len(relative), dtype=bool)
-    else:
-        if not math.isfinite(limit_seconds) or limit_seconds <= 0:
-            raise ValueError("CSV limit_seconds must be positive or None.")
-        keep = relative < limit_seconds
-        if relative[keep][-1] < limit_seconds - (2 / sample_rate_hz):
-            raise ValueError(f"CSV needs a continuous first {limit_seconds:g}-second EMG segment.")
-    return relative[keep], {name: values[keep] for name, values in columns.items()}, sample_rate_hz
+    return times - times[0], columns, sample_rate_hz

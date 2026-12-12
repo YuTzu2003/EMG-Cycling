@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'analysis_macros.html' import num %}
 {% block title %}測試比較{% endblock %}
 
 {% macro ab_card(key, tag, title, mod, selected) %}
@@ -9,11 +10,8 @@
   <label class="form-label" for="{{ key }}">測試紀錄</label>
   <select class="form-select compare-ab-select" name="{{ key }}" id="{{ key }}" data-preview="compare-preview-{{ mod }}"
     required>
-    {% for c in choices %}<option value="{{ c.session_id }}" data-date="{{ c.started_at|datetime_tw }}"
-      data-status="{{ c.status }}" data-dur="{{ c.duration_seconds if c.duration_seconds is not none else '' }}"
-      data-source="{{ 'Qt 直接收集' if c.source == 'qt' else '測試上傳' }}" data-item="{{ c.test_item or '' }}"
-      data-emg="{{ c.emg_count }}" {% if c.session_id==selected %}selected{% endif %}>{{ c.started_at|datetime_tw
-      }} · {{ c.status }}</option>{% endfor %}
+    {% for c in choices %}<option value="{{ c.session_id }}" data-fields='{{ c.preview|tojson }}' {% if
+      c.session_id==selected %}selected{% endif %}>{{ c.started_at|datetime_tw }} · {{ c.status }}</option>{% endfor %}
   </select>
 </div>
 {% endmacro %}
@@ -22,31 +20,12 @@
 <article class="compare-preview-card">
   <div class="compare-preview-card-head"><span>{{ mod|upper }}</span><strong>{{ title }}</strong></div>
   <dl class="compare-ab-preview" id="compare-preview-{{ mod }}" aria-live="polite">
+    {% for label, value in item.preview %}
     <div>
-      <dt>測試時間</dt>
-      <dd data-field="date">{{ item.started_at|datetime_tw }}</dd>
+      <dt>{{ label }}</dt>
+      <dd>{{ value }}</dd>
     </div>
-    <div>
-      <dt>狀態</dt>
-      <dd data-field="status">{{ item.status }}</dd>
-    </div>
-    <div>
-      <dt>收集時間</dt>
-      <dd data-field="dur">{% set _s = item.duration_seconds %}{% if _s is not none %}{% set _s = _s|int %}{% if _s >=
-        60 %}{{ _s // 60 }} 分 {{ _s % 60 }} 秒{% else %}{{ _s }} 秒{% endif %}{% else %}—{% endif %}</dd>
-    </div>
-    <div>
-      <dt>資料來源</dt>
-      <dd data-field="source">{{ 'Qt 直接收集' if item.source == 'qt' else '測試上傳' }}</dd>
-    </div>
-    <div>
-      <dt>測試項目</dt>
-      <dd data-field="item">{{ item.test_item or '—' }}</dd>
-    </div>
-    <div>
-      <dt>肌肉通道</dt>
-      <dd data-field="emg">{{ item.emg_count }}</dd>
-    </div>
+    {% endfor %}
   </dl>
 </article>
 {% endmacro %}
@@ -197,15 +176,13 @@
         </thead>
         <tbody>{% for row in result.channels %}<tr>
             <th scope="row"><strong>S{{ row.slot }}</strong><small>{{ row.label }}</small></th>
-            <td>{{ '%.3f'|format(row.first.median_mv) if row.first.median_mv is not none else '—' }}</td>
-            <td>{{ '%.3f'|format(row.second.median_mv) if row.second.median_mv is not none else '—' }}</td>
-            <td>{{ '%+.3f'|format(row.median_difference_mv) if row.median_difference_mv is not none else '—' }}</td>
-            <td>{{ '%+.1f%%'|format(row.median_change_percent) if row.median_change_percent is not none else '—' }}</td>
-            <td>{{ '%.3f'|format(row.first.p90_mv) if row.first.p90_mv is not none else '—' }} / {{
-              '%.3f'|format(row.second.p90_mv) if row.second.p90_mv is not none else '—' }}</td>
-            <td>{{ '%.2f'|format(row.first.variation) if row.first.variation is not none else '—' }} / {{
-              '%.2f'|format(row.second.variation) if row.second.variation is not none else '—' }}</td>
-            <td>{{ '%.2f'|format(row.first.normalized) if row.first.normalized is not none else '—' }}</td>
+            <td>{{ num(row.first.median_mv, '%.3f') }}</td>
+            <td>{{ num(row.second.median_mv, '%.3f') }}</td>
+            <td>{{ num(row.median_difference_mv, '%+.3f') }}</td>
+            <td>{{ num(row.median_change_percent, '%+.1f%%') }}</td>
+            <td>{{ num(row.first.p90_mv, '%.3f') }} / {{ num(row.second.p90_mv, '%.3f') }}</td>
+            <td>{{ num(row.first.variation, '%.2f') }} / {{ num(row.second.variation, '%.2f') }}</td>
+            <td>{{ num(row.first.normalized, '%.2f') }}</td>
             <td><span
                 class="compare-quality {{ 'compare-quality--ok' if row.quality == '可比較' else 'compare-quality--review' }}">{{
                 row.quality }}</span></td>
@@ -235,10 +212,10 @@
         </thead>
         <tbody>{% for row in window_rows %}<tr>
             <th scope="row">{{ row.label }}</th>
-            <td>{{ '%.3f'|format(row.a_early) if row.a_early is not none else '—' }}</td>
-            <td>{{ '%.3f'|format(row.a_late) if row.a_late is not none else '—' }}</td>
-            <td>{{ '%.3f'|format(row.b_early) if row.b_early is not none else '—' }}</td>
-            <td>{{ '%.3f'|format(row.b_late) if row.b_late is not none else '—' }}</td>
+            <td>{{ num(row.a_early, '%.3f') }}</td>
+            <td>{{ num(row.a_late, '%.3f') }}</td>
+            <td>{{ num(row.b_early, '%.3f') }}</td>
+            <td>{{ num(row.b_late, '%.3f') }}</td>
           </tr>{% else %}<tr>
             <td colspan="5">沒有 RMS 資料。</td>
           </tr>{% endfor %}</tbody>
@@ -275,14 +252,11 @@
             <th scope="row">{{ row.label }}</th>
             <td>{{ row.first.count }}</td>
             <td>{{ row.second.count }}</td>
-            <td>{{ '%.1f'|format(row.first.missing_percent) if row.first.missing_percent is not none else '—' }}</td>
-            <td>{{ '%.1f'|format(row.second.missing_percent) if row.second.missing_percent is not none else '—' }}</td>
-            <td>{{ '%.3f'|format(row.first.baseline_adjusted_mv) if row.first.baseline_adjusted_mv is not none else '—'
-              }}
+            <td>{{ num(row.first.missing_percent, '%.1f') }}</td>
+            <td>{{ num(row.second.missing_percent, '%.1f') }}</td>
+            <td>{{ num(row.first.baseline_adjusted_mv, '%.3f') }}
             </td>
-            <td>{{ '%.3f'|format(row.second.baseline_adjusted_mv) if row.second.baseline_adjusted_mv is not none else
-              '—'
-              }}</td>
+            <td>{{ num(row.second.baseline_adjusted_mv, '%.3f') }}</td>
           </tr>{% endfor %}</tbody>
       </table>
     </div>
@@ -294,10 +268,7 @@
       <h3 id="compare-bilateral-heading">左右肌群</h3>
       <p>同名肌肉右側相對左側的中位 RMS 差異。</p>
       <div class="compare-bilateral-list">{% for row in result.bilateral %}<div><strong>{{ row.muscle
-            }}</strong><span>{{ '%+.1f%%'|format(row.first_right_minus_left_percent) if
-            row.first_right_minus_left_percent is not none else '—' }} <span aria-hidden="true">→</span> {{
-            '%+.1f%%'|format(row.second_right_minus_left_percent) if row.second_right_minus_left_percent is not none
-            else '—' }}</span></div>{% else %}<p class="compare-muted">無可比較的左右肌群。</p>{% endfor %}</div>
+            }}</strong><span>{{ num(row.first_right_minus_left_percent, '%+.1f%%') }} <span aria-hidden="true">→</span> {{ num(row.second_right_minus_left_percent, '%+.1f%%') }}</span></div>{% else %}<p class="compare-muted">無可比較的左右肌群。</p>{% endfor %}</div>
     </section>
     <section class="surface compare-insight" aria-labelledby="compare-notes-heading">
       <h3 id="compare-notes-heading">判讀提醒</h3>
@@ -312,5 +283,25 @@
 {% if comparison_chart_rows %}
 <script id="comparison-chart-data" type="application/json">{{ comparison_chart_rows|tojson }}</script>
 {% endif %}
-<script src="{{ url_for('static', filename='js/compare.js', v='20261203-compare-flow') }}" defer></script>
+{% if patient_id and choices|length >= 2 %}
+<script>
+  // 切換選項時更新右側預覽；同一筆測試不能同時當 A 與 B。
+  (() => {
+    const selects = [...document.querySelectorAll('select[data-preview]')];
+    const submit = document.querySelector('.compare-submit');
+    const sync = () => {
+      const duplicate = selects[0].value === selects[1].value;
+      submit.disabled = duplicate;
+      document.getElementById('compare-selection-feedback').hidden = !duplicate;
+      selects.forEach(select => select.setAttribute('aria-invalid', String(duplicate)));
+    };
+    selects.forEach(select => select.addEventListener('change', () => {
+      const cells = document.getElementById(select.dataset.preview).querySelectorAll('dd');
+      JSON.parse(select.selectedOptions[0].dataset.fields).forEach(([, value], index) => { cells[index].textContent = value; });
+      sync();
+    }));
+    sync();
+  })();
+</script>
+{% endif %}
 {% endblock %}

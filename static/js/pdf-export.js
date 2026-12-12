@@ -1,7 +1,7 @@
+// PDF 匯出：攔截「匯出 PDF」連結改開項目選單，並帶入目前頁面的分析設定後下載。
 (() => {
   const modalElement = document.getElementById('pdf-export-modal');
   const form = document.getElementById('pdf-export-form');
-  if (!modalElement || !form) return;
 
   document.addEventListener('click', event => {
     const link = event.target.closest('a[href]');
@@ -12,11 +12,8 @@
     const fields = document.getElementById('pdf-export-settings');
     fields.replaceChildren();
     for (const [name, value] of params) {
-      if (name !== 'ftp_w' && !name.startsWith('angle_')) continue;
-      if (name === 'angle_section') continue;
-      const input = document.createElement('input');
-      input.type = 'hidden'; input.name = name; input.value = value;
-      fields.append(input);
+      if (name !== 'ftp_w' && (!name.startsWith('angle_') || name === 'angle_section')) continue;
+      fields.append(Object.assign(document.createElement('input'), { type: 'hidden', name, value }));
     }
     bootstrap.Modal.getOrCreateInstance(modalElement).show();
   }, true);
@@ -31,7 +28,7 @@
     event.preventDefault();
     if (exporting) return;
     if (!form.querySelector('[name="section"]:checked')) {
-      window.AppAlerts.notify('請至少選擇一個分析項目。', 'warning');
+      App.notify('請至少選擇一個分析項目。', 'warning');
       return;
     }
     const button = form.querySelector('[type="submit"]');
@@ -57,10 +54,10 @@
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
       status.hidden = true;
-      window.AppAlerts.notify('PDF 已產生，下載已開始。', 'success');
+      App.notify('PDF 已產生，下載已開始。', 'success');
     } catch (error) {
       status.hidden = true;
-      window.AppAlerts.notify(error.message, 'danger');
+      App.notify(error.message, 'danger');
     } finally {
       exporting = false;
       button.disabled = false;

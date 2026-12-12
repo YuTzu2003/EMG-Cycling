@@ -1,18 +1,12 @@
+"""兩次測試的比較：先確認肌肉、感測器與濾波條件一致，再計算 RMS 差異。"""
 from __future__ import annotations
 import html
 import math
-from pathlib import Path
 from statistics import median
-from modules.blueprints.analysis.emg.session_analysis import finite
-from modules.blueprints.analysis.emg.sensor_mapping import chineseChannelName, loadMappings
 
-def _percentile(values: list[float], fraction: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    position = (len(ordered) - 1) * fraction
-    low, high = math.floor(position), math.ceil(position)
-    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+from modules.common import finite
+from modules.blueprints.analysis.emg.session_analysis import percentile
+from modules.blueprints.analysis.emg.sensor_mapping import chineseChannelName, loadMappings
 
 def _channel_metadata(session: dict, slot: str) -> dict | None:
     metadata = session.get("channels", {}).get(slot)
@@ -29,7 +23,7 @@ def _metrics(session: dict, slot: str) -> dict:
     rows = [row for row in session.get("emg", []) if str(row.get("slot")) == slot]
     rms = [value for row in rows if (value := finite(row.get("rms_mv"))) is not None]
     med = median(rms) if rms else None
-    p90 = _percentile(rms, 0.9)
+    p90 = percentile(rms, 0.9)
     base = session.get("baselines", {}).get(slot)
     compatible = bool(base and any(row.get("quality") == "有效" for row in rows))
     baseline_mv = finite(base.get("rms_mv")) if compatible else None
@@ -41,8 +35,8 @@ def _metrics(session: dict, slot: str) -> dict:
 
 
 def compare_sessions(first: dict, second: dict) -> dict:
-    """Match by muscle mapping, side, sensor and processing settings."""
-    mappings = loadMappings(Path(__file__).resolve().parents[4] / "sensor_mapping.json")
+    """逐通道比較中位 RMS；條件不一致時註明原因並不計算差異。"""
+    mappings = loadMappings()
     slots = sorted({str(row.get("slot")) for row in first.get("emg", [])} |
                    {str(row.get("slot")) for row in second.get("emg", [])}, key=lambda x: int(x) if x.isdigit() else 999)
     entries = []
@@ -94,14 +88,11 @@ def compare_sessions(first: dict, second: dict) -> dict:
         chinese = chineseChannelName("", mappings, {"mapping_name": f"{muscle}-R"})
         bilateral.append({"muscle": chinese.lstrip("左右"), "first_right_minus_left_percent": values[0],
                           "second_right_minus_left_percent": values[1]})
-    if first.get("subject", {}).get("patientId") != second.get("subject", {}).get("patientId"):
-        notes.append("兩次受試者 ID 不同，請確認檔案選擇。")
-    return {"first_started_at": first.get("started_at"), "second_started_at": second.get("started_at"),
-            "channels": entries, "bilateral": bilateral, "notes": notes}
+    return {"channels": entries, "bilateral": bilateral, "notes": notes}
 
 
 def comparison_charts(first: dict, second: dict, result: dict) -> str:
-    """Independent elapsed-time overlays for each matched muscle."""
+    """把兩次 RMS 曲線畫成 SVG，每條最多約 1000 點。"""
     sections = []
     for entry in result["channels"]:
         if entry["quality"] != "可比較":

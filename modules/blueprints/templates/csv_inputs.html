@@ -1,0 +1,7 @@
+{# 匯入原始資料的四個 CSV 欄位，測試清單與分析頁共用。 #}
+{% macro csv_inputs(prefix, column_class='') %}
+{% for kind, label in [('emg', 'EMG 原始 CSV'), ('pedal', '踏板 CSV'), ('trainer', '阻力／訓練器 CSV'), ('angle', '踏板角度 CSV')] %}
+<div class="{{ column_class }}"><label class="form-label" for="{{ prefix }}-{{ kind }}">{{ label }}</label><input
+    class="form-control" type="file" id="{{ prefix }}-{{ kind }}" name="{{ kind }}" accept=".csv,text/csv"></div>
+{% endfor %}
+{% endmacro %}

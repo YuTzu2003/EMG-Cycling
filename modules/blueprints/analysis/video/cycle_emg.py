@@ -1,4 +1,4 @@
-"""EMG on video BDC-to-BDC cycles, using each muscle's pedal angle."""
+"""影片踩踏週期與 EMG 的整合：時間對齊、踩踏角度換算、逐圈特徵與前後段比較。"""
 from __future__ import annotations
 
 import re
@@ -6,33 +6,77 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.signal import welch
+from scipy.signal import butter, filtfilt, iirnotch, sosfiltfilt, welch
 from scipy.stats import linregress, mannwhitneyu
 from modules.services.video_store import CYCLE_REPORT_VERSION
 
-from ..pedal.angle_emg import MUSCLES, _emg, _filter, _muscle_key, _side_name
+MUSCLES = {"BF": "股二頭肌", "VM": "股內側肌", "RF": "股直肌", "VL": "股外側肌",
+           "TA": "脛前肌", "GAS": "腓腸肌", "SOL": "比目魚肌"}
+MUSCLE_KEYS = {"BF": "biceps", "VM": "vastus medialis", "RF": "rectus", "VL": "vastus lateralis",
+               "TA": "tibialis", "GAS": "gastroc", "SOL": "soleus"}
+
+
+def muscle_key(name: str) -> str | None:
+    normalized = re.sub(r"[_-]+", " ", name.casefold())
+    return next((key for key, token in MUSCLE_KEYS.items() if token in normalized), None)
+
+
+def _emg(path: Path):
+    """讀取原始 EMG CSV，並檢查時間遞增、取樣率與缺漏值。"""
+    frame = pd.read_csv(path, encoding="utf-8-sig")
+    if "time_seconds" not in frame or len(frame) < 2000:
+        raise ValueError("EMG CSV 缺少 time_seconds 或資料不足。")
+    meta = {"time_seconds", "clock_epoch_s"}
+    names = [name for name in frame if name not in meta and pd.api.types.is_numeric_dtype(frame[name])]
+    if not names:
+        raise ValueError("EMG CSV 沒有數值通道。")
+    t = frame.time_seconds.to_numpy(dtype=float)
+    dt = np.diff(t)
+    if not np.all(np.isfinite(t)) or np.any(dt <= 0):
+        raise ValueError("EMG 時間欄位必須遞增。")
+    fs = 1 / np.median(dt)
+    if fs <= 1000:
+        raise ValueError("EMG 取樣率不足，無法使用 20–450 Hz 濾波。")
+    values = frame[names].to_numpy(dtype=float)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("EMG 通道含缺漏或非數值資料。")
+    clock = frame["clock_epoch_s"].to_numpy(dtype=float) if "clock_epoch_s" in frame else None
+    return t, values, names, fs, clock
+
+
+def _filter(values, fs):
+    """零相位濾波：20–450 Hz 帶通加 60 Hz 陷波；整流後 6 Hz 低通為包絡線。"""
+    band = butter(4, [20, 450], fs=fs, btype="band", output="sos")
+    notch_b, notch_a = iirnotch(60, 30, fs)
+    low = butter(4, 6, fs=fs, btype="low", output="sos")
+    filtered = np.column_stack([filtfilt(notch_b, notch_a, sosfiltfilt(band, values[:, i]))
+                                for i in range(values.shape[1])])
+    envelope = np.column_stack([sosfiltfilt(low, np.abs(filtered[:, i]))
+                                for i in range(values.shape[1])])
+    return filtered, envelope
+
+
+def _side_name(name: str, side: str) -> str:
+    if re.match(r"^(?:[LR]_)?S\d+(?:_[LR])?_", name, flags=re.IGNORECASE):
+        return name
+    return re.sub(r"_[RL]$", "", name, flags=re.IGNORECASE) + f"_{side}"
 
 
 def _angle_mean(degrees: np.ndarray, weights: np.ndarray | None = None) -> float:
+    """角度的（加權）圓形平均，避免 359° 與 1° 平均成 180°。"""
     vector = np.sum((np.ones_like(degrees) if weights is None else weights) * np.exp(1j * np.radians(degrees)))
     return float(np.degrees(np.angle(vector)) % 360)
 
 
 def cycle_angles(times: np.ndarray, start: float, end: float, crank: dict | None) -> tuple[np.ndarray, bool]:
-    """Crank angle (deg, 0 = TDC of the tracked leg) of clip times inside one BDC-to-BDC cycle.
+    """把時間換成踩踏角度（最高點 0°、最低點 180°）。
 
-    Both BDCs are pinned to 180 deg; in between, the measured ankle angle
-    (``crank`` from ``crank_angle_track``) gives the progression, so a slower
-    up-stroke is not assumed away. Falls back to the time fraction (uniform
-    speed) when the track is missing or this cycle is not about one turn.
-    Returns (angles, measured).
+    影片量測的曲柄角度可用時以它內插，否則依時間比例估計；第二個回傳值表示是否為量測值。
     """
     fraction = (times - start) / (end - start)
     if crank:
         t, angle = np.asarray(crank["t"], float), np.asarray(crank["angle"], float)
         inside = (t >= start - .1) & (t <= end + .1)
-        # Judge the track at video rate: a gap-free stretch, about one turn,
-        # and no frame-to-frame step backwards of more than 10 deg.
         if (inside.sum() >= 8 and np.max(np.diff(t[inside])) <= .3
                 and np.min(np.diff(angle[inside])) > -10):
             a, b = np.interp([start, end], t, angle)
@@ -42,27 +86,15 @@ def cycle_angles(times: np.ndarray, start: float, end: float, crank: dict | None
     return (180 + 360 * np.clip(fraction, 0, 1 - 1e-9)) % 360, False
 
 
-# Where the pedal power meter counts a revolution, as the RIGHT pedal angle from
-# top dead centre (0 deg, forward = clockwise seen from the right). Measured for
-# this rig by video pose tracking (Test2 calibration: crank event = 17.6 deg,
-# circular SD about 12 deg). Change only after re-calibrating the bike.
+# 踏板回報「完成一圈」時的右腳角度、按下錄影到開始錄影的合理延遲，以及對齊的搜尋範圍與步距。
 CRANK_EVENT_RIGHT_DEG = 17.6
-# The Qt collector fires the camera shutter when the EMG stream starts, so clip
-# time zero lands this long after EMG sample 0 (camera start-up latency).
 SHUTTER_LATENCY_S = (0.0, 1.5)
 _SEARCH_S = (-3.0, 8.0)
 _STEP_S = .002
 
 
 def emg_timebase(t: np.ndarray, clock: np.ndarray | None) -> dict:
-    """Real seconds for every EMG sample from the per-chunk PC wall clock.
-
-    The CSV ``time_seconds`` assumes the nominal device rate; the wall clock
-    shows the true rate (e.g. 1925.9 Hz nominal vs 2000.0 Hz real), so file
-    time drifts by seconds over a session. Each received chunk is stamped once
-    (``clock_epoch_s`` repeats), so the fit uses the last sample of every chunk,
-    the one closest to the arrival stamp.
-    """
+    """以穩健線性回歸比對感測器時間與電腦時鐘，求出時間倍率與起始時刻。"""
     fallback = {"source": "file", "scale": 1.0, "wall0": None, "residual_std_s": None}
     if clock is None:
         return fallback
@@ -71,6 +103,7 @@ def emg_timebase(t: np.ndarray, clock: np.ndarray | None) -> dict:
     if ok.sum() < 1000:
         return fallback
     tt, cc = t[ok], clock[ok]
+    # 同一批封包共用一個時鐘值，只取每批最後一點。
     last = np.r_[cc[1:] != cc[:-1], True]
     tt, cc = tt[last], cc[last]
     if len(cc) < 50 or cc[-1] - cc[0] < 5:
@@ -89,19 +122,15 @@ def emg_timebase(t: np.ndarray, clock: np.ndarray | None) -> dict:
 
 
 def _event_fraction(side: str) -> float:
-    """Cycle fraction from the tracked ankle's BDC to the crank-count event."""
-    bdc = 180.0 if side == "R" else 0.0       # left BDC = right pedal at TDC
+    bdc = 180.0 if side == "R" else 0.0
     return ((CRANK_EVENT_RIGHT_DEG - bdc) % 360) / 360
 
 
 def _pedal_count_alignment(video: dict, pedal_path: Path, wall0: float) -> dict:
-    """Video->EMG offset from pedal packets' cumulative revolution counts.
+    """以踏板圈數封包對齊影片。
 
-    Every ~1 s pedal packet (PC arrival time = EMG wall clock) carries the
-    revolutions completed so far. For a candidate offset the video BDC times
-    predict when each count step happens; the right offset reproduces every
-    packet's count. Steady cadence leaves whole-cycle shifts nearly as good, so
-    candidates are kept per cycle and the camera start-up prior picks one.
+    在搜尋範圍內逐一位移，找出「累計圈數與影片最低點」最一致的時間差，
+    並比較相鄰一圈的候選，作為可信度依據。
     """
     pedal = pd.read_csv(pedal_path, encoding="utf-8-sig", usecols=["timestamp", "crank_revolutions"])
     pedal = pedal.apply(pd.to_numeric, errors="coerce").dropna().sort_values("timestamp")
@@ -126,6 +155,7 @@ def _pedal_count_alignment(video: dict, pedal_path: Path, wall0: float) -> dict:
         used[i] = inside.sum()
     if not np.isfinite(error).any():
         return {}
+    # 每個候選至少相隔半圈，避免同一個最佳點被重複列出。
     basins = []
     for i in np.argsort(error, kind="stable"):
         if not np.isfinite(error[i]) or len(basins) == 7:
@@ -135,12 +165,13 @@ def _pedal_count_alignment(video: dict, pedal_path: Path, wall0: float) -> dict:
             basins.append({"offset_s": float(offsets[same].mean()), "error": float(error[i]),
                            "packets": int(used[i]),
                            "window_s": float(offsets[same].max() - offsets[same].min() + _STEP_S)})
+    # 優先選擇錄影延遲合理的候選；其他候選明顯更吻合（至少少 3 個不符的封包）時才改選。
     lo, hi = SHUTTER_LATENCY_S
     plausible = [b for b in basins if lo - .1 <= b["offset_s"] <= hi + .1]
     chosen = min(plausible or basins, key=lambda b: b["error"])
     best = basins[0]
     if best is not chosen and (best["error"] - chosen["error"]) * best["packets"] <= -3:
-        chosen = best                      # data clearly overrules the prior
+        chosen = best
     others = sorted((b for b in basins if b is not chosen), key=lambda b: b["error"])
     margin = (others[0]["error"] - chosen["error"]) * chosen["packets"] if others else 99
     return {**chosen, "fraction": fraction, "period_s": period, "margin_packets": float(margin),
@@ -150,12 +181,7 @@ def _pedal_count_alignment(video: dict, pedal_path: Path, wall0: float) -> dict:
 
 def estimate_emg_anchor(emg_path: Path, video: dict, capture: dict,
                         pedal_path: Path | None = None) -> dict:
-    """EMG real time (s from first EMG sample) of clip time zero.
-
-    1. Pedal revolution-count packets on the shared PC clock (precise).
-    2. Camera creation_time vs EMG wall clock (coarse, whole seconds).
-    3. Otherwise manual entry.
-    """
+    """自動對齊影片與 EMG：先用踏板圈數，其次影片建立時間，都不可用時請使用者手動輸入。"""
     source_start = float(video.get("source_start_s", 0))
     result = {"state": "needs alignment", "anchor_s": None, "method": "manual", "confidence": "none",
               "reason": "請手動輸入 EMG 對齊秒數。", "matched_cycles": 0, "alternatives": []}
@@ -177,11 +203,7 @@ def estimate_emg_anchor(emg_path: Path, video: dict, capture: dict,
         except (OSError, ValueError, KeyError):
             match = {}
         if match and match["error"] <= .15:
-            # Steady cadence can make the neighbouring revolution score almost
-            # as well; only a clear packet margin counts as settled.
             confident = match["error"] <= .1 and match["margin_packets"] >= 2
-            # Packet-count window, BLE arrival jitter and the sensor's ~12 deg
-            # trigger spread (as time at this cadence) bound the error.
             spread = 12 / 360 * match["period_s"]
             uncertainty = float(np.hypot(match["window_s"] / 2 + .02, spread))
             return {"state": "aligned", "anchor_s": match["offset_s"] + source_start,
@@ -210,13 +232,7 @@ def estimate_emg_anchor(emg_path: Path, video: dict, capture: dict,
 
 
 def activation_interval(profile: np.ndarray, threshold: float = .2) -> dict:
-    """Main activation interval of a mean crank-angle profile (bins from 0 deg = TDC).
-
-    A bin is "active" when it exceeds the profile minimum by more than 20% of
-    the profile's range (the >20% modulation rule). The longest run of active
-    bins, wrapping past 360 -> 0 deg, is the interval; onset/offset are its bin
-    edges in degrees, duty is that interval's share of the revolution (%).
-    """
+    """活化區間：高於「最低值 + 20% 振幅」的最長連續角度範圍（可跨越 0°）。"""
     profile = np.asarray(profile, float)
     bins = len(profile)
     if bins == 0 or not np.isfinite(profile).all() or np.ptp(profile) <= 0:
@@ -224,7 +240,7 @@ def activation_interval(profile: np.ndarray, threshold: float = .2) -> dict:
     active = profile > profile.min() + threshold * np.ptp(profile)
     if active.all():
         return {"onset_deg": 0.0, "offset_deg": 360.0, "duty_pct": 100.0}
-    start = int(np.argmin(active))            # begin the scan in an inactive bin
+    start = int(np.argmin(active))
     rolled = np.roll(active, -start)
     best_len = best_at = run = 0
     for index, flag in enumerate(rolled):
@@ -239,7 +255,10 @@ def activation_interval(profile: np.ndarray, threshold: float = .2) -> dict:
 
 def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
                             sides: dict[str, str], bins: int = 24) -> dict:
-    """Slice only complete, continuous EMG coverage at video cycle boundaries."""
+    """計算每圈、每條肌肉的 RMS、MDF 與各角度活化程度，再比較前後三分之一。
+
+    肌肉角度以同側腳為準，影片追蹤的另一側加 180°；活化程度以該肌肉包絡線第 99 百分位為 100%。
+    """
     bounds = np.asarray(video.get("cycles", []), dtype=float)
     if (not np.isfinite(anchor_s) or not 8 <= bins <= 72 or bounds.ndim != 2
             or bounds.shape[1] != 2 or len(bounds) < 2):
@@ -248,8 +267,6 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
             or np.any(bounds[1:, 0] < bounds[:-1, 1] - .02)):
         raise ValueError("影片週期邊界無效或互相重疊。")
     t, raw, names, fs_file, clock = _emg(Path(emg_path))
-    # Slice, filter and compute MDF on the real clock; nominal file time drifts
-    # by seconds and biases MDF by the rate error.
     timebase = emg_timebase(t, clock)
     t = (t - t[0]) * timebase["scale"]
     fs = fs_file / timebase["scale"]
@@ -267,11 +284,9 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
         if reference <= 0 or not np.isfinite(reference):
             continue
         refs[name] = reference
-        muscle = _muscle_key(name)
+        muscle = muscle_key(name)
         side_zh = "左" if side == "L" else "右"
         location = side_zh + MUSCLES.get(muscle, "")
-        # Number cycles as in the original video: its first (start-up) cycle is
-        # already cut off, so the first analysed one is 原影片第 2 圈.
         for cycle_id, (clip_a, clip_b) in enumerate(bounds, int(video.get("first_cycle_number") or 2)):
             a, b = float(anchor_s + clip_a), float(anchor_s + clip_b)
             if a < t[0] or b > t[-1] or not .3 <= b - a <= 3:
@@ -282,8 +297,6 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
             segment = filtered[first:last, column]
             env = envelope[first:last, column]
             angles, measured = cycle_angles(t[first:last] - anchor_s, float(clip_a), float(clip_b), crank)
-            # The two crank arms are opposite at the same instant. Apply the
-            # offset before binning so traces, peaks and activation windows agree.
             if side != reference_side:
                 angles = (angles + 180) % 360
             bin_id = np.minimum(bins - 1, np.floor(angles / 360 * bins).astype(int))
@@ -297,8 +310,6 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
             weight = np.maximum(profile - profile.min(), 0)
             match = re.match(r"(?:[LR]_)?S(\d+)(?:_[LR])?", name, re.IGNORECASE)
             rms = float(np.sqrt(np.mean(segment ** 2)) * 1000)
-            # Every 20 ms of the envelope at its measured crank angle, for the
-            # per-cycle firing-point chart (all data, not only the 15-deg bins).
             step = max(1, int(round(.02 * fs)))
             trace_deg = np.round(angles[::step], 1) % 360
             trace_pct = np.round(env[::step] / reference * 100, 1)
@@ -318,8 +329,8 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
     if not rows:
         raise ValueError("這個對齊秒數下沒有任何完整影片週期落在 EMG 資料內，請改回自動對齊。")
     cycles = pd.DataFrame(rows)
-    # Use the first and last thirds of the observed cycle span, including edges.
     low, high = cycles.time_s.min(), cycles.time_s.max()
+    # 以時間三等分：前段與後段各取三分之一。
     third = (high - low) / 3
     start, end = (float(low), float(low + third)), (float(high - third), float(high))
     cycles["phase"] = np.select([cycles.time_s <= start[1], cycles.time_s >= end[0]],

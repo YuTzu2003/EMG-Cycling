@@ -1,10 +1,14 @@
+"""把原始 EMG 波形寫入 TimescaleDB。"""
 from __future__ import annotations
-import hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import numpy as np
-from modules.blueprints.analysis.emg.baseline import (EMGPreprocessor,FilterSettings,RMSFeatureExtractor,load_raw_emg_csv,)
+
+from modules.blueprints.analysis.emg.baseline import (
+    EMGPreprocessor, FilterSettings, RMSFeatureExtractor, load_raw_emg_csv)
+from modules.common import file_sha256
 from modules.services import pg
+from modules.services.normalized_sessions import purge_session
 
 PARSER_VERSION = "pg_ingest.v1"
 RMS_WINDOW_SECONDS = 0.2
@@ -17,23 +21,17 @@ def _filter_version(settings: FilterSettings) -> str:
     return "biquad_" + "_".join(parts)
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | None = None,action_type: str = "ride",capture_id: str | None = None,started_at: datetime | None = None,settings: FilterSettings | None = None,) -> dict:
+def ingest_emg_csv(csv_path: str | Path, *, patient_code: str, patient_name: str | None = None,
+                   action_type: str = "ride", capture_id: str | None = None) -> dict:
+    """以 COPY 寫入波形與每 0.2 秒 RMS，寫完核對筆數。相同 capture_id 且內容相同時略過，內容不同則拒絕覆蓋。"""
     csv_path = Path(csv_path)
     if not csv_path.is_file():
         raise FileNotFoundError(csv_path)
-    settings = settings or FilterSettings()
+    settings = FilterSettings()
 
-    sha = _sha256(csv_path)
+    sha = file_sha256(csv_path)
     byte_size = csv_path.stat().st_size
-    times, columns, sample_rate = load_raw_emg_csv(csv_path, limit_seconds=None)
+    times, columns, sample_rate = load_raw_emg_csv(csv_path)
     channel_names = list(columns.keys())
     n_samples = int(len(times))
     n_channels = len(channel_names)
@@ -41,13 +39,12 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
         raise ValueError("CSV 沒有 EMG 通道。")
 
     capture_id = capture_id or f"{patient_code}-{sha[:12]}"
-    started_at = started_at or datetime.now(timezone.utc)
-    frames = np.column_stack([columns[name] for name in channel_names]).astype(np.float64)  # volts
+    started_at = datetime.now(timezone.utc)
+    frames = np.column_stack([columns[name] for name in channel_names]).astype(np.float64)
     duration_s = float(times[-1] - times[0]) if n_samples else 0.0
-    # 每筆樣本的絕對時間（以 started_at 錨定）
     sample_ts = [started_at + timedelta(seconds=float(t)) for t in times]
 
-    with pg.transaction() as conn:
+    with pg.connect() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT session_id, state FROM session WHERE capture_id = %s", (capture_id,))
             existing = cur.fetchone()
@@ -61,9 +58,7 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
                     if cur.fetchone():
                         return {"status": "exists", "session_id": existing_id, "capture_id": capture_id}
                     raise RuntimeError("capture_id 已存在但內容不同（sha256 不符），拒絕覆蓋。")
-                for table in ("emg_sample", "emg_feature", "pedal_sample", "trainer_sample"):
-                    cur.execute(f"DELETE FROM {table} WHERE session_id = %s", (existing_id,))
-                cur.execute("DELETE FROM session WHERE session_id = %s", (existing_id,))
+                purge_session(cur, existing_id)
 
             cur.execute(
                 """INSERT INTO patient (patient_id, name) VALUES (%s, %s)
@@ -73,7 +68,6 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
             )
             patient_id = cur.fetchone()[0]
 
-            # session（ingesting）
             cur.execute(
                 """INSERT INTO session
                      (capture_id, patient_id, state, action_type, started_at,
@@ -86,7 +80,6 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
             )
             session_id = cur.fetchone()[0]
 
-            # 通道↔肌肉
             for channel_no, name in enumerate(channel_names):
                 cur.execute(
                     """INSERT INTO session_channel (session_id, channel_no, muscle_label, sensor_serial)
@@ -94,7 +87,6 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
                     (session_id, channel_no, name, "imported-csv"),
                 )
 
-            # COPY 原始波形 → emg_sample（value_mv = 伏特 × 1000）
             with cur.copy("COPY emg_sample (ts, session_id, channel_no, emg_value_mv) FROM STDIN") as copy:
                 for i in range(n_samples):
                     ts = sample_ts[i]
@@ -102,13 +94,10 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
                     for channel_no in range(n_channels):
                         copy.write_row((ts, session_id, channel_no, float(row[channel_no] * 1000.0)))
 
-            # 濾波 + 200ms RMS（沿用 import_emg_csv 的核心，數值一致）→ emg_feature
             preprocessor = EMGPreprocessor(n_channels, sample_rate, settings)
             extractor = RMSFeatureExtractor(n_channels, sample_rate, window_seconds=RMS_WINDOW_SECONDS)
             batch = max(1, round(sample_rate * RMS_WINDOW_SECONDS))
             feature_count = 0
-            # max_rms_mv 與 rms_mv 一致（RMSFeatureExtractor 每個 200ms 視窗只產一個值），
-            # 與網站上傳路徑相同，否則 emg_feature_1s 連續聚合的 max 欄位會全是 NULL。
             with cur.copy(
                 "COPY emg_feature (bucket_start, session_id, channel_no, rms_mv, max_rms_mv) FROM STDIN"
             ) as copy:
@@ -124,7 +113,12 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
                                         float(value), float(value)))
                         feature_count += 1
 
-            cur.execute("""INSERT INTO source_file (session_id, kind, original_filename, sha256, rel_path, byte_size, row_count) VALUES (%s,'emg',%s,%s,%s,%s,%s)""",(session_id, csv_path.name, sha, csv_path.name, byte_size, n_samples),)
+            cur.execute(
+                """INSERT INTO source_file
+                     (session_id, kind, original_filename, sha256, rel_path, byte_size, row_count)
+                   VALUES (%s,'emg',%s,%s,%s,%s,%s)""",
+                (session_id, csv_path.name, sha, csv_path.name, byte_size, n_samples),
+            )
 
             cur.execute("SELECT count(*) FROM emg_sample WHERE session_id = %s", (session_id,))
             raw_rows = cur.fetchone()[0]
@@ -136,7 +130,7 @@ def ingest_emg_csv(csv_path: str | Path,*,patient_code: str,patient_name: str | 
             if feat_rows != feature_count:
                 raise RuntimeError(f"特徵列數不符：預期 {feature_count}，實得 {feat_rows}")
 
-            cur.execute("UPDATE session SET state='ready', ready_at=now() WHERE session_id = %s",(session_id,),)
+            cur.execute("UPDATE session SET state='ready', ready_at=now() WHERE session_id = %s", (session_id,))
 
     return {
         "status": "ready",

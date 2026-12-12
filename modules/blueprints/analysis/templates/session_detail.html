@@ -1,10 +1,18 @@
 {% extends 'base.html' %}
 {% block title %}後續分析{% endblock %}
-{% macro metric(label, stats, unit='') -%}
-<div class="qt-metric"><span>{{ label }}</span><strong>{{ '%.2f'|format(stats.mean) if stats and stats.mean is not none
-    else '—' }}{{ unit }}</strong><small>最高 {{ '%.2f'|format(stats.max) if stats and stats.max is not none else '—' }}{{
-    unit }}</small></div>
-{%- endmacro %}
+{% from 'csv_inputs.html' import csv_inputs %}
+{% from 'analysis_macros.html' import num, raw_file_label, cycle_method, cycle_summary_table %}
+
+{# 選好檔案就直接送出的影片上傳表單；compact 為標題列的圖示按鈕。 #}
+{% macro video_upload(kind, label, icon, compact=false) %}
+<form class="video-upload-form" method="post" enctype="multipart/form-data"
+  action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label class="{{ 'video-icon-button' if compact else 'btn btn-primary btn-sm video-pick' }}" title="{{ label }}"><i
+      class="bi {{ icon }}" aria-hidden="true"></i>{{ '' if compact else label }}<input
+      type="file" name="video" accept="video/*" class="visually-hidden" aria-label="{{ label }}" onchange="this.form.submit()"></label>
+</form>
+{% endmacro %}
 {% block content %}
 <div class="analysis-workbench">
   <aside class="analysis-workbench-sidebar" aria-label="測試資訊">
@@ -69,11 +77,7 @@
           </div>
           <div class="modal-body">
             <div class="alert alert-warning small">匯入後會覆蓋此測試目前的 EMG、踏板、阻力／訓練器、基準與原始檔資料。</div>
-            <div class="row g-3">{% for kind, label in [('emg','EMG 原始 CSV'),('pedal','踏板 CSV'),('trainer','阻力／訓練器
-              CSV'),('angle','踏板角度 CSV')] %}<div class="col-md-6"><label class="form-label" for="modal-{{ kind }}">{{
-                  label
-                  }}</label><input class="form-control" type="file" id="modal-{{ kind }}" name="{{ kind }}"
-                  accept=".csv,text/csv"></div>{% endfor %}</div>
+            <div class="row g-3">{{ csv_inputs('modal', 'col-md-6') }}</div>
           </div>
           <div class="modal-footer"><button type="button" class="btn btn-outline-secondary"
               data-bs-dismiss="modal">取消</button><button type="submit" class="btn btn-primary">匯入並重新分析</button></div>
@@ -128,7 +132,7 @@
             data-bs-toggle="modal" data-bs-target="#raw-data-import">匯入原始資料</button><a class="btn btn-dark"
             href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
           <form method="post" action="{{ url_for('analysis.delete_session', session_id=record.session_id) }}"
-            class="d-inline" data-confirm-delete data-confirm-message="確定要永久刪除這次測試的分析與原始資料嗎？此操作無法復原。"><input
+            class="d-inline" data-confirm-title="是否要刪除？" data-confirm-message="確定要永久刪除這次測試的分析與原始資料嗎？此操作無法復原。"><input
               type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit"
               class="btn btn-danger">刪除測試</button></form>
         </div>
@@ -148,58 +152,41 @@
           <span class="text-secondary small">僅供騎乘訓練指標計算</span><button class="btn btn-outline-dark btn-sm"
             type="submit">套用</button>
         </form>
-        {% if pedal_power_series or pedal_cadence_series or pedal_balance_series %}
+        {% if chart_payload.pedal_power_series or chart_payload.pedal_cadence_series or chart_payload.pedal_balance_series %}
+        {% set pedal_summary = pedal_summary or {} %}
         <div class="pedal-workspace">
           <aside class="pedal-sidebar">
             <div class="surface form-panel pedal-summary-card">
               <h3>踏板資訊</h3>
               <div class="pedal-facts">
-                <div><span>測試時長</span><strong>{{ '%.0f 秒'|format(pedal_summary.duration_seconds) if pedal_summary and
-                    pedal_summary.duration_seconds is not none else '—' }}</strong></div>
-                <div><span>資料筆數</span><strong>{{ pedal_summary.sample_count if pedal_summary else '—' }} 筆</strong>
+                <div><span>測試時長</span><strong>{{ num(pedal_summary.duration_seconds, '%.0f 秒') }}</strong></div>
+                <div><span>資料筆數</span><strong>{{ pedal_summary.sample_count|default('—') }} 筆</strong>
                 </div>
-                <div><span>平均／最大功率</span><strong>{{ '%.0f'|format(pedal_summary.average_power_w) if pedal_summary and
-                    pedal_summary.average_power_w is not none else '—' }}／{{ '%.0f
-                    W'|format(pedal_summary.maximum_power_w)
-                    if pedal_summary and pedal_summary.maximum_power_w is not none else '—' }}</strong></div>
-                <div><span>平均／最大踏頻</span><strong>{{ '%.0f'|format(pedal_summary.average_cadence_rpm) if pedal_summary
-                    and
-                    pedal_summary.average_cadence_rpm is not none else '—' }}／{{ '%.0f
-                    rpm'|format(pedal_summary.maximum_cadence_rpm) if pedal_summary and
-                    pedal_summary.maximum_cadence_rpm is
-                    not none else '—' }}</strong></div>
+                <div><span>平均／最大功率</span><strong>{{ num(pedal_summary.average_power_w, '%.0f') }}／{{ num(pedal_summary.maximum_power_w, '%.0f W') }}</strong></div>
+                <div><span>平均／最大踏頻</span><strong>{{ num(pedal_summary.average_cadence_rpm, '%.0f') }}／{{ num(pedal_summary.maximum_cadence_rpm, '%.0f rpm') }}</strong></div>
               </div>
             </div>
             {% if pedal_performance %}<div class="surface form-panel pedal-summary-card">
               <h3>訓練負荷</h3>
               <div class="performance-grid">
-                <div><span>標準化功率</span><strong>{{ '%.0f W'|format(pedal_performance.normalized_power_w) if
-                    pedal_performance.normalized_power_w is not none else '—' }}</strong></div>
-                <div><span>強度因子</span><strong>{{ '%.2f'|format(pedal_performance.intensity_factor) if
-                    pedal_performance.intensity_factor is not none else '—' }}</strong></div>
-                <div><span>訓練負荷 TSS</span><strong>{{ '%.1f'|format(pedal_performance.tss) if pedal_performance.tss is
-                    not
-                    none else '—' }}</strong></div>
-                <div><span>累積踩踏輸出</span><strong>{{ '%.1f kJ'|format(pedal_performance.energy_kj) if
-                    pedal_performance.energy_kj is not none else '—' }}</strong></div>
+                <div><span>標準化功率</span><strong>{{ num(pedal_performance.normalized_power_w, '%.0f W') }}</strong></div>
+                <div><span>強度因子</span><strong>{{ num(pedal_performance.intensity_factor, '%.2f') }}</strong></div>
+                <div><span>訓練負荷 TSS</span><strong>{{ num(pedal_performance.tss, '%.1f') }}</strong></div>
+                <div><span>累積踩踏輸出</span><strong>{{ num(pedal_performance.energy_kj, '%.1f kJ') }}</strong></div>
               </div>
             </div>{% endif %}
             <div class="surface form-panel pedal-summary-card">
               <h3>雙腳平衡與估計功率</h3>
               <div class="balance-rings">
                 <div class="balance-ring balance-left"
-                  style="--balance: {{ pedal_summary.average_left_balance_percent if pedal_summary and pedal_summary.average_left_balance_percent is not none else 0 }}%">
-                  <span class="balance-value">{{ '%.1f%%'|format(pedal_summary.average_left_balance_percent) if
-                    pedal_summary and pedal_summary.average_left_balance_percent is not none else '—' }}</span>
-                  <small>左腳</small><strong>{{ '%.1f W'|format(pedal_summary.average_left_power_w) if pedal_summary and
-                    pedal_summary.average_left_power_w is not none else '—' }}</strong>
+                  style="--balance: {{ pedal_summary.average_left_balance_percent or 0 }}%">
+                  <span class="balance-value">{{ num(pedal_summary.average_left_balance_percent, '%.1f%%') }}</span>
+                  <small>左腳</small><strong>{{ num(pedal_summary.average_left_power_w, '%.1f W') }}</strong>
                 </div>
                 <div class="balance-ring balance-right"
-                  style="--balance: {{ pedal_summary.average_right_balance_percent if pedal_summary and pedal_summary.average_right_balance_percent is not none else 0 }}%">
-                  <span class="balance-value">{{ '%.1f%%'|format(pedal_summary.average_right_balance_percent) if
-                    pedal_summary and pedal_summary.average_right_balance_percent is not none else '—' }}</span>
-                  <small>右腳</small><strong>{{ '%.1f W'|format(pedal_summary.average_right_power_w) if pedal_summary and
-                    pedal_summary.average_right_power_w is not none else '—' }}</strong>
+                  style="--balance: {{ pedal_summary.average_right_balance_percent or 0 }}%">
+                  <span class="balance-value">{{ num(pedal_summary.average_right_balance_percent, '%.1f%%') }}</span>
+                  <small>右腳</small><strong>{{ num(pedal_summary.average_right_power_w, '%.1f W') }}</strong>
                 </div>
               </div>
             </div>
@@ -232,14 +219,44 @@
           {{ feature_report_html }}
           {% if emg_fatigue %}
           <section class="emg-fatigue-section">
-            <div class="emg-fatigue" data-fatigue='{{ emg_fatigue|tojson }}'></div>
+            <div class="emg-fatigue" data-fatigue='{{ emg_fatigue|tojson }}'>
+              <section class="surface analysis-chart-card emg-fatigue-timeline">
+                <header class="emg-fatigue-card-header">
+                  <h4>疲勞趨勢</h4>
+                  <div class="angle-chart-controls">
+                    <label>肌肉 <select id="emg-fatigue-muscle" class="form-select form-select-sm"></select></label>
+                    <label>RMS 單位 <select id="emg-fatigue-mode" class="form-select form-select-sm">
+                        <option value="mv">mV（原始振幅）</option>
+                        <option value="pct">%（相對開始 30 秒）</option>
+                      </select></label>
+                  </div>
+                </header>
+                {% for kind in ('rms', 'mdf') %}
+                <div class="emg-fatigue-timeline-panel">
+                  <div id="emg-fatigue-{{ kind }}" class="qt-chart emg-fatigue-timeline-chart"></div>
+                  <div id="emg-fatigue-{{ kind }}-rate" class="emg-fatigue-rate-note" aria-live="polite"></div>
+                </div>
+                {% endfor %}
+              </section>
+              <section class="surface analysis-chart-card emg-fatigue-comparison">
+                <header class="emg-fatigue-card-header">
+                  <h4>前後段肌肉變化</h4>
+                </header>
+                <p class="emg-fatigue-window-note"></p>
+                <div class="row g-3">
+                  {% for kind in ('rms', 'mdf') %}
+                  <div class="col-xxl-6"><div id="emg-change-{{ kind }}" class="qt-chart emg-fatigue-change-chart"></div></div>
+                  {% endfor %}
+                </div>
+              </section>
+            </div>
           </section>
           {% elif fatigue_error %}<div class="surface empty mt-3">時間曲線無法顯示：{{ fatigue_error }}</div>{% endif %}
         {% else %}
           <div class="surface empty">{{ feature_error or '此測試沒有可分析的原始 EMG 資料。' }}</div>
         {% endif %}
         {% else %}
-        {% if emg_bars %}
+        {% if chart_payload.emg_bars %}
         <div class="row g-3 mb-4 emg-chart-row">
           <div class="col-xl-6">
             <div class="surface analysis-chart-card">
@@ -256,7 +273,7 @@
           <div class="chart-card-header envelope-header">
             <div class="d-flex align-items-center gap-2"><label class="form-label mb-0"
                 for="envelope-muscle">肌肉</label><select id="envelope-muscle"
-                class="form-select form-select-sm envelope-select">{% for item in emg_envelopes %}<option
+                class="form-select form-select-sm envelope-select">{% for item in chart_payload.emg_envelopes %}<option
                   value="{{ item.slot }}">{{ item.label }}</option>{% endfor %}</select></div>
           </div>
           <div id="emg-envelope-chart" class="qt-chart qt-chart-large"></div>
@@ -309,13 +326,12 @@
                 <td class="emg-muscle-cell"><strong>{{ emg_channel_names.get(slot|string, '未設定肌肉名稱')
                     }}</strong><small>S{{
                     '%02d'|format(slot|int) }}</small></td>
-                <td>{{ '%.3f mV'|format(item.rms_mv.mean) if item.rms_mv.mean is not none else '--' }}</td>
-                <td>{{ '%.3f mV'|format(item.rms_mv.max) if item.rms_mv.max is not none else '--' }}</td>
+                <td>{{ num(item.rms_mv.mean, '%.3f mV', '--') }}</td>
+                <td>{{ num(item.rms_mv.max, '%.3f mV', '--') }}</td>
                 <td>{% set baseline = emg_baseline_info.get(slot|string, {}) %}{% if baseline.applied is defined and
                   baseline.applied is not none %}{% set baseline_change = item.comparison.mean %}<strong class="{{
                     'emg-baseline-higher' if baseline_change is not none and baseline_change >= 0.0005 else
-                    'emg-baseline-lower' if baseline_change is not none and baseline_change <= -0.0005 else '' }}">{{ 'Δ %+.3f mV'|format(item.comparison.mean) if
-                    item.comparison.mean is not none else '—' }}</strong><small class="d-block text-secondary">已套用 {{
+                    'emg-baseline-lower' if baseline_change is not none and baseline_change <= -0.0005 else '' }}">{{ num(item.comparison.mean, 'Δ %+.3f mV') }}</strong><small class="d-block text-secondary">已套用 {{
                     '%.3f
                     mV'|format(baseline.applied) }}</small>{% elif baseline.reference is defined and baseline.reference
                   is
@@ -323,8 +339,7 @@
                     mV'|format(baseline.reference) }}</small>{% elif baseline.prior is defined and baseline.prior is not
                   none %}<span class="text-secondary">此測試未套用基準值</span>{% else %}<span
                     class="text-secondary">此測試無基準值</span>{% endif %}</td>
-                <td>{{ '%.3f'|format(item.early_rms_mv) if item.early_rms_mv is not none else '--' }} → {{
-                  '%.3f'|format(item.late_rms_mv) if item.late_rms_mv is not none else '--' }} mV</td>
+                <td>{{ num(item.early_rms_mv, '%.3f', '--') }} → {{ num(item.late_rms_mv, '%.3f', '--') }} mV</td>
                 <td>{{ item.quality|join('、') if item.quality else '有效' }}</td>
               </tr>
               {% else %}<tr>
@@ -341,18 +356,18 @@
       {% if selected_view == 'combined' %}
         <div class="angle-view-nav-row mb-3">
         <nav class="angle-view-nav" aria-label="綜合分析項目">
-          {% for key, title in angle_sections %}<a
+          {% for key, title in angle_sections.items() %}<a
             class="angle-view-link {{ 'active' if angle_section == key else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='combined', angle_section=key) }}{{ angle_query_suffix }}">{{
             title }}</a>{% endfor %}
         </nav>
-        <div class="video-cycle-method-slot"></div>
+        <div class="video-cycle-method-slot">{% if video_cycle_report and angle_section != 'video' %}{{ cycle_method(video_cycle_report) }}{% endif %}</div>
         </div>
       {% endif %}
-      {% if selected_view == 'combined' and angle_section not in ('video', 'cycle', 'continuous') %}
+      {% if selected_view == 'combined' and angle_section not in ('video', 'cycle') %}
       <section class="tab-pane analysis-pane is-active" id="angle-tab">
-        <section class="surface form-panel angle-view-content {{ 'angle-view-content--fatigue' if angle_section == 'fatigue' else '' }}"
-          data-section-title="{{ dict(angle_sections)[angle_section] }}">
+        <section class="surface form-panel angle-view-content"
+          data-section-title="{{ angle_sections[angle_section] }}">
           {% if video_cycle_report %}
           <div class="video-cycle-combined" data-section="{{ angle_section }}" data-report='{{ video_cycle_report|tojson }}'></div>
           {% else %}
@@ -362,12 +377,12 @@
             <div class="angle-chart-placeholder-plot" role="img" aria-label="熱圖預留位置">
               <span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
-            <p>{{ angle_error or '完成影片踩踏週期分析與 EMG 對齊後，熱圖會顯示在這裡。' }}</p>
+            <p>{{ angle_error }}</p>
           </div>
           {% else %}
           <div class="angle-empty"><span class="angle-empty-icon" aria-hidden="true">◌</span>
             <p class="fw-semibold mb-2">需要影片踩踏週期才能顯示分析</p>
-            <p class="text-secondary mb-0">{{ angle_error or '請先在影片頁上傳側面影片，完成踩踏週期偵測與 EMG 對齊；完成後這裡會以影片量測的踩踏角度（0° = 最高點）顯示分析。' }}</p>
+            <p class="text-secondary mb-0">{{ angle_error }}</p>
           </div>
           {% endif %}
           {% endif %}
@@ -376,16 +391,19 @@
       {% endif %}
       {% if selected_view == 'combined' and angle_section == 'cycle' %}
       <section class="tab-pane analysis-pane is-active" id="cycle-tab">
-        {% if cycle_report_html %}
+        {% if video_cycle_report %}
           <section class="surface form-panel video-emg-report" aria-label="影片週期 EMG 分析">
             <h3>每圈肌肉變化比較</h3>
             <p class="cycle-table-legend">紅色：p 值小於 0.01</p>
-            <div class="video-emg-table table-responsive feature-table-wrap"></div>
+            <div class="video-emg-table table-responsive feature-table-wrap">{{ cycle_summary_table(video_cycle_report.summary) }}</div>
           </section>
-          {{ cycle_report_html }}
+          {% if video_cycle_report.cycles %}
+          <section class="surface form-panel cycle-trend-section" aria-label="RMS 逐圈變化"><div id="cycle-rms-trend" class="qt-chart cycle-trend-chart"></div></section>
+          <section class="surface form-panel cycle-trend-section" aria-label="MDF 逐圈變化"><div id="cycle-mdf-trend" class="qt-chart cycle-trend-chart"></div></section>
+          {% else %}<div class="surface empty">影片週期內沒有可分析的 EMG。</div>{% endif %}
           <div class="video-cycle-combined" data-section="cycle" data-report='{{ video_cycle_report|tojson }}'></div>
         {% else %}
-          <div class="surface empty">{{ cycle_error or '需要先在影片頁完成踩踏週期偵測與 EMG 對齊。' }}</div>
+          <div class="surface empty">{{ angle_error }}</div>
         {% endif %}
       </section>
       {% endif %}
@@ -393,7 +411,7 @@
       <section class="tab-pane analysis-pane is-active video-review-page" id="video-tab">
         <section class="download-section">
           <div class="video-grid">
-            {% for kind, label in [('video1', '攝影機 1'), ('video2', '攝影機 2')] %}
+            {% for kind, label in video_slots.items() %}
             {% set video = session_videos.get(kind) %}
             {% set state = video.state if video else 'empty' %}
             <article class="video-card" data-video-slot="{{ kind }}"
@@ -405,15 +423,9 @@
               </div>
                 {% if state == 'ready' %}
                 <div class="video-header-actions">
-                  <form class="video-upload-form" method="post" enctype="multipart/form-data"
-                    action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
-                    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-                    <button type="button" class="video-icon-button" title="更換影片" aria-label="更換影片"
-                      onclick="this.form.querySelector('input[type=file]').click()"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button>
-                    <input type="file" name="video" accept="video/*" hidden onchange="this.form.submit()">
-                  </form>
+                  {{ video_upload(kind, '更換影片', 'bi-arrow-repeat', compact=true) }}
                   <form method="post" action="{{ url_for('analysis.delete_video', session_id=record.session_id, kind=kind) }}"
-                    data-confirm-delete data-confirm-message="確定要刪除這段影片嗎？此操作無法復原。">
+                    data-confirm-title="是否要刪除？" data-confirm-message="確定要刪除這段影片嗎？此操作無法復原。">
                     <input type="hidden" name="csrf" value="{{ csrf_token }}">
                     <button type="submit" class="video-icon-button video-icon-button--danger" title="刪除影片" aria-label="刪除影片"><i class="bi bi-trash" aria-hidden="true"></i></button>
                   </form>
@@ -442,13 +454,7 @@
                   video.message %}：{{ video.message }}{% endif %}</span>
               </div>
               <div class="video-actions">
-                <form class="video-upload-form" method="post" enctype="multipart/form-data"
-                  action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
-                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
-                  <label class="btn btn-primary btn-sm video-pick"><i class="bi bi-arrow-repeat"
-                      aria-hidden="true"></i>重新上傳<input type="file" name="video" accept="video/*" hidden
-                      onchange="this.form.submit()"></label>
-                </form>
+                {{ video_upload(kind, '重新上傳', 'bi-arrow-repeat') }}
                 <form method="post"
                   action="{{ url_for('analysis.delete_video', session_id=record.session_id, kind=kind) }}">
                   <input type="hidden" name="csrf" value="{{ csrf_token }}">
@@ -461,19 +467,13 @@
                 <span class="video-empty-hint"><i class="bi bi-camera-video" aria-hidden="true"></i>尚未上傳此攝影機影片</span>
               </div>
               <div class="video-actions">
-                <form class="video-upload-form" method="post" enctype="multipart/form-data"
-                  action="{{ url_for('analysis.upload_video', session_id=record.session_id, kind=kind) }}">
-                  <input type="hidden" name="csrf" value="{{ csrf_token }}">
-                  <label class="btn btn-primary btn-sm video-pick"><i class="bi bi-upload"
-                      aria-hidden="true"></i>補傳影片<input type="file" name="video" accept="video/*" hidden
-                      onchange="this.form.submit()"></label>
-                </form>
+                {{ video_upload(kind, '補傳影片', 'bi-upload') }}
               </div>
               {% endif %}
             </article>
             {% endfor %}
           </div>
-          {% if session_videos.get('video1') and session_videos.get('video1').state == 'ready' or session_videos.get('video2') and session_videos.get('video2').state == 'ready' %}
+          {% if session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}
           <div class="video-analysis-area" data-csrf="{{ csrf_token }}">
           <div class="surface video-analysis-overview">
             <header class="video-analysis-header video-analysis-overview-header">
@@ -521,29 +521,18 @@
                 <div class="video-analysis-settings">
                   <h4>分析設定</h4>
                   <label>側面影片 <select class="form-select form-select-sm video-joint-source">
-                    {% for kind, label in [('video1', '攝影機 1'), ('video2', '攝影機 2')] %}
+                    {% for kind, label in video_slots.items() %}
                     {% if session_videos.get(kind) and session_videos.get(kind).state == 'ready' %}
                     <option value="{{ kind }}" {% if kind == saved_video_kind %}selected{% endif %} data-analysis-url="{{ url_for('analysis.video_joint_angles', session_id=record.session_id, kind=kind) }}" data-align-url="{{ url_for('analysis.video_emg_align', session_id=record.session_id, kind=kind) }}" data-saved-url="{{ url_for('analysis.saved_video_analysis', session_id=record.session_id, kind=kind) }}" data-video-url="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}">{{ label }}：{{ session_videos[kind].name }}</option>
                     {% endif %}{% endfor %}
                   </select></label>
                   <label>分析側別 <select class="form-select form-select-sm video-joint-side"><option value="R">右腳</option><option value="L">左腳</option></select></label>
-                  <p class="video-emg-alignment text-secondary small" role="status">分析影片時會自動與 EMG、踏板對齊。</p>
-                  <details class="video-emg-adjust small">
-                    <summary>對齊微調（通常不需要）</summary>
-                    <label>影片裁切起點對應的 EMG 秒數 <input class="form-control form-control-sm video-emg-anchor" type="number" step="0.001" placeholder="自動"></label>
-                    <div class="video-emg-adjust-actions">
-                      <button type="button" class="btn btn-secondary btn-sm" data-anchor-shift="-1">提早一圈</button>
-                      <button type="button" class="btn btn-secondary btn-sm" data-anchor-shift="1">延後一圈</button>
-                      <button type="button" class="btn btn-dark btn-sm" data-anchor-apply>套用</button>
-                      <button type="button" class="btn btn-link btn-sm" data-anchor-auto>恢復自動</button>
-                    </div>
-                  </details>
                   <div class="video-analysis-actions">
                     <button type="button" class="btn btn-secondary btn-sm video-patient-select">① 框選病人</button>
                     <button type="button" class="btn btn-dark btn-sm video-joint-run">② 分析影片</button>
                   </div>
                   <div class="video-analysis-progress" hidden>
-                    <progress aria-label="影片分析進行中"></progress>
+                    <progress aria-label="影片分析進行中" max="100" value="0"></progress>
                     <span class="video-analysis-stage" role="status"></span>
                   </div>
                   <p class="video-modal-status" role="status"></p>
@@ -564,8 +553,8 @@
               <div class="qt-chart video-ankle-chart" role="img" aria-label="踝點垂直軌跡與踩踏週期最低點" hidden></div>
             </div>
             <div class="video-posture-summary">
+              <div class="video-analysis-section-head"><h4>每圈最大膝彎曲角度</h4></div>
               <div class="video-posture-placeholder">
-                <div class="video-analysis-section-head"><h4>每圈最大膝彎曲角度</h4></div>
                 <div class="video-chart-placeholder" role="img" aria-label="每圈最大膝彎曲角度預留圖表">
                   <div class="video-chart-placeholder-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
                   <p>完成影片分析後，每圈最大膝彎曲角度會顯示在這裡。</p>
@@ -577,24 +566,15 @@
           </div>
           {% endif %}
           <script>
-            (function () {
-              var cards = document.querySelectorAll('.video-card[data-video-state="processing"]');
-              cards.forEach(function (card) {
-                var url = card.getAttribute('data-video-status-url');
-                if (!url) return;
-                var timer = setInterval(function () {
-                  fetch(url, { headers: { 'Accept': 'application/json' } })
-                    .then(function (r) { return r.json(); })
-                    .then(function (s) {
-                      if (s.state && s.state !== 'processing') {
-                        clearInterval(timer);
-                        window.location.reload();
-                      }
-                    })
-                    .catch(function () { /* transient; keep polling */ });
-                }, 4000);
-              });
-            })();
+            // 轉檔在背景進行，每 4 秒查一次狀態，完成後重新載入頁面。
+            document.querySelectorAll('.video-card[data-video-state="processing"]').forEach(card => {
+              const timer = setInterval(async () => {
+                const status = await fetch(card.dataset.videoStatusUrl).then(response => response.json()).catch(() => null);
+                if (!status?.state || status.state === 'processing') return;
+                clearInterval(timer);
+                window.location.reload();
+              }, 4000);
+            });
           </script>
         </section>
       </section>
@@ -634,8 +614,7 @@
           {% set raw_files = files | rejectattr('kind', 'equalto', 'video2') | list %}
           {% if raw_files %}<div class="download-card-grid">
             {% for file in raw_files %}<article class="download-file-card download-file-card--raw">
-              <div><span class="download-file-type">{{ {'emg':'EMG 原始資料', 'pedal':'踏板原始資料', 'trainer':'訓練器／阻力原始資料',
-                  'angle':'踏板角度原始資料'}.get(file.kind, file.kind|upper ~ ' 原始資料') }}</span>
+              <div><span class="download-file-type">{{ raw_file_label(file.kind) }}</span>
               </div>
               <a class="btn btn-outline-dark btn-sm"
                 href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}"><i
@@ -653,7 +632,7 @@
 {% endblock %}
 {% block scripts %}
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='45') }}"></script>{% endif %}
-{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='16') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='44') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='49') }}"></script>{% endif %}
+{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='19') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='47') }}"></script>{% endif %}
 {% endblock %}

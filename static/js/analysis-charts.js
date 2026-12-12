@@ -1,8 +1,63 @@
-﻿(() => {
+// 分析頁共用的 ECharts 設定：工具列（含 CSV 匯出）、自動縮放、數值計算，以及踏板與肌電總覽圖。
+(() => {
   const palette = [
     '#1684d7', '#e95f54', '#7e57c2', '#00897b', '#f39c12', '#5c6bc0', '#43a047', '#c2185b',
     '#00a6a6', '#d1495b', '#725ac1', '#6b8e23', '#d97706', '#0077b6', '#9d4edd', '#e76f51',
   ];
+  const SIDES = [['L', '左腳', '#1684d7'], ['R', '右腳', '#d97706'], [null, '未分側', '#555']];
+  const finite = value => value !== null && Number.isFinite(Number(value)) ? Number(value) : null;
+  const average = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  const signed = (value, digits = 2) => finite(value) == null ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(digits)}`;
+  // 置中移動平均；視窗內有效點少於 minimum 時留空。
+  const rolling = (values, span, minimum = 1) => values.map((_, index) => {
+    const valid = values.slice(Math.max(0, index - Math.floor(span / 2)), index + Math.ceil(span / 2))
+      .filter(value => finite(value) != null);
+    return valid.length >= minimum ? average(valid) : null;
+  });
+  const safeName = title => title.replace(/[\\/:*?"<>|]/g, '_');
+
+  const downloadCsv = (chart, title) => {
+    const option = chart.getOption();
+    const xAxis = option.xAxis?.[0]?.data || [];
+    const yAxis = option.yAxis?.[0]?.data || [];
+    const rows = [['系列', 'X／角度', 'Y／肌肉', '數值']];
+    (option.series || []).forEach((series) => {
+      (series.data || []).forEach((point, index) => {
+        const value = point && typeof point === 'object' && !Array.isArray(point) && 'value' in point ? point.value : point;
+        let x = xAxis[index] ?? index + 1;
+        let y = '';
+        let number = value;
+        if (Array.isArray(value)) {
+          if (series.coordinateSystem === 'polar') {
+            [number, x] = value;
+          } else if (series.type === 'heatmap') {
+            x = xAxis[value[0]] ?? value[0];
+            y = yAxis[value[1]] ?? value[1];
+            number = value[2];
+          } else {
+            [x, number] = value;
+          }
+        }
+        rows.push([series.name || title, x, y, number ?? '']);
+      });
+    });
+    // 以 = + - @ 開頭的文字加上單引號，避免 Excel 當成公式執行。
+    const csvCell = value => {
+      const text = String(value ?? '');
+      const safe = typeof value === 'string' && /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${safeName(title)}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const chartToolbox = (chart, title) => ({
     show: true, right: 12, top: 8, itemSize: 16, itemGap: 12,
     feature: {
@@ -10,60 +65,19 @@
       myDownloadCsv: {
         show: true, title: '下載圖表資料 CSV',
         icon: 'path://M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
-        onclick: () => {
-          const option = chart.getOption();
-          const xAxis = option.xAxis?.[0]?.data || [];
-          const yAxis = option.yAxis?.[0]?.data || [];
-          const rows = [['系列', 'X／角度', 'Y／肌肉', '數值']];
-          (option.series || []).forEach((series) => {
-            (series.data || []).forEach((point, index) => {
-              const value = point && typeof point === 'object' && !Array.isArray(point) && 'value' in point ? point.value : point;
-              let x = xAxis[index] ?? index + 1;
-              let y = '';
-              let number = value;
-              if (Array.isArray(value)) {
-                if (series.coordinateSystem === 'polar') {
-                  [number, x] = value;
-                } else if (series.type === 'heatmap') {
-                  x = xAxis[value[0]] ?? value[0];
-                  y = yAxis[value[1]] ?? value[1];
-                  number = value[2];
-                } else {
-                  [x, number] = value;
-                }
-              }
-              rows.push([series.name || title, x, y, number ?? '']);
-            });
-          });
-          const csvCell = value => {
-            const text = String(value ?? '');
-            const safe = typeof value === 'string' && /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
-            return `"${safe.replaceAll('"', '""')}"`;
-          };
-          const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
-          const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = `${title.replace(/[\\/:*?"<>|]/g, '_')}.csv`;
-          document.body.append(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        },
+        onclick: () => downloadCsv(chart, title),
       },
-      saveAsImage: { show: true, title: '下載圖表圖片', name: title.replace(/[\\/:*?"<>|]/g, '_'), pixelRatio: 2 },
+      saveAsImage: { show: true, title: '下載圖表圖片', name: safeName(title), pixelRatio: 2 },
     },
   });
-  const bindResize = (chart) => {
-    window.addEventListener('resize', () => chart.resize(), { passive: true });
-    document.addEventListener('shown.bs.tab', () => chart.resize());
-    // A report panel can change width without a browser resize (responsive
-    // grid, modal close, or the in-place angle-tab transition).
-    if (window.ResizeObserver) {
-      const observer = new ResizeObserver(() => chart.resize());
-      observer.observe(chart.getDom());
-    }
-    requestAnimationFrame(() => chart.resize());
+  // 建立圖表並跟著容器大小縮放；找不到容器或沒有資料時不建立。
+  const create = (id, rows) => {
+    const element = document.getElementById(id);
+    if (!element || !rows?.length) return null;
+    const chart = echarts.init(element);
+    if (window.ResizeObserver) new ResizeObserver(() => chart.resize()).observe(element);
+    else window.addEventListener('resize', () => chart.resize(), { passive: true });
+    return chart;
   };
   const base = (title, chart) => ({
     title: { text: title, left: 'center' },
@@ -78,12 +92,10 @@
     backgroundColor: 'transparent',
   });
 
-  window.EmgCharts = {
-    toolbox: chartToolbox,
+  const charts = {
     pedalSeries(id, series, unit, average, maximum, color, scatter = false) {
-      const element = document.getElementById(id);
-      if (!element || !window.echarts || !series?.length) return;
-      const chart = echarts.init(element, null, { renderer: 'canvas' });
+      const chart = create(id, series);
+      if (!chart) return;
       const title = scatter ? '左右踩踏平衡' : unit === 'W' ? '踩踏功率' : '踩踏頻率';
       const option = base(title, chart);
       option.legend = { show: scatter, top: 58, left: 'center' };
@@ -112,15 +124,12 @@
         data: item.data,
       }));
       chart.setOption(option);
-      bindResize(chart);
     },
     bars(id, rows, title, field) {
-      const element = document.getElementById(id);
-      if (!element || !window.echarts || !rows?.length) return;
-      const chart = echarts.init(element, null, { renderer: 'canvas' });
+      const chart = create(id, rows);
+      if (!chart) return;
       const option = base(title, chart);
       delete option.legend;
-      option.toolbox = chartToolbox(chart, title);
       option.dataZoom = [{ type: 'inside', xAxisIndex: 0, filterMode: 'none' }];
       option.tooltip = { trigger: 'item', formatter: item => `${rows[item.dataIndex].label}<br>${title}：${Number(item.value).toFixed(3)} mV` };
       option.grid = { left: 48, right: 24, top: 64, bottom: 60, containLabel: true };
@@ -131,13 +140,11 @@
         data: rows.map((row, index) => ({ value: row[field], itemStyle: { color: palette[index % palette.length] } }))
       }];
       chart.setOption(option);
-      bindResize(chart);
     },
     selectableEnvelope(id, selectId, envelopes) {
-      const element = document.getElementById(id);
+      const chart = create(id, envelopes);
+      if (!chart) return;
       const select = document.getElementById(selectId);
-      if (!element || !select || !window.echarts || !envelopes?.length) return;
-      const chart = echarts.init(element, null, { renderer: 'canvas' });
       const draw = () => {
         const item = envelopes.find(value => value.slot === select.value) || envelopes[0];
         const option = base('肌肉原始波形與 RMS 峰值包絡', chart);
@@ -148,9 +155,6 @@
           .filter(Number.isFinite);
         const lastPointS = pointTimes.length ? Math.max(...pointTimes) : 0;
         const durationS = Number(item.duration_s);
-        // Keep both slider handles inside the recorded time span.  Users can
-        // drag either handle to resize the visible time range, or drag the
-        // selected region to pan it.
         const maxTimeS = Number.isFinite(durationS) && durationS > 0 ? durationS : lastPointS;
         option.xAxis = {
           type: 'value', min: 0, max: maxTimeS || undefined,
@@ -164,38 +168,29 @@
             labelFormatter: value => `${Number(value).toFixed(1)} s` },
         ];
         option.yAxis = { type: 'value', name: '振幅／RMS（mV）' };
-        const series = [];
-        const hasRaw = Array.isArray(item.raw) && item.raw.length;
-        if (hasRaw) {
-          series.push({
+        const hasRaw = item.raw?.length > 0;
+        option.series = [
+          ...(hasRaw ? [{
             name: '原始波形', type: 'line', showSymbol: false, smooth: false,
             sampling: 'lttb', z: 1, silent: true,
-            // itemStyle supplies the legend icon colour; lineStyle supplies
-            // the plotted waveform colour.
             itemStyle: { color: '#525862' },
             lineStyle: { width: 0.8, color: '#525862', opacity: 0.72 },
             data: item.raw,
-          });
-        }
-        series.push({
+          }] : []),
+          {
           name: 'RMS 包絡', type: 'line', showSymbol: false, smooth: false, z: 3,
           lineStyle: { width: 2, color: '#d13438' }, itemStyle: { color: '#d13438' }, data: item.data,
-        });
-        option.series = series;
-        option.legend = hasRaw
-          ? { show: true, top: 40, left: 'center', data: ['原始波形', 'RMS 包絡'] }
-          : undefined;
-        if (!hasRaw) delete option.legend;
+          },
+        ];
+        option.legend = { show: hasRaw, top: 40, left: 'center' };
         chart.setOption(option, true);
       };
       select.addEventListener('change', draw);
       draw();
-      bindResize(chart);
     },
     comparison(id, rows) {
-      const element = document.getElementById(id);
-      if (!element || !window.echarts || !rows?.length) return;
-      const chart = echarts.init(element, null, { renderer: 'canvas' });
+      const chart = create(id, rows);
+      if (!chart) return;
       const option = base('兩次測試 RMS 中位數比較', chart);
       option.xAxis = { type: 'category', data: rows.map(row => row.label), axisLabel: { rotate: 35 } };
       option.yAxis = { type: 'value', name: 'mV' };
@@ -204,7 +199,23 @@
         { name: '量測 B', type: 'bar', itemStyle: { color: palette[1] }, data: rows.map(row => row.second) },
       ];
       chart.setOption(option);
-      bindResize(chart);
     },
   };
+  window.EmgCharts = { toolbox: chartToolbox, SIDES, finite, average, signed, rolling };
+
+  // 圖表資料放在本檔之後的 <script type="application/json">，等頁面讀完再畫。
+  document.addEventListener('DOMContentLoaded', () => {
+    const read = id => JSON.parse(document.getElementById(id)?.textContent || 'null');
+    const session = read('session-chart-data');
+    if (session) {
+      const color = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      charts.bars('emg-average-chart', session.emg_bars, '各肌肉 RMS 平均值', 'mean');
+      charts.bars('emg-peak-chart', session.emg_bars, '各肌肉 RMS Peak 值', 'peak');
+      charts.selectableEnvelope('emg-envelope-chart', 'envelope-muscle', session.emg_envelopes);
+      charts.pedalSeries('pedal-power-chart', session.pedal_power_series, 'W', session.average_power_w, session.maximum_power_w, color('--chart-power'));
+      charts.pedalSeries('pedal-cadence-chart', session.pedal_cadence_series, 'rpm', session.average_cadence_rpm, session.maximum_cadence_rpm, color('--chart-cadence'));
+      charts.pedalSeries('pedal-balance-chart', session.pedal_balance_series, '%', null, null, color('--chart-balance'), true);
+    }
+    charts.comparison('comparison-rms-chart', read('comparison-chart-data'));
+  });
 })();

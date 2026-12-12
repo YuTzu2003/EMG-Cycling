@@ -1,3 +1,4 @@
+"""以背景 Edge／Chromium 把網頁報告轉成 PDF。"""
 from __future__ import annotations
 import os
 from threading import BoundedSemaphore
@@ -8,12 +9,7 @@ _ORIGIN = "https://report.internal"
 
 
 def render_pdf(app: Flask, report_path: str, *, session_cookie: str | None = None) -> bytes:
-    """Serve local report requests through Flask, independent of public host/port.
-
-    Only the fixed synthetic origin is intercepted. A separate client carries
-    the signed user session, while external chart/font resources load normally.
-    No public URL from request headers is used as a browser navigation target.
-    """
+    """頁面請求直接交給 Flask 處理，不經過網路；同時最多產生兩份。"""
     if not _render_slots.acquire(timeout=1):
         raise RuntimeError("目前有其他 PDF 正在產生，請稍後重試。")
     try:
