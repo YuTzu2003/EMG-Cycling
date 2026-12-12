@@ -125,7 +125,7 @@ def _video_phase_figures(pdf: PdfPages, profiles: list[dict], font: FontProperti
     for row in all_rows:
         if row.get('mean_percent') is not None:
             matrix[channels.index(row['channel']), bins.index(float(row['angle_deg']))] = float(row['mean_percent'])
-    figure = _page('踩踏角度 EMG 熱圖', font)
+    figure = _page('肌群踩踏角度熱圖', font)
     axis = figure.add_subplot(111)
     image = axis.imshow(matrix, aspect='auto', vmin=0, vmax=100, cmap='magma',
                         extent=(0, 360, len(channels) - .5, -.5))
@@ -137,7 +137,7 @@ def _video_phase_figures(pdf: PdfPages, profiles: list[dict], font: FontProperti
     figure.subplots_adjust(left=.17, right=.9, bottom=.12, top=.83)
     pdf.savefig(figure)
     for offset in range(0, len(channels), 4):
-        figure = _page('踩踏角度 EMG 圓形圖', font)
+        figure = _page('肌肉踩踏角度圓形圖', font)
         for index, channel in enumerate(channels[offset:offset + 4], 1):
             axis = figure.add_subplot(2, 2, index, projection='polar')
             for phase, label, color in (('start', '前段', '#34343a'), ('end', '後段', '#176b62')):

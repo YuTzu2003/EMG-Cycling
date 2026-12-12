@@ -358,7 +358,7 @@
           {% else %}
           {% if angle_section == 'heatmap' %}
           <div class="angle-chart-placeholder">
-            <h2>EMG 踩踏角度熱圖</h2>
+            <h2>肌群踩踏角度熱圖</h2>
             <div class="angle-chart-placeholder-plot" role="img" aria-label="熱圖預留位置">
               <span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
@@ -378,7 +378,7 @@
       <section class="tab-pane analysis-pane is-active" id="cycle-tab">
         {% if cycle_report_html %}
           <section class="surface form-panel video-emg-report" aria-label="影片週期 EMG 分析">
-            <h3>影片週期 EMG 分析</h3>
+            <h3>每圈肌肉變化比較</h3>
             <p class="cycle-table-legend">紅色：p 值小於 0.01</p>
             <div class="video-emg-table table-responsive feature-table-wrap"></div>
           </section>
@@ -386,19 +386,6 @@
           <div class="video-cycle-combined" data-section="cycle" data-report='{{ video_cycle_report|tojson }}'></div>
         {% else %}
           <div class="surface empty">{{ cycle_error or '需要先在影片頁完成踩踏週期偵測與 EMG 對齊。' }}</div>
-        {% endif %}
-      </section>
-      {% endif %}
-      {% if selected_view == 'combined' and angle_section == 'continuous' %}
-      <section class="tab-pane analysis-pane is-active" id="continuous-tab">
-        <p class="text-secondary small mb-3">踏板和 EMG 以系統時間對齊後疊在一起，看每條肌肉隨踏頻爆發多少；下方附老師 DataLake 的時間同步檢查（EMG、踏板、影片各自的踏頻曲線），
-          以及每條肌肉的 RMS 對時間。縱軸為肌肉活化振幅（非肌力）。</p>
-        {% if continuous_report_html %}
-          {{ continuous_report_html }}
-          <script type="application/json" id="continuous-data">{{ continuous_data|tojson }}</script>
-          <script src="{{ url_for('static', filename='js/continuous-report.js', v='2') }}"></script>
-        {% else %}
-          <div class="surface empty">{{ continuous_error or '此測試沒有可做連續分析的原始 EMG 與踏板資料。' }}</div>
         {% endif %}
       </section>
       {% endif %}
@@ -569,7 +556,7 @@
             </div>
           <section class="surface analysis-chart-card mb-3 video-analysis-charts">
             <div class="video-analysis-trace">
-              <div class="video-analysis-section-head"><h4>踝點軌跡</h4><p>綠線為垂直位置，橘點為最低點；相鄰兩點界定一個完整週期。</p></div>
+              <div class="video-analysis-section-head"><h4>腳踝活動軌跡</h4><p>綠線為垂直位置，橘點為最低點；相鄰兩點界定一個完整週期。</p></div>
               <div class="video-chart-placeholder video-ankle-placeholder" role="img" aria-label="踝點軌跡預留圖表">
                 <div class="video-chart-placeholder-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
                 <p>完成影片分析後，踝點軌跡會顯示在這裡。</p>
@@ -644,8 +631,9 @@
               <p>保留當時上傳的 CSV，可重新匯入或另行檢查。</p>
             </div>
           </div>
-          {% if files %}<div class="download-card-grid">
-            {% for file in files %}<article class="download-file-card download-file-card--raw">
+          {% set raw_files = files | rejectattr('kind', 'equalto', 'video2') | list %}
+          {% if raw_files %}<div class="download-card-grid">
+            {% for file in raw_files %}<article class="download-file-card download-file-card--raw">
               <div><span class="download-file-type">{{ {'emg':'EMG 原始資料', 'pedal':'踏板原始資料', 'trainer':'訓練器／阻力原始資料',
                   'angle':'踏板角度原始資料'}.get(file.kind, file.kind|upper ~ ' 原始資料') }}</span>
               </div>
@@ -666,6 +654,6 @@
 {% block scripts %}
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
 {% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='45') }}"></script>{% endif %}
-{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='13') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='40') }}"></script>{% endif %}
+{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='16') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='43') }}"></script>{% endif %}
 {% endblock %}

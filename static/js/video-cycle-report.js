@@ -323,7 +323,7 @@
           const node = document.getElementById(id);
           if (!node) continue;
           const trend = chart(node);
-          const trendTitle = `${metric === 'rms_mv' ? 'RMS' : 'MDF'} 逐圈變化：${name(rows[0] || { channel })}`;
+          const trendTitle = `${metric === 'rms_mv' ? 'RMS' : '肌肉訊號頻率'} 逐圈變化：${name(rows[0] || { channel })}`;
           trend.setOption({
             title: { text: trendTitle, left: 'center' },
             toolbox: toolbox(trend, trendTitle),
@@ -390,7 +390,7 @@
           if (series.length) series[0].markArea = { silent: true, itemStyle: { color: '#1684d718' }, data: [
             ...(startCount ? [[{ xAxis: 1 }, { xAxis: startCount }]] : []),
             ...(endIndex >= 0 ? [[{ xAxis: endIndex + 1, itemStyle: { color: '#d1343818' } }, { xAxis: rows.length }]] : [])] };
-          const title = `逐圈 8 角度：${name(entry)}`;
+          const title = `各踩踏角度逐圈變化：${name(entry)}`;
           instance.setOption({
             title: { text: title, left: 'center' }, toolbox: toolbox(instance, title),
             tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(2)}%` },

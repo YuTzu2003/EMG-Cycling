@@ -34,11 +34,10 @@ from modules.blueprints.analysis.pedal.analysis import (
 )
 from modules.blueprints.analysis.emg.session_analysis import add_point, analyze, new_session, peak_envelope, summary_lines
 from modules.blueprints.analysis.emg.session_compare import compare_sessions, comparison_charts
-from modules.blueprints.analysis.emg.visuals import feature_report, cycle_report, continuous_report, continuous_payload
+from modules.blueprints.analysis.emg.visuals import feature_report, cycle_report
 from modules.blueprints.analysis.emg.fatigue import emg_fatigue
 from modules.blueprints.analysis.emg.features import (
     FeatureSettings, extract_features, fatigue_trends)
-from modules.blueprints.analysis.pedal.continuous_emg import ContinuousSettings, analyze_continuous_emg
 from modules.blueprints.analysis.pdf_report import build_session_pdf
 from modules.services.browser_pdf import render_pdf as _render_browser_pdf
 
@@ -543,11 +542,12 @@ def session_detail(session_id: str):
         ("muscle", "肌肉曲線"),
         ("phase", "前後段肌肉活化程度"), ("heatmap", "肌群踩踏角度熱圖"),
         ("polar", "圓形角度圖"),
-        ("cycle8", "逐圈 8 角度"),
-        ("cycle", "逐圈 EMG"),
-        ("continuous", "連續踏板＋EMG"),
+        ("cycle8", "各角度逐圈變化"),
+        ("cycle", "每圈肌肉變化"),
     )
     angle_section = "video" if legacy_video else request.args.get("angle_section", legacy_section or "video")
+    if angle_section == "continuous":
+        angle_section = "video"
     if angle_section == "profiles":
         angle_section = "muscle"
     if angle_section == "overview":  # 分析重點 was removed; old links land on the first tab
@@ -592,7 +592,24 @@ def session_detail(session_id: str):
         video_cycle_report = None
     emg_bars, emg_envelopes = _emg_ride_charts(document, result)
     if selected_view == "emg" and emg_section == "overview" and "emg" in source_kinds:
-        _attach_waveform_overlay(session_id, document, emg_envelopes)
+        emg_sha = source_sha256(session_id, "emg")
+        if emg_sha and emg_envelopes:
+            config = (ROOT / "sensor_mapping.json").stat().st_mtime_ns
+            key = json.dumps(["emg-waveforms-v1", emg_sha, config,
+                              [item["slot"] for item in emg_envelopes]], sort_keys=True)
+            signature = hashlib.sha256(key.encode()).hexdigest()
+
+            def build_waveforms():
+                items = [{"slot": item["slot"]} for item in emg_envelopes]
+                _attach_waveform_overlay(session_id, document, items)
+                return {item["slot"]: {"raw": item["raw"], "duration_s": item["duration_s"]}
+                        for item in items if "raw" in item}
+
+            waveforms = analysis_cache.emg_waveforms(session_id, signature, build_waveforms)
+            for item in emg_envelopes:
+                item.update(waveforms.get(item["slot"], {}))
+        elif emg_envelopes:
+            _attach_waveform_overlay(session_id, document, emg_envelopes)
     pedal_power_series, pedal_cadence_series, pedal_balance_series = _pedal_chart_series(pedal_performance)
     angle_error = None
     feature_report_html = None
@@ -601,9 +618,6 @@ def session_detail(session_id: str):
     fatigue_error = None
     cycle_report_html = None
     cycle_error = None
-    continuous_report_html = None
-    continuous_error = None
-    continuous_data = None
     if selected_view == "combined" and angle_section not in {"video", "cycle", "continuous"} and not video_cycle_report:
         angle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示踩踏角度分析。"
                        "若之前已分析過，打開影片頁會自動更新為量測的踩踏角度。"
@@ -636,20 +650,6 @@ def session_detail(session_id: str):
         else:
             cycle_error = ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，逐圈 EMG 會以影片偵測到的每一圈計算。"
                            if ready_video else "需要先上傳側面影片並在影片頁完成踩踏週期偵測，逐圈 EMG 以影片偵測到的每一圈計算。")
-    if selected_view == "combined" and angle_section == "continuous":
-        try:
-            continuous_result = _run_pedal_emg(
-                session_id, document, source_kinds, "連續",
-                lambda emg, pedal, sides: analyze_continuous_emg(
-                    emg, pedal, sides, ContinuousSettings(),
-                    # The video's pedal cycles add the third stream to the DataLake check.
-                    video_cycles=((video_cycle_report or {}).get("video") or {}).get("cycles")))
-            continuous_labels = _channel_labels(
-                (ch["channel"] for ch in continuous_result["channels"]), document.get("channels"))
-            continuous_report_html = continuous_report(continuous_result, continuous_labels)
-            continuous_data = continuous_payload(continuous_result, continuous_labels)
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            continuous_error = str(exc)
     mappings = loadMappings(ROOT / "sensor_mapping.json")
     emg_channel_names = {}
     emg_baseline_info = {}
@@ -714,9 +714,7 @@ def session_detail(session_id: str):
                            feature_report_html=feature_report_html,
                            feature_error=feature_error, emg_section=emg_section,
                            emg_fatigue=emg_fatigue_data, fatigue_error=fatigue_error,
-                           cycle_report_html=cycle_report_html, cycle_error=cycle_error,
-                           continuous_report_html=continuous_report_html, continuous_error=continuous_error,
-                           continuous_data=continuous_data)
+                           cycle_report_html=cycle_report_html, cycle_error=cycle_error)
 
 
 @analysis_bp.post("/sessions/<session_id>/delete")

@@ -128,7 +128,7 @@
       return kind === 'rms' ? (start ? 100 * (end / start - 1) : null) : end - start;
     };
     const labels = muscles.map(group => group.label);
-    [['rms', '各肌肉前後段 RMS 變化（%）', '%'], ['mdf', '各肌肉前後段 MDF 變化（Hz）', 'Hz']].forEach(([kind, title, unit], position) => {
+    [['rms', '各肌肉前後段 RMS 變化（%）', '%'], ['mdf', '各肌肉訊號頻率前後段變化（Hz）', 'Hz']].forEach(([kind, title, unit], position) => {
       const chart = changeCharts[position];
       chart.setOption({
         title: { text: title, left: 'center' }, toolbox: window.EmgCharts?.toolbox(chart, title) || {},
@@ -178,7 +178,7 @@
           lineStyle: { color, width: 2 }, itemStyle: { color }, data: points
         };
       }));
-      const title = `疲勞變化（${kind === 'mdf' ? 'MDF 中位頻率' : 'RMS 振幅'}）：${group.label}`;
+      const title = kind === 'mdf' ? `肌肉訊號頻率隨時間變化：${group.label}` : `疲勞變化（RMS 振幅）：${group.label}`;
       rateNotes[position].textContent = rates.length ? `每分鐘變化率：${rates.join('、')}` : '';
       chart.setOption({
         title: { text: title, left: 'center' }, toolbox: window.EmgCharts?.toolbox(chart, title) || {},

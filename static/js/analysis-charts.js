@@ -84,7 +84,7 @@
       const element = document.getElementById(id);
       if (!element || !window.echarts || !series?.length) return;
       const chart = echarts.init(element, null, { renderer: 'canvas' });
-      const title = scatter ? '左右平衡 Left / Right Balance' : unit === 'W' ? '功率 Power' : '踏頻 Cadence';
+      const title = scatter ? '左右踩踏平衡' : unit === 'W' ? '踩踏功率' : '踩踏頻率';
       const option = base(title, chart);
       option.legend = { show: scatter, top: 58, left: 'center' };
       option.grid = { left: 64, right: 28, top: scatter ? 102 : 82, bottom: 68, containLabel: true };

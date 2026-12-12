@@ -78,9 +78,9 @@
   <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app-notifications.js', v='20261204-bfcache-reload') }}"></script>
-  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261209-chart-titles-3') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261212-rms-original') }}"></script>
   {% if request.blueprint == 'analysis' %}
-  <script src="{{ url_for('static', filename='js/analysis-page.js') }}"></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/analysis-page.js', v='20261212-rms-original') }}"></script>{% endif %}
   {% block scripts %}{% endblock %}
   {% if request.blueprint == 'analysis' and record is defined and request.endpoint != 'analysis.print_report' %}
   {% include 'pdf_export_modal.html' %}
