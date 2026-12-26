@@ -1,0 +1,51 @@
+{# 影片分析頁兩支影片共用的播放控制、同步曲線與影片對齊；放在 .playback 裡，由 video-playback.js 操作。 #}
+{% macro playback_bar() %}
+<div class="playback-bar" hidden>
+  <input class="form-range playback-seek" name="position" type="range" min="0" step="0.01" value="0" aria-label="播放位置">
+  <div class="playback-controls">
+    <button type="button" class="btn btn-secondary btn-sm" data-step="-1" aria-label="前一格"><i class="bi bi-skip-start-fill" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-dark btn-sm playback-play">播放</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-step="1" aria-label="後一格"><i class="bi bi-skip-end-fill" aria-hidden="true"></i></button>
+    <label>速度 <select class="form-select form-select-sm playback-rate" name="rate">
+      <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+    </select></label>
+    <strong class="playback-clock">0.00 秒</strong>
+    <span class="playback-angle"></span>
+    <label class="playback-skeleton" hidden><input type="checkbox" name="skeleton">顯示骨架</label>
+    <label class="playback-sound"><input type="checkbox" name="sound">聲音</label>
+    <button type="button" class="btn btn-secondary btn-sm playback-full"><i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>全螢幕</button>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro playback_signals() %}
+<p class="surface empty playback-message" role="status">正在讀取影片與 EMG…</p>
+<section class="surface playback-signals" aria-label="與影片同步的曲線" hidden>
+  <div class="playback-signal-head">
+    <div class="btn-group btn-group-sm playback-groups" role="group" aria-label="顯示的曲線" hidden>
+      <input class="btn-check" type="radio" name="playback-group" id="playback-group-emg" value="emg" checked><label class="btn btn-outline-dark" for="playback-group-emg">肌電與踏板</label>
+      <input class="btn-check" type="radio" name="playback-group" id="playback-group-body" value="body"><label class="btn btn-outline-dark" for="playback-group-body">身體穩定度</label>
+    </div>
+    <label>顯示範圍 <select class="form-select form-select-sm playback-window" name="window">
+      <option value="4">4 秒</option><option value="10" selected>10 秒</option><option value="30">30 秒</option><option value="0">全部</option>
+    </select></label>
+    <div class="playback-muscles" role="group" aria-label="顯示的肌肉"></div>
+  </div>
+  <canvas class="playback-tracks" role="img" aria-label="與影片同步的肌電、踩踏角度、踏板或身體位置曲線"></canvas>
+  <p class="playback-legend" data-group="emg"><span class="playback-key playback-key--right"></span>右側　<span class="playback-key playback-key--left"></span>左側　<span class="playback-key playback-key--down"></span>同側腳往下踩（0°–180°）</p>
+  <p class="playback-legend" data-group="body" hidden>前後、上下移動來自側面影片，以軀幹長為 100%；左右移動來自正面影片，以肩寬為 100%。向前、向上、騎乘者右側為正。</p>
+  <details class="playback-align">
+    <summary>影片對齊：<span class="playback-align-state" role="status"></span></summary>
+    <div class="playback-align-row">
+      <label for="playback-offset">影片開始時，EMG 的時間（秒）</label>
+      <button type="button" class="btn btn-secondary btn-sm" data-shift="-0.1">−0.1</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-shift="-0.01">−0.01</button>
+      <input class="form-control form-control-sm" id="playback-offset" name="offset" type="number" step="0.01">
+      <button type="button" class="btn btn-secondary btn-sm" data-shift="0.01">+0.01</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-shift="0.1">+0.1</button>
+      <button type="button" class="btn btn-dark btn-sm playback-save" disabled>儲存並重新計算</button>
+      <button type="button" class="btn btn-secondary btn-sm playback-auto" disabled>恢復自動對齊</button>
+    </div>
+  </details>
+</section>
+{% endmacro %}

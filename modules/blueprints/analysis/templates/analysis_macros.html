@@ -25,6 +25,7 @@
   <summary aria-label="查看分析方式與前後段範圍" title="分析方式與前後段範圍"><i class="bi bi-question-circle" aria-hidden="true"></i></summary>
   <ul class="video-cycle-method-list">
     <li>分析圈數：{{ report.sync.valid_cycles }} 圈</li>
+    {% if report.alignment and report.alignment.reason %}<li>影片與 EMG 對齊：{{ report.alignment.reason }}</li>{% endif %}
     {% if report.sync.angle_source == 'measured' %}
     <li>踩踏角度：由影片量測，每圈最低點為 180°，中間依腳踝繞曲柄的位置計算；最低點一致性 ±{{ num(report.sync.crank_bdc_sd_deg, '%.0f') }}°。</li>
     {% else %}
@@ -63,7 +64,7 @@
       <td>{{ num(row.rms_slope_percent_per_min, '%.2f') }}</td>
       <td>{{ num(row.mdf_slope_hz_per_min, '%.2f') }}</td>
       {% for p in (row.p_mean, row.p_mdf) %}
-      <td{% if p is number and p < 0.01 %} class="cycle-significant"{% endif %}>{{ num(p, '%.4f') }}</td>
+      <td{% if p is number and p < 0.05 %} class="cycle-significant"{% endif %}>{{ num(p, '%.4f') }}</td>
       {% endfor %}
     </tr>
     {% endfor %}

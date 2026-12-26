@@ -1,0 +1,107 @@
+/* 系統狀態頁：連線狀態卡片與工作佇列 */
+.system-heading,
+.system-jobs > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 20px;
+}
+
+.system-heading h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.system-heading p,
+.system-jobs > header p {
+  margin: 0;
+  color: var(--palette-55555b);
+  font-size: .9rem;
+}
+
+.system-heading .is-offline {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.system-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin: 20px 0 32px;
+}
+
+.system-service {
+  padding: 16px 18px;
+}
+
+.system-service h2 {
+  margin: 0 0 8px;
+  font-size: .9rem;
+  font-weight: 600;
+  color: var(--palette-55555b);
+}
+
+.system-service p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+}
+
+.system-service small {
+  color: var(--palette-6e6e73);
+}
+
+.system-service--ok .bi,
+.system-job--done {
+  color: var(--success-ink);
+}
+
+.system-service--warn .bi,
+.system-job--queued {
+  color: var(--baseline-yellow-ink);
+}
+
+.system-service--bad .bi,
+.system-job--error,
+.system-error {
+  color: var(--danger-ink);
+}
+
+.system-job--running {
+  color: var(--info-ink);
+}
+
+.system-job {
+  font-weight: 600;
+}
+
+.system-jobs > header {
+  margin-bottom: 12px;
+}
+
+.system-jobs h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.system-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.system-progress progress {
+  width: 120px;
+}
+
+.system-error {
+  display: block;
+  max-width: 34ch;
+}

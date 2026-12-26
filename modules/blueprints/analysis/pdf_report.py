@@ -256,7 +256,7 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
         if video_cycle_report:
             alignment = video_cycle_report.get('alignment') or {}
             sync = video_cycle_report.get('sync') or {}
-            methods = {'pedal_count': '以踏板圈數自動對齊', 'video_creation_time': '以影片建立時間粗略對齊', 'manual': '手動對齊'}
+            methods = {'ride_start': '以起步時影片曲柄與訓練台的轉動量對齊', 'camera_start': '以攝影機平常的開始時間對齊', 'manual': '手動對齊'}
             confidence = {'high': '高', 'medium': '中', 'low': '低', 'user': '手動'}
             uncertainty = alignment.get('uncertainty_s')
             measured = sync.get('angle_source') == 'measured'
@@ -268,8 +268,8 @@ def build_session_pdf(record: dict, document: dict, analysis: dict, *, pedal_sum
                 f"完整週期：{_text(sync.get('valid_cycles'))}；EMG 實際取樣率：{_number(sync.get('fs_real_hz'), ' Hz', 2)}",
                 f"對齊：{methods.get(alignment.get('method'), _text(alignment.get('method')))}"
                 f"（可信度{confidence.get(alignment.get('confidence'), _text(alignment.get('confidence')))}"
-                + (f"，模型估計時間不確定度約 ±{uncertainty * 1000:.0f} ms，未經獨立同步訊號驗證" if isinstance(uncertainty, (int, float)) else '')
-                + ('，相鄰一圈仍可能錯配' if alignment.get('method') == 'pedal_count' and alignment.get('confidence') == 'medium' else '') + '）',
+                + (f"，誤差約 ±{uncertainty:.1f} 秒" if isinstance(uncertainty, (int, float)) else '')
+                + (f"、踩踏角度約 ±{alignment['uncertainty_deg']}°" if alignment.get('uncertainty_deg') else '') + '）',
                 '活化區間：平均曲線高於「最低值 + 20% 振幅」的最長連續角度範圍。',
             ], font)
             rows = video_cycle_report.get('summary') or []

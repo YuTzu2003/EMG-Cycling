@@ -7,7 +7,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.signal import butter, filtfilt, iirnotch, sosfiltfilt, welch
-from scipy.stats import linregress, mannwhitneyu
+from scipy.stats import linregress
+from modules.blueprints.analysis.emg.change_test import adjust_for_count, change_p_value
+from modules.blueprints.analysis.emg.timebase import emg_timebase, read_timebase
+from modules.blueprints.analysis.video.video_clock import emg_first_sample, place_video, read_trainer
 from modules.services.video_store import CYCLE_REPORT_VERSION
 
 MUSCLES = {"BF": "股二頭肌", "VM": "股內側肌", "RF": "股直肌", "VL": "股外側肌",
@@ -86,149 +89,42 @@ def cycle_angles(times: np.ndarray, start: float, end: float, crank: dict | None
     return (180 + 360 * np.clip(fraction, 0, 1 - 1e-9)) % 360, False
 
 
-# 踏板回報「完成一圈」時的右腳角度、按下錄影到開始錄影的合理延遲，以及對齊的搜尋範圍與步距。
-CRANK_EVENT_RIGHT_DEG = 17.6
-SHUTTER_LATENCY_S = (0.0, 1.5)
-_SEARCH_S = (-3.0, 8.0)
-_STEP_S = .002
+def _travel(video: dict) -> tuple[np.ndarray, np.ndarray]:
+    """影片的累積圈數；舊分析沒有存起步資料時，用已裁切的曲柄角度。"""
+    travel = video.get("travel")
+    if travel:
+        return np.asarray(travel["t"], float), np.asarray(travel["turns"], float)
+    crank = video.get("crank") or {"t": [], "angle": []}
+    return (np.asarray(crank["t"], float) + float(video.get("source_start_s", 0)),
+            np.asarray(crank["angle"], float) / 360)
 
 
-def emg_timebase(t: np.ndarray, clock: np.ndarray | None) -> dict:
-    """以穩健線性回歸比對感測器時間與電腦時鐘，求出時間倍率與起始時刻。"""
-    fallback = {"source": "file", "scale": 1.0, "wall0": None, "residual_std_s": None}
-    if clock is None:
-        return fallback
-    t = np.asarray(t, float); clock = np.asarray(clock, float)
-    ok = np.isfinite(t) & np.isfinite(clock)
-    if ok.sum() < 1000:
-        return fallback
-    tt, cc = t[ok], clock[ok]
-    # 同一批封包共用一個時鐘值，只取每批最後一點。
-    last = np.r_[cc[1:] != cc[:-1], True]
-    tt, cc = tt[last], cc[last]
-    if len(cc) < 50 or cc[-1] - cc[0] < 5:
-        return fallback
-    x, y = tt - t[0], cc - cc[0]
-    keep = np.ones(len(x), bool)
-    for _ in range(3):
-        slope, intercept = np.polyfit(x[keep], y[keep], 1)
-        residual = y - (slope * x + intercept)
-        mad = np.median(np.abs(residual[keep] - np.median(residual[keep])))
-        keep = np.abs(residual) <= max(.005, 4.5 * mad)
-    if not .9 <= slope <= 1.1 or np.std(residual[keep]) > .05:
-        return fallback
-    return {"source": "clock_epoch_s", "scale": float(slope), "wall0": float(cc[0] + intercept),
-            "residual_std_s": float(np.std(residual[keep]))}
+_PLACED_BY = {"ride_start": "以起步時影片曲柄與訓練台的轉動量對齊", "camera_start": "以攝影機平常的開始時間對齊"}
 
 
-def _event_fraction(side: str) -> float:
-    bdc = 180.0 if side == "R" else 0.0
-    return ((CRANK_EVENT_RIGHT_DEG - bdc) % 360) / 360
-
-
-def _pedal_count_alignment(video: dict, pedal_path: Path, wall0: float) -> dict:
-    """以踏板圈數封包對齊影片。
-
-    在搜尋範圍內逐一位移，找出「累計圈數與影片最低點」最一致的時間差，
-    並比較相鄰一圈的候選，作為可信度依據。
-    """
-    pedal = pd.read_csv(pedal_path, encoding="utf-8-sig", usecols=["timestamp", "crank_revolutions"])
-    pedal = pedal.apply(pd.to_numeric, errors="coerce").dropna().sort_values("timestamp")
-    arrival = pedal.timestamp.to_numpy(float) - wall0
-    counts = pedal.crank_revolutions.to_numpy(float)
-    bounds = np.asarray(video.get("cycles", []), float) + float(video.get("source_start_s", 0))
-    if len(bounds) < 8 or len(arrival) < 10:
-        return {}
-    fraction = _event_fraction(video.get("side", "R"))
-    events = bounds[:, 0] + fraction * (bounds[:, 1] - bounds[:, 0])
-    period = float(np.median(bounds[:, 1] - bounds[:, 0]))
-    offsets = np.arange(*_SEARCH_S, _STEP_S)
-    error = np.full(len(offsets), np.inf)
-    used = np.zeros(len(offsets), int)
-    for i, offset in enumerate(offsets):
-        predicted = events + offset
-        inside = (arrival > predicted[0] + .05) & (arrival < predicted[-1] - .05)
-        if inside.sum() < 10:
-            continue
-        step = counts[inside] - np.searchsorted(predicted, arrival[inside])
-        error[i] = np.mean(step != np.median(step))
-        used[i] = inside.sum()
-    if not np.isfinite(error).any():
-        return {}
-    # 每個候選至少相隔半圈，避免同一個最佳點被重複列出。
-    basins = []
-    for i in np.argsort(error, kind="stable"):
-        if not np.isfinite(error[i]) or len(basins) == 7:
-            break
-        if all(abs(offsets[i] - b["offset_s"]) > .5 * period for b in basins):
-            same = np.flatnonzero((error == error[i]) & (np.abs(offsets - offsets[i]) < .25 * period))
-            basins.append({"offset_s": float(offsets[same].mean()), "error": float(error[i]),
-                           "packets": int(used[i]),
-                           "window_s": float(offsets[same].max() - offsets[same].min() + _STEP_S)})
-    # 優先選擇錄影延遲合理的候選；其他候選明顯更吻合（至少少 3 個不符的封包）時才改選。
-    lo, hi = SHUTTER_LATENCY_S
-    plausible = [b for b in basins if lo - .1 <= b["offset_s"] <= hi + .1]
-    chosen = min(plausible or basins, key=lambda b: b["error"])
-    best = basins[0]
-    if best is not chosen and (best["error"] - chosen["error"]) * best["packets"] <= -3:
-        chosen = best
-    others = sorted((b for b in basins if b is not chosen), key=lambda b: b["error"])
-    margin = (others[0]["error"] - chosen["error"]) * chosen["packets"] if others else 99
-    return {**chosen, "fraction": fraction, "period_s": period, "margin_packets": float(margin),
-            "within_prior": lo - .1 <= chosen["offset_s"] <= hi + .1,
-            "alternatives": sorted({round(chosen["offset_s"] + k * period, 3) for k in (-1, 1)})}
-
-
-def estimate_emg_anchor(emg_path: Path, video: dict, capture: dict,
-                        pedal_path: Path | None = None) -> dict:
-    """自動對齊影片與 EMG：先用踏板圈數，其次影片建立時間，都不可用時請使用者手動輸入。"""
+def estimate_emg_anchor(emg_path: Path, video: dict, pedal_path: Path | None = None,
+                        trainer_path: Path | None = None) -> dict:
+    """自動對齊影片與 EMG；與訓練台的轉速變化對不上時請使用者手動調整。"""
     source_start = float(video.get("source_start_s", 0))
-    result = {"state": "needs alignment", "anchor_s": None, "method": "manual", "confidence": "none",
-              "reason": "請手動輸入 EMG 對齊秒數。", "matched_cycles": 0, "alternatives": []}
+    result = {"state": "needs alignment", "anchor_s": None, "method": "manual", "confidence": "none"}
     try:
-        frame = pd.read_csv(emg_path, encoding="utf-8-sig",
-                            usecols=lambda col: col in {"time_seconds", "clock_epoch_s"})
-    except (OSError, ValueError):
-        return {**result, "reason": "讀不到 EMG CSV。"}
-    if "time_seconds" not in frame:
-        return {**result, "reason": "EMG CSV 缺少 time_seconds。"}
-    timebase = emg_timebase(frame.time_seconds.to_numpy(float),
-                            frame.clock_epoch_s.to_numpy(float) if "clock_epoch_s" in frame else None)
+        timebase = read_timebase(emg_path)
+    except (OSError, ValueError, AttributeError):
+        return {**result, "reason": "讀不到 EMG CSV 的時間欄位。"}
     result["timebase"] = timebase
-    if timebase["wall0"] is None:
-        return {**result, "reason": "EMG 沒有可用的電腦時鐘（clock_epoch_s），請手動輸入對齊秒數。"}
-    if pedal_path is not None:
-        try:
-            match = _pedal_count_alignment(video, pedal_path, timebase["wall0"])
-        except (OSError, ValueError, KeyError):
-            match = {}
-        if match and match["error"] <= .15:
-            confident = match["error"] <= .1 and match["margin_packets"] >= 2
-            spread = 12 / 360 * match["period_s"]
-            uncertainty = float(np.hypot(match["window_s"] / 2 + .02, spread))
-            return {"state": "aligned", "anchor_s": match["offset_s"] + source_start,
-                    "offset_s": match["offset_s"], "method": "pedal_count", "confidence": "high" if confident else "medium",
-                    "reason": (f"以踏板圈數封包對齊（{match['packets']} 個封包、{round(match['error'] * match['packets'])} 個不符）；"
-                               f"保留影片 0 秒對應 EMG {match['offset_s'] + source_start:.3f} 秒；"
-                               f"模型估計時間不確定度約 ±{uncertainty * 1000:.0f} ms，未經獨立同步訊號驗證。"
-                               + ("" if confident else
-                                  "相鄰一圈的候選也接近，已依錄影啟動時間自動選定；"
-                                  "踩踏角度結果不受影響，只影響圈數編號。")),
-                    "uncertainty_s": uncertainty, "matched_cycles": match["packets"],
-                    "crank_event_right_deg": CRANK_EVENT_RIGHT_DEG,
-                    "alternatives": [round(value + source_start, 3) for value in match["alternatives"]]}
-    try:
-        creation = float(capture.get("creation_epoch_s"))
-    except (TypeError, ValueError):
-        creation = float("nan")
-    if np.isfinite(creation):
-        offset = creation - timebase["wall0"]
-        if SHUTTER_LATENCY_S[0] - 5 <= offset <= SHUTTER_LATENCY_S[1] + 5:
-            return {**result, "state": "aligned", "anchor_s": offset + source_start, "offset_s": offset,
-                    "method": "video_creation_time", "confidence": "low",
-                    "reason": "以攝影機建立時間粗略對齊（只到整秒、相機時鐘可能有偏差），建議微調。",
-                    "uncertainty_s": 1.0}
-    return {**result, "reason": "沒有踏板圈數封包或影片建立時間可用，請手動輸入對齊秒數。"}
+    placed = place_video(*_travel(video), read_trainer(trainer_path))
+    if placed["video_start_s"] is None:
+        return {**result, "reason": "影片與訓練台的轉速變化對不上，請在「影片分析」調整影片的時間。"}
+    offset = placed["video_start_s"] - emg_first_sample(timebase["wall0"], pedal_path)
+    uncertainty = placed["uncertainty_s"]
+    bounds = np.asarray(video.get("cycles", []), float)
+    turn_s = float(np.median(bounds[:, 1] - bounds[:, 0])) if bounds.ndim == 2 and len(bounds) else None
+    degrees = min(180, round(uncertainty / turn_s * 360)) if turn_s else None
+    return {**result, "state": "aligned", "anchor_s": offset + source_start, "offset_s": offset,
+            "method": placed["method"], "confidence": placed["confidence"], "uncertainty_s": uncertainty,
+            "uncertainty_deg": degrees,
+            "reason": f"{_PLACED_BY[placed['method']]}，誤差約 ±{uncertainty:.1f} 秒"
+                      + (f"（踩踏角度約 ±{degrees}°）。" if degrees else "。")}
 
 
 def activation_interval(profile: np.ndarray, threshold: float = .2) -> dict:
@@ -377,8 +273,8 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
                         "on_time_pct": float(channel.on_time_pct.mean()),
                         "on_time_pct_start": float(early.on_time_pct.mean()),
                         "on_time_pct_end": float(late.on_time_pct.mean()),
-                        "p_mean": float(mannwhitneyu(early.mean_percent, late.mean_percent).pvalue),
-                        "p_mdf": float(mannwhitneyu(early.mdf_hz, late.mdf_hz).pvalue),
+                        "p_mean": change_p_value(channel.time_s, channel.mean_percent, start, end),
+                        "p_mdf": change_p_value(channel.time_s, channel.mdf_hz, start, end),
                         "rms_slope_percent_per_min": float(rms_trend.slope * 60 / channel.rms_mv.mean() * 100)
                         if rms_trend and channel.rms_mv.mean() else np.nan,
                         "rms_slope_p": float(rms_trend.pvalue) if rms_trend else np.nan,
@@ -387,6 +283,9 @@ def analyze_video_cycle_emg(emg_path: Path, video: dict, anchor_s: float,
                         "start_window_s": [float(early.start_s.min()), float(early.end_s.max())],
                         "end_window_s": [float(late.start_s.min()), float(late.end_s.max())],
                         **intervals})
+    for key in ("p_mean", "p_mdf"):
+        for row, p_value in zip(summary, adjust_for_count([row[key] for row in summary])):
+            row[key] = p_value
     return {"cycles": cycles, "profiles": pd.DataFrame(profiles), "summary": pd.DataFrame(summary),
             "settings": {"bins": bins, "start": start, "end": end, "angle_unit": "deg", "version": CYCLE_REPORT_VERSION},
             "sync": {"anchor_s": float(anchor_s), "valid_cycles": int(cycles.cycle.nunique()),

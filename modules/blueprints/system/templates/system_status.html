@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}系統狀態{% endblock %}
+{% block content %}
+<header class="system-heading">
+  <h1>系統狀態</h1>
+  <p class="system-updated" role="status">自動更新中</p>
+</header>
+<div id="system-status" data-url="{{ url_for('system.status', part=1) }}">{% include 'system_status_body.html' %}</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/system-status.js', v='1') }}"></script>{% endblock %}

@@ -52,6 +52,15 @@ body {
   font-family: var(--bs-body-font-family);
 }
 
+/* 鎖定根捲軸；body 保持 clip，避免 Bootstrap 的 overflow:hidden 改變 sticky 側欄的參考容器。 */
+html:has(body.modal-open) {
+  overflow: hidden;
+}
+
+body.modal-open {
+  overflow: clip !important;
+}
+
 /* ── 按鈕與導覽列 ── */
 .btn {
   display: inline-flex;

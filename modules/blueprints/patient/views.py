@@ -8,7 +8,7 @@ from flask import Blueprint, abort, current_app, flash, make_response, redirect,
 from modules.blueprints.analysis.views import clear_session_caches
 from modules.common import duration_label
 from modules.services import patients as patient_service
-from modules.services.normalized_sessions import list_sessions
+from modules.services.normalized_sessions import is_baseline_test, list_sessions
 
 patient_bp = Blueprint("patients", __name__, template_folder="templates")
 
@@ -81,6 +81,7 @@ def sessions():
                                                  for field in ("name", "patient_id", "session_id", "started_at"))]
     for row in records:
         row["duration_label"] = duration_label(row.get("duration_seconds"))
+        row["baseline_test"] = is_baseline_test(row["test_item"], row["baseline_count"])
         row["test_id_suffix"] = re.sub(r"[^A-Za-z0-9]", "", str(row.get("session_id") or ""))[-5:]
     response = make_response(render_template(
         "sessions.html",

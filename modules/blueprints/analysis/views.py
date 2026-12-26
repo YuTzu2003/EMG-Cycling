@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import numpy as np
-from flask import abort, current_app, flash, redirect, render_template, request, send_file, url_for
+from flask import abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from markupsafe import Markup
 from werkzeug.utils import secure_filename
 
@@ -21,12 +21,17 @@ from modules.blueprints.analysis.emg.features import MV_PER_VOLT, emg_fatigue, e
 from modules.blueprints.analysis.emg.importers import (
     build_recording, emg_channel_sides, emg_columns, selected_uploads)
 from modules.blueprints.analysis.emg.sensor_mapping import MAPPING_FILE, chineseChannelName, loadMappings
-from modules.blueprints.analysis.emg.session_analysis import analyze, peak_envelope
+from modules.blueprints.analysis.emg.session_analysis import (
+    analyze, deviation_level, deviation_limits, peak_envelope)
 from modules.blueprints.analysis.emg.session_compare import compare_sessions, comparison_charts
+from modules.blueprints.analysis.muscle_report import engine as muscle_report
+from modules.blueprints.analysis.muscle_report.routes import VIEWS as MUSCLE_REPORT_VIEWS
 from modules.blueprints.analysis.pdf_report import build_session_pdf
 from modules.blueprints.analysis.pedal.analysis import analyze_pedal_records, summarize_pedal_records
+from modules.blueprints.analysis.video import playback
 from modules.blueprints.analysis.video.routes import refresh_stale_reports
-from modules.common import duration_label, finite, format_local_time
+from modules.blueprints.analysis.video.stability_compare import compare_stability
+from modules.common import EMG_TIME_SCALE_SQL, duration_label, emg_time_scale, finite, format_local_time
 from modules.services import analysis_cache, normalized_sessions, patients, pg, video_jobs, video_store
 from modules.services.browser_pdf import render_pdf
 
@@ -40,7 +45,7 @@ ANGLE_SECTIONS = {
     "polar": "圓形角度圖", "cycle8": "各角度逐圈變化", "cycle": "每圈肌肉變化",
 }
 # 舊網址的頁籤名稱仍可使用，對應到現在的頁籤。
-ANGLE_SECTION_ALIASES = {"continuous": "video", "profiles": "muscle", "overview": "muscle"}
+ANGLE_SECTION_ALIASES = {"continuous": "video", "playback": "video", "profiles": "muscle", "overview": "muscle"}
 EMG_FILE_MISSING = "找不到原始 EMG CSV，無法計算肌電特徵。"
 
 
@@ -188,9 +193,10 @@ def _compute_waveforms(session_id: str, slots: list[str], target_bins: int = 180
     """原始波形降採樣：每個區段只留最小與最大值，縮小資料量仍保留尖峰。"""
     with normalized_sessions.source_paths(session_id, "emg") as paths:
         try:
-            times, columns, _rate = load_raw_emg_csv(paths["emg"])
+            times, columns, rate = load_raw_emg_csv(paths["emg"])
         except (KeyError, ValueError, OSError):
             return {}
+    times = times * emg_time_scale(rate)
     headers = emg_columns(loadMappings(), columns)
     size = max(1, len(times) // target_bins)
     waveforms = {}
@@ -215,7 +221,7 @@ def _cache_signature(*parts) -> str:
 def _add_waveforms(session_id: str, envelopes: list[dict]) -> None:
     """原始波形降取樣後才送到前端，結果存檔重複使用。"""
     slots = [item["slot"] for item in envelopes]
-    signature = _cache_signature("emg-waveforms-v1", normalized_sessions.source_sha256(session_id, "emg"),
+    signature = _cache_signature("emg-waveforms-v2", normalized_sessions.source_sha256(session_id, "emg"),
                                  MAPPING_FILE.stat().st_mtime_ns, slots)
     waveforms = analysis_cache.emg_waveforms(session_id, signature, lambda: _compute_waveforms(session_id, slots))
     for item in envelopes:
@@ -240,7 +246,7 @@ def _compute_emg_features(session_id: str, channels: dict) -> dict:
         labels = _channel_labels(features["channels"], channels)
         report = render_template("feature_report.html", trends=fatigue_trends(features), labels=labels)
         try:
-            fatigue = emg_fatigue(paths["emg"], features, emg_channel_sides(paths["emg"], channels), labels)
+            fatigue = emg_fatigue(features, emg_channel_sides(paths["emg"], channels), labels)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             return {"report": report, "fatigue": None, "fatigue_error": str(exc)}
     return {"report": report, "fatigue": fatigue, "fatigue_error": None}
@@ -250,11 +256,11 @@ def _emg_features(session_id: str, channels: dict) -> dict:
     sha = normalized_sessions.source_sha256(session_id, "emg")
     if sha is None:
         raise ValueError(EMG_FILE_MISSING)
-    signature = _cache_signature("emg-features-v1", sha, channels, MAPPING_FILE.stat().st_mtime_ns)
+    signature = _cache_signature("emg-features-v2", sha, channels, MAPPING_FILE.stat().st_mtime_ns)
     return analysis_cache.emg_features(session_id, signature, lambda: _compute_emg_features(session_id, channels))
 
 
-def _channel_overview(document: dict) -> tuple[dict, dict]:
+def _channel_overview(document: dict, result: dict) -> tuple[dict, dict]:
     """側欄的肌肉名稱，以及每個通道本次套用、隨測試儲存與過去測試的基準值。"""
     mappings = loadMappings()
     channels, baselines, priors = document["channels"], document["baselines"], document["prior_baselines"]
@@ -264,9 +270,14 @@ def _channel_overview(document: dict) -> tuple[dict, dict]:
         if value is not None:
             applied.setdefault(str(point["slot"]), value)
     names = {slot: chineseChannelName("", mappings, channel) for slot, channel in {**baselines, **channels}.items()}
-    info = {slot: {"applied": applied.get(slot),
-                   "reference": baselines.get(slot, {}).get("rms_mv"),
-                   "prior": priors.get(slot, {}).get("rms_mv")} for slot in channels}
+    info = {}
+    for slot in channels:
+        delta = result["emg"].get(slot, {}).get("comparison", {}).get("mean")
+        percent = 100 * delta / applied[slot] if delta is not None and applied.get(slot) else None
+        info[slot] = {"applied": applied.get(slot), "percent": percent,
+                      "level": deviation_level(percent, baselines.get(slot)),
+                      "reference": baselines.get(slot, {}).get("rms_mv"),
+                      "prior": priors.get(slot, {}).get("rms_mv")}
     return names, info
 
 
@@ -320,13 +331,6 @@ def _missing_report_reason(section: str, has_video: bool, updating: bool) -> str
             "需要先上傳側面影片，並在影片頁完成踩踏週期偵測與 EMG 對齊，才能顯示週期分析。")
 
 
-def _latest_analyzed_video(session_id: str, videos: dict) -> str | None:
-    saved = {kind: video_store.load_video_analysis(session_id, kind)
-             for kind, video in videos.items() if video["state"] == "ready"}
-    saved = {kind: item.get("saved_at") or 0 for kind, item in saved.items() if item}
-    return max(saved, key=saved.get) if saved else None
-
-
 # ── 測試明細頁 ────────────────────────────────────────────────
 
 @analysis_bp.get("/sessions/<session_id>")
@@ -346,7 +350,13 @@ def session_detail(session_id: str):
     section = ANGLE_SECTION_ALIASES.get(section, section)
     if view in {"video", "angle", "cycle", "continuous"}:
         view = "combined"
-    if view not in {"pedal", "emg", "combined", "files"}:
+    if view not in {"pedal", "emg", "combined", "report", "files"}:
+        abort(404)
+    baseline_test = normalized_sessions.is_baseline_test(record["test_item"], len(document["baselines"]))
+    if baseline_test and (view not in {"emg", "files"} or "emg_section" in request.args):
+        return redirect(url_for("analysis.session_detail", session_id=session_id, view="emg"))
+    report_view = request.args.get("report_section", "scores")
+    if report_view not in MUSCLE_REPORT_VIEWS:
         abort(404)
     emg_section = request.args.get("emg_section", "overview")
     if section == "fatigue" or view == "emg" and emg_section == "fatigue":
@@ -364,7 +374,7 @@ def session_detail(session_id: str):
     files = _get_files(session_id)
     has_emg_file = any(item["kind"] == "emg" for item in files)
     summary, performance = _pedal_analysis(document, ftp_w)
-    bars, envelopes = _emg_ride_charts(document, result)
+    bars, envelopes = ([], []) if baseline_test else _emg_ride_charts(document, result)
 
     features, feature_error = {}, None
     if view == "emg" and emg_section == "overview" and has_emg_file and envelopes:
@@ -389,7 +399,14 @@ def session_detail(session_id: str):
                                            for row in report.get("cycles") or []]}
 
     videos = video_store.present(session_id)
-    names, baseline_info = _channel_overview(document)
+    muscle, muscle_labels, analyzed = None, {}, True
+    if view == "report":
+        muscle = muscle_report.load(session_id)
+        analyzed = video_store.latest_video_analysis(session_id) is not None
+        if muscle:
+            muscle_labels = _channel_labels([row["name"] for row in muscle["quality"]["channels"]], document["channels"])
+    names, baseline_info = _channel_overview(document, result)
+    yellow_limit, red_limit = deviation_limits(next(iter(document["baselines"].values()), None))
     baseline_only = not document["emg"] and document["baselines"]
     return render_template(
         "session_detail.html", record=record, files=files, analysis=result,
@@ -401,13 +418,44 @@ def session_detail(session_id: str):
         pedal_sample_count=len(document["pedal"]), trainer_sample_count=len(document["trainer"]),
         patient_gender=document["subject"]["gender"],
         test_duration_label=duration_label(record["duration_seconds"] if baseline_only else result["duration_s"], "—"),
-        baseline_records=document["baselines"], emg_channel_names=names, emg_baseline_info=baseline_info,
+        baseline_test=baseline_test, baseline_records=document["baselines"], emg_channel_names=names, emg_baseline_info=baseline_info,
+        emg_baseline_limits={"yellow": yellow_limit, "red": red_limit},
         feature_report_html=Markup(features["report"]) if features else None, feature_error=feature_error,
         emg_fatigue=features.get("fatigue"), fatigue_error=features.get("fatigue_error"),
         video_cycle_report=report, angle_error=angle_error,
-        session_videos=videos, video_slots=video_store.SLOTS,
-        saved_video_kind=(_latest_analyzed_video(session_id, videos)
-                          if view == "combined" and section == "video" else None))
+        muscle_report=muscle, muscle_labels=muscle_labels, video_analyzed=analyzed,
+        muscle_report_views=MUSCLE_REPORT_VIEWS, report_view=report_view,
+        session_videos=videos, video_slots=video_store.SLOTS)
+
+
+@analysis_bp.get("/sessions/<session_id>/playback-data")
+def playback_data(session_id: str):
+    """影片分析頁同步播放的影片位置與訊號；所有時間都以 EMG 第一筆為 0 秒。"""
+    record, document = _require_session(session_id)
+    if normalized_sessions.is_baseline_test(record["test_item"], len(document["baselines"])):
+        abort(404)
+    sha = normalized_sessions.source_sha256(session_id, "emg")
+    if sha is None:
+        return jsonify(error="這筆測試沒有原始 EMG CSV，無法同步播放。"), 422
+    signature = _cache_signature("emg-playback-v1", sha, normalized_sessions.source_sha256(session_id, "pedal"))
+    try:
+        with normalized_sessions.source_paths(session_id, "emg", "pedal") as paths:
+            if "emg" not in paths:
+                raise ValueError("找不到原始 EMG CSV，無法同步播放。")
+            curves = analysis_cache.emg_playback(
+                session_id, signature, lambda: playback.emg_curves(paths["emg"], paths.get("pedal")))
+            sides = emg_channel_sides(paths["emg"], document["channels"])
+    except (ValueError, OSError, KeyError) as exc:
+        return jsonify(error=str(exc)), 422
+    labels = _channel_labels(curves["channels"], document["channels"])
+    videos = playback.videos(session_id, sha, curves["first_sample_s"])
+    response = jsonify(
+        duration_s=curves["duration_s"], step_s=curves["step_s"], videos=videos,
+        channels=[{"name": name, "label": labels[name], "side": {"R": "right", "L": "left"}.get(sides.get(name)), **curve}
+                  for name, curve in curves["channels"].items()],
+        pedal=playback.pedal_curves(document["pedal"], curves["first_sample_s"]))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # ── 報告輸出 ──────────────────────────────────────────────────
@@ -475,12 +523,14 @@ def download_pdf_report(session_id: str):
 
 # ── 資料下載 ──────────────────────────────────────────────────
 
+# 資料庫存的是收集端標示的 EMG 時間，下載時換成實際秒數，才能和踏板、訓練台對齊。
 PROCESSED_DATA_QUERIES = {
-    "emg": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
-        round(extract(epoch FROM (f.bucket_start - s.started_at))::numeric, 3) AS "TimeOffsetSec",
+    "emg": f"""SELECT s.capture_id AS "TestID", {normalized_sessions.DURATION_SQL} AS "TestDurationSec",
+        round((extract(epoch FROM (f.bucket_start - s.started_at)) * {EMG_TIME_SCALE_SQL})::numeric, 3) AS "TimeOffsetSec",
         sc.muscle_label AS "MuscleName", f.rms_mv AS "AvgRMSmV",
         f.max_rms_mv AS "MaxRMSmV", f.base_rms_mv AS "BaseRMSmV", f.deviation_pct AS "DeviationPct",
-        f.alert AS "AlertStatus", f.quality AS "QualityStatus", f.bucket_start AS "RecordedAt",
+        f.alert AS "AlertStatus", f.quality AS "QualityStatus",
+        s.started_at + (f.bucket_start - s.started_at) * {EMG_TIME_SCALE_SQL} AS "RecordedAt",
         CASE WHEN b.base_rms_mv IS NULL THEN 'No' ELSE 'Yes' END AS "HasBaselineReference",
         b.base_rms_mv AS "ReferenceBaselineRMSmV", b.base_time_sec AS "BaselineMeasurementSec",
         b.action_type AS "BaselineActionType", b.yellow_dev_pct AS "YellowDeviationPct",
@@ -492,21 +542,21 @@ PROCESSED_DATA_QUERIES = {
             WHERE cb.session_id=f.session_id AND cb.channel_no=f.channel_no
             ORDER BY cb.created_at DESC, cb.baseline_id DESC LIMIT 1) b ON TRUE
         WHERE s.capture_id=%s ORDER BY f.channel_no, f.bucket_start""",
-    "pedal": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
+    "pedal": f"""SELECT s.capture_id AS "TestID", {normalized_sessions.DURATION_SQL} AS "TestDurationSec",
         round(extract(epoch FROM (p.ts - s.started_at))::numeric, 3) AS "TimeOffsetSec",
         p.total_power_w AS "TotalPowerW", p.left_power_w AS "LeftPowerW", p.right_power_w AS "RightPowerW",
         p.left_balance_pct AS "LeftBalancePct", p.right_balance_pct AS "RightBalancePct",
         p.cadence_rpm AS "CadenceRPM", p.quality AS "QualityStatus", p.ts AS "RecordedAt"
         FROM pedal_sample p JOIN session s ON s.session_id=p.session_id
         WHERE s.capture_id=%s ORDER BY p.ts""",
-    "trainer": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
+    "trainer": f"""SELECT s.capture_id AS "TestID", {normalized_sessions.DURATION_SQL} AS "TestDurationSec",
         round(extract(epoch FROM (t.ts - s.started_at))::numeric, 3) AS "TimeOffsetSec",
         t.distance_km AS "DistanceKm", t.speed_kmh AS "SpeedKmh", t.power_w AS "PowerW",
         t.cadence_rpm AS "CadenceRPM", t.resistance_level AS "ResistanceLevel",
         t.heart_rate_bpm AS "HeartRateBpm", t.quality AS "QualityStatus", t.ts AS "RecordedAt"
         FROM trainer_sample t JOIN session s ON s.session_id=t.session_id
         WHERE s.capture_id=%s ORDER BY t.ts""",
-    "baseline": """SELECT s.capture_id AS "TestID", s.test_time_sec AS "TestDurationSec",
+    "baseline": f"""SELECT s.capture_id AS "TestID", {normalized_sessions.DURATION_SQL} AS "TestDurationSec",
         'Baseline reference' AS "RecordType", sc.muscle_label AS "MuscleName",
         b.base_rms_mv AS "BaseRMSmV", b.base_time_sec AS "BaselineMeasurementSec",
         b.action_type AS "BaselineActionType", b.yellow_dev_pct AS "YellowDeviationPct",
@@ -585,7 +635,7 @@ def _window_comparison(first: dict, second: dict, early_s: int, late_s: int) -> 
 def compare():
     patient_id = request.values.get("patient_id", "")
     early_s = late_s = 30
-    result = charts = None
+    result = charts = stability = None
     window_rows: list[dict] = []
     if request.method == "POST":
         try:
@@ -603,6 +653,9 @@ def compare():
             result = compare_sessions(first[1], second[1])
             window_rows = _window_comparison(first[1], second[1], early_s, late_s)
             charts = Markup(comparison_charts(first[1], second[1], result))
+            stability = compare_stability(*(
+                (record["session_id"], normalized_sessions.is_baseline_test(record["test_item"], len(document["baselines"])))
+                for record, document in (first, second)))
     medians = [{"label": row["label"], "first": row["first"]["median_mv"], "second": row["second"]["median_mv"]}
                for row in (result or {}).get("channels", [])]
     choices = normalized_sessions.list_sessions(patient_id) if patient_id else []
@@ -614,5 +667,5 @@ def compare():
             ("測試項目", item["test_item"] or "—"), ("肌肉通道", item["emg_count"])]
     return render_template(
         "compare.html", patients=patients.list_patients(), patient_id=patient_id, choices=choices, result=result,
-        window_rows=window_rows, charts=charts, early_s=early_s, late_s=late_s,
+        window_rows=window_rows, charts=charts, stability=stability, early_s=early_s, late_s=late_s,
         comparison_chart_rows=[row for row in medians if None not in (row["first"], row["second"])])

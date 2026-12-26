@@ -5,12 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 from scipy.signal import butter, iirnotch, sosfiltfilt, tf2sos, welch
-from scipy.stats import mannwhitneyu
 
 from modules.blueprints.analysis.emg.baseline import load_raw_emg_csv
-from modules.blueprints.analysis.video.cycle_emg import emg_timebase, muscle_key
+from modules.blueprints.analysis.emg.change_test import adjust_for_count, change_p_value
+from modules.blueprints.analysis.emg.timebase import read_timebase
+from modules.blueprints.analysis.video.cycle_emg import muscle_key
 
 FEATURE_NAMES = ("rms_mv", "mnf_hz", "mdf_hz")
 
@@ -63,8 +63,10 @@ def _window_features(window: np.ndarray, fs: float) -> dict[str, np.ndarray]:
 
 def extract_features(emg_path: Path, settings: FeatureSettings = FeatureSettings()
                      ) -> dict:
-    """以固定視窗切段，計算每段的 RMS 與頻譜的中位、平均頻率。"""
+    """以固定視窗切段，計算每段的 RMS 與頻譜的中位、平均頻率；時間與頻率都用實際取樣率。"""
     times, columns, fs = load_raw_emg_csv(emg_path)
+    timebase = read_timebase(emg_path)
+    times, fs = times * timebase["scale"], fs / timebase["scale"]
     settings.validate(fs)
     channels = list(columns)
     raw = np.column_stack([columns[name] for name in channels]) * MV_PER_VOLT
@@ -80,11 +82,11 @@ def extract_features(emg_path: Path, settings: FeatureSettings = FeatureSettings
     t_center = times[starts] + (n_window - 1) / (2.0 * fs)
     series = {name: np.vstack([pw[name] for pw in per_window]) for name in FEATURE_NAMES}
     return {"channels": channels, "t_center": t_center, "fs": float(fs),
-            "series": series, "duration_s": float(times[-1] - times[0])}
+            "timebase": timebase["source"], "series": series, "duration_s": float(times[-1] - times[0])}
 
 
 def fatigue_trends(features: dict) -> list[dict]:
-    """比較騎乘前 1/3 與後 1/3：各特徵平均、RMS 變化率，以及 MDF 的 Mann-Whitney 檢定。"""
+    """比較騎乘前 1/3 與後 1/3：各特徵平均、RMS 變化率，以及 MDF 前後是否不同的 p 值。"""
     t, duration = features["t_center"], features["duration_s"]
     early, late = t <= duration / 3, t >= duration - duration / 3
 
@@ -100,11 +102,11 @@ def fatigue_trends(features: dict) -> list[dict]:
         rms = row["rms_mv"]
         rms["percent"] = (100.0 * (rms["end"] - rms["start"]) / rms["start"]
                           if rms["start"] and rms["end"] is not None else None)
-        mdf = features["series"]["mdf_hz"][:, index]
-        first, last = (mdf[mask & np.isfinite(mdf)] for mask in (early, late))
-        row["mdf_hz"]["p_value"] = (float(mannwhitneyu(first, last).pvalue)
-                                    if min(first.size, last.size) >= 5 else None)
+        row["mdf_hz"]["p_value"] = change_p_value(t, features["series"]["mdf_hz"][:, index],
+                                                  (0, duration / 3), (duration - duration / 3, duration))
         rows.append(row)
+    for row, p_value in zip(rows, adjust_for_count([row["mdf_hz"]["p_value"] for row in rows])):
+        row["mdf_hz"]["p_value"] = p_value
     return rows
 
 
@@ -112,23 +114,18 @@ def _rounded(values: np.ndarray, digits: int) -> list:
     return [round(float(value), digits) if np.isfinite(value) else None for value in values]
 
 
-def emg_fatigue(emg_path: Path, features: dict, sides: dict, labels: dict) -> dict:
-    """把視窗特徵彙整成每秒一點的 RMS 與 MDF；時間與頻率都以電腦時鐘校正過的取樣率換算。"""
-    frame = pd.read_csv(emg_path, encoding="utf-8-sig",
-                        usecols=lambda column: column in {"time_seconds", "clock_epoch_s"})
-    timebase = emg_timebase(frame.time_seconds.to_numpy(float),
-                            frame.clock_epoch_s.to_numpy(float) if "clock_epoch_s" in frame else None)
-    scale = timebase["scale"]
-    second = np.floor(features["t_center"] * scale).astype(int)
+def emg_fatigue(features: dict, sides: dict, labels: dict) -> dict:
+    """把視窗特徵彙整成每秒一點的 RMS 與 MDF。"""
+    second = np.floor(features["t_center"]).astype(int)
     keys, counts = np.unique(second, return_counts=True)
     keys = keys[counts >= .5 * counts.max()]
     masks = [second == key for key in keys]
     rms = np.array([np.sqrt(np.nanmean(features["series"]["rms_mv"][mask] ** 2, axis=0)) for mask in masks])
-    mdf = np.array([np.nanmean(features["series"]["mdf_hz"][mask] / scale, axis=0) for mask in masks])
+    mdf = np.array([np.nanmean(features["series"]["mdf_hz"][mask], axis=0) for mask in masks])
     channels = [{"channel": column, "muscle": muscle_key(column),
                  "side": sides[column] if sides.get(column) in {"L", "R"} else None,
                  "label": labels[column],
                  "rms_mv": _rounded(rms[:, index], 4), "mdf_hz": _rounded(mdf[:, index], 2)}
                 for index, column in enumerate(features["channels"])]
     return {"time_s": _rounded(keys + .5, 2), "channels": channels, "unit_s": 1.0,
-            "timebase": timebase["source"], "fs_real_hz": round(features["fs"] / scale, 2)}
+            "timebase": features["timebase"], "fs_real_hz": round(features["fs"], 2)}

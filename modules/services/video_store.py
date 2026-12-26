@@ -17,8 +17,8 @@ from modules.services.analysis_cache import session_directory
 
 logger = logging.getLogger(__name__)
 
-SLOTS = {"video1": "攝影機 1", "video2": "攝影機 2"}
-CYCLE_REPORT_VERSION = 4
+SLOTS = {"video1": "側面", "video2": "正面"}
+CYCLE_REPORT_VERSION = 5
 ALLOWED_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
 _CREATION_TIME = re.compile(r"^\s*creation_time\s*:\s*(\S+)\s*$", re.MULTILINE)
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="video-transcode")
@@ -109,21 +109,20 @@ def _load_sidecar(test_id: str, slot: str, name: str) -> dict:
     return data if data.get("source_name") == video.name else {}
 
 
-def capture_metadata(test_id: str, slot: str) -> dict:
-    return _load_sidecar(test_id, slot, "capture")
-
-
 def save_video_analysis(test_id: str, slot: str, result: dict) -> None:
-    stored = {key: value for key, value in result.items() if key != "roi"}
-    _save_sidecar(test_id, slot, "video-analysis", saved_at=time.time(), result=stored)
+    _save_sidecar(test_id, slot, "video-analysis", saved_at=time.time(), result=result)
 
 
 def load_video_analysis(test_id: str, slot: str) -> dict | None:
     data = _load_sidecar(test_id, slot, "video-analysis")
     result = data.get("result")
-    if not isinstance(result, dict):
-        return None
-    return {key: value for key, value in result.items() if key != "roi"} | {"saved_at": data.get("saved_at")}
+    return {**result, "saved_at": data.get("saved_at")} if isinstance(result, dict) else None
+
+
+def latest_video_analysis(test_id: str) -> tuple[str, dict] | None:
+    """最近一次影片分析的（側面影片欄位, 結果）。"""
+    saved = [(slot, result) for slot in SLOTS if (result := load_video_analysis(test_id, slot))]
+    return max(saved, key=lambda item: item[1]["saved_at"] or 0) if saved else None
 
 
 def save_cycle_report(test_id: str, slot: str, report: dict) -> None:
@@ -227,24 +226,41 @@ def _safe_stem(filename: str) -> str:
 
 def save_upload(test_id: str, slot: str, file) -> dict:
     """先存下原始檔就回應使用者，轉檔在背景進行；轉檔結束前鎖住這筆測試的其他影片作業。"""
-    release = video_jobs.claim(test_id)
+    return save_uploads(test_id, {slot: file})[0]
+
+
+def save_uploads(test_id: str, uploads: dict, *, release=None) -> list[dict]:
+    """兩個視角共用一次測試鎖，全部存好後依序在背景轉檔。"""
+    release = release or video_jobs.claim(test_id)
+    prepared = []
+    incoming_files = []
     try:
-        suffix = Path(file.filename).suffix.lower()
-        if suffix not in ALLOWED_SUFFIXES:
+        if any(slot not in SLOTS or Path(file.filename).suffix.lower() not in ALLOWED_SUFFIXES
+               for slot, file in uploads.items()):
             raise ValueError("影片格式不支援，請上傳 MP4／MOV 等常見影片檔。")
-        web = _videos_dir(test_id) / f"{slot}.{_safe_stem(file.filename)}.mp4"
-        incoming = web.parent / ".incoming"
-        incoming.mkdir(parents=True, exist_ok=True)
-        source = incoming / f"{web.stem}.{int(time.time() * 1000):x}{suffix}"
-        file.save(str(source))
-        name = _display_name(web, slot)
-        _write_job(test_id, slot, state="processing", name=name, process_id=_PROCESS_ID)
-        _EXECUTOR.submit(_transcode_job, test_id, slot, source, web).add_done_callback(lambda _: release())
+        for slot, file in uploads.items():
+            suffix = Path(file.filename).suffix.lower()
+            web = _videos_dir(test_id) / f"{slot}.{_safe_stem(file.filename)}.mp4"
+            incoming = web.parent / ".incoming"
+            incoming.mkdir(parents=True, exist_ok=True)
+            source = incoming / f"{web.stem}.{uuid4().hex}{suffix}"
+            incoming_files.append(source)
+            file.save(str(source))
+            prepared.append((slot, source, web))
+        for slot, source, web in prepared:
+            _write_job(test_id, slot, state="processing", name=_display_name(web, slot), process_id=_PROCESS_ID)
+        _EXECUTOR.submit(_transcode_uploads, test_id, prepared).add_done_callback(lambda _: release())
     except Exception:
+        for source in incoming_files:
+            source.unlink(missing_ok=True)
         release()
         raise
-    logger.info("queued transcode %s for %s (%s)", web.name, test_id, slot)
-    return {"label": SLOTS[slot], "name": name}
+    return [{"label": SLOTS[slot], "name": _display_name(web, slot)} for slot, source, web in prepared]
+
+
+def _transcode_uploads(test_id: str, prepared: list) -> None:
+    for slot, source, web in prepared:
+        _transcode_job(test_id, slot, source, web)
 
 
 def _original_creation_time(source: Path) -> float | None:
@@ -259,7 +275,7 @@ def _original_creation_time(source: Path) -> float | None:
     return None
 
 
-def _clear_results(test_id: str, slot: str) -> None:
+def clear_results(test_id: str, slot: str) -> None:
     """清除屬於舊影片的分析結果、骨架影片，以及舊版留下的裁切片段。"""
     for name in ("cycle-report", "video-analysis"):
         _sidecar(test_id, slot, name).unlink(missing_ok=True)
@@ -285,7 +301,7 @@ def _transcode_job(test_id: str, slot: str, source: Path, web: Path) -> None:
         if old != web:
             _remove(old)
     _write_json(_sidecar(test_id, slot, "capture"), {"source_name": web.name, "creation_epoch_s": creation_epoch_s})
-    _clear_results(test_id, slot)
+    clear_results(test_id, slot)
     _sidecar(test_id, slot, "job").unlink(missing_ok=True)
     logger.info("stored video %s for %s (%s)", web.name, test_id, slot)
 
@@ -298,7 +314,7 @@ def delete(test_id: str, slot: str) -> bool:
         try:
             path.unlink(missing_ok=True)
             _sidecar(test_id, slot, "capture").unlink(missing_ok=True)
-            _clear_results(test_id, slot)
+            clear_results(test_id, slot)
         except OSError:
             logger.warning("影片檔案暫時無法刪除（可能正在播放）：%s", path)
     job.unlink(missing_ok=True)

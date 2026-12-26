@@ -200,8 +200,22 @@
       ];
       chart.setOption(option);
     },
+    // 兩次測試每圈重複的身體移動；沒有資料的那一次不畫。
+    stabilityCycle({ id, title, unit, series }) {
+      const chart = create(id, series);
+      if (!chart) return;
+      const option = base(title, chart);
+      option.dataZoom = [];
+      option.grid = { left: 58, right: 24, top: 82, bottom: 48, containLabel: true };
+      option.xAxis = { type: 'value', min: 0, max: 360, interval: 90, name: '踩踏角度（°，0° = 右腳最高點）', nameLocation: 'middle', nameGap: 30 };
+      option.yAxis = { type: 'value', name: unit, nameLocation: 'middle', nameGap: 40 };
+      option.series = series.flatMap((data, index) => data ? [{ name: `量測 ${'AB'[index]}`, type: 'line', data,
+        showSymbol: false, lineStyle: { width: 2, color: palette[index] }, itemStyle: { color: palette[index] } }] : []);
+      chart.setOption(option);
+    },
   };
-  window.EmgCharts = { toolbox: chartToolbox, SIDES, finite, average, signed, rolling };
+  const BODY_COLORS = ['#1684d7', '#d97706', '#7e57c2'];      // 身體穩定度：頭部、肩部、髖部
+  window.EmgCharts = { toolbox: chartToolbox, SIDES, BODY_COLORS, finite, average, signed, rolling };
 
   // 圖表資料放在本檔之後的 <script type="application/json">，等頁面讀完再畫。
   document.addEventListener('DOMContentLoaded', () => {
@@ -217,5 +231,6 @@
       charts.pedalSeries('pedal-balance-chart', session.pedal_balance_series, '%', null, null, color('--chart-balance'), true);
     }
     charts.comparison('comparison-rms-chart', read('comparison-chart-data'));
+    read('stability-chart-data')?.forEach(charts.stabilityCycle);
   });
 })();

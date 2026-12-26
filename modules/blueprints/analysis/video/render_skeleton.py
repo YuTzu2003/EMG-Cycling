@@ -147,11 +147,11 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path, prog
                     return None
                 return int(value[0] * width), int(value[1] * height)
 
-            hip, knee, ankle = pt("hip"), pt("knee"), pt("ankle")
-            for a, b in ((hip, knee), (knee, ankle)):
+            shoulder, hip, knee, ankle = pt("shoulder"), pt("hip"), pt("knee"), pt("ankle")
+            for a, b in ((shoulder, hip), (hip, knee), (knee, ankle)):
                 if a and b:
                     cv2.line(frame, a, b, _SKELETON, line_w, cv2.LINE_AA)
-            for joint in (hip, knee, ankle):
+            for joint in (shoulder, hip, knee, ankle):
                 if joint:
                     cv2.circle(frame, joint, dot_r, _SKELETON, -1, cv2.LINE_AA)
 

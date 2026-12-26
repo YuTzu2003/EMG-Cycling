@@ -1,0 +1,34 @@
+<section class="system-services" aria-label="連線狀態">
+  {% for item in services %}<article class="surface system-service system-service--{{ item.level }}">
+    <h2>{{ item.name }}</h2>
+    <p><i class="bi {{ {'ok': 'bi-check-circle-fill', 'warn': 'bi-exclamation-circle-fill', 'bad': 'bi-x-circle-fill'}[item.level] }}"
+        aria-hidden="true"></i><strong>{{ item.state }}</strong></p>
+    <small>{{ item.detail }}</small>
+  </article>{% endfor %}
+</section>
+<section class="system-jobs" data-active="{{ counts.queued + counts.running }}">
+  <header>
+    <h2>工作佇列</h2>
+    <p>執行中 {{ counts.running }}　等待 {{ counts.queued }}　完成 {{ counts.done }}　失敗 {{ counts.error }}</p>
+  </header>
+  <div class="surface table-responsive">
+    <table class="table data-table mb-0">
+      <thead>
+        <tr><th>測試</th><th>工作</th><th>狀態</th><th>送出時間</th><th>執行時間</th></tr>
+      </thead>
+      <tbody>
+        {% for job in jobs %}<tr>
+          <td>{% if job.test %}<a href="{{ url_for('analysis.session_detail', session_id=job.session_id, view='report' if job.name == 'muscle-report' else 'combined') }}">{{ job.test.patient }}</a>
+            <small class="d-block text-secondary">{{ job.test.item or '未記錄' }}　{{ job.test.started_at|datetime_tw }}</small>
+            {% elif database_ready %}<span class="text-secondary">測試已刪除</span>{% else %}<span class="text-secondary">{{ job.session_id }}</span>{% endif %}</td>
+          <td>{{ job.label }}</td>
+          <td><span class="system-job system-job--{{ job.state }}">{{ {'queued': '等待中', 'running': '執行中', 'done': '完成', 'error': '失敗'}[job.state] }}</span>
+            {% if job.state == 'running' %}<div class="system-progress"><progress max="100" value="{{ job.progress }}" aria-label="{{ job.stage_label }}"></progress><small>{{ job.stage_label }} {{ job.progress }}%</small></div>
+            {% elif job.error %}<small class="system-error">{{ job.error }}</small>{% endif %}</td>
+          <td>{{ job.sent_at|datetime_tw }}</td>
+          <td>{{ job.took }}</td>
+        </tr>{% else %}<tr><td colspan="5" class="text-center text-secondary py-4">最近 7 天沒有分析作業</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

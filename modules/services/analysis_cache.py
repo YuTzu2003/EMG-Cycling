@@ -67,6 +67,10 @@ def emg_waveforms(test_id: str, signature: str, compute) -> dict:
     return _cached_result(test_id, signature, compute, "emg-waveforms", bool)
 
 
+def emg_playback(test_id: str, signature: str, compute) -> dict:
+    return _cached_result(test_id, signature, compute, "emg-playback", bool)
+
+
 def invalidate(test_id: str) -> None:
     try:
         directory = _cache_directory(test_id)

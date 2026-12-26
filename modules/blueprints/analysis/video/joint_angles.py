@@ -1,75 +1,20 @@
-"""影片姿勢分析：YOLO 偵測髖、膝、踝，再從腳踝軌跡找出踩踏週期與曲柄角度。"""
+"""膝關節角度、踩踏週期與曲柄角度：由騎乘者的髖、膝、踝位置計算。"""
 from __future__ import annotations
 
-import math
+from statistics import median
 
 import numpy as np
 from scipy.signal import savgol_filter
-from statistics import median
-from pathlib import Path
-from types import SimpleNamespace
+
+from .people import ANKLE, HIP, KNEE, NOSE, SHOULDER, Clip
 
 
-YOLO_KEYPOINTS = {"L": (11, 13, 15), "R": (12, 14, 16)}
-YOLO_MODEL = Path(__file__).resolve().parents[4] / "yolo26n-pose.pt"
-
-
-def box_iou(a, b) -> float:
-    overlap = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
-    union = (a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - overlap
-    return overlap / union if union > 0 else 0.0
-
-
-def select_patient(boxes, roi: dict, previous_box=None):
-    """多人入鏡時選出病人：起始框需與使用者框選重疊，之後以上一格的位置追蹤。"""
-    region = (roi['x'], roi['y'], roi['x'] + roi['w'], roi['y'] + roi['h'])
-    candidates = []
-    for index, box in enumerate(boxes):
-        start_score = box_iou(box, region)
-        if start_score < .08:
-            continue
-        score = start_score if previous_box is None else box_iou(box, previous_box)
-        if previous_box is not None and score < .15:
-            continue
-        candidates.append((score, index, box))
-    return max(candidates) if candidates else None
-
-
-def joint_angle(a, vertex, b) -> float | None:
-    """三點夾角；任一關鍵點信心不足時不計算。"""
-    points = (a, vertex, b)
-    if any(p.visibility < 0.5 or p.presence < 0.5 for p in points):
-        return None
-    ux, uy = a.x - vertex.x, a.y - vertex.y
-    vx, vy = b.x - vertex.x, b.y - vertex.y
-    norm = math.hypot(ux, uy) * math.hypot(vx, vy)
-    if norm < 1e-9:
-        return None
-    return round(math.degrees(math.acos(max(-1.0, min(1.0, (ux * vx + uy * vy) / norm)))), 1)
-
-
-def ankle_image_speeds(rows: list[list], frame_width: int, frame_height: int) -> list[float | None]:
-    """以前後各兩格估計腳踝的畫面速度；中間有缺格時留空。"""
-    intervals = [rows[i][0] - rows[i - 1][0] for i in range(1, len(rows))
-                 if 0 < rows[i][0] - rows[i - 1][0] <= .3]
-    gap_limit = max(.05, 1.75 * median(intervals)) if intervals else .25
-    speeds: list[float | None] = []
-    for index in range(len(rows)):
-        left, right = index - 2, index + 2
-        if left < 0 or right >= len(rows) or any(
-            not 0 < rows[j + 1][0] - rows[j][0] <= gap_limit for j in range(left, right)
-        ):
-            speeds.append(None)
-            continue
-        start = rows[left][4].get("ankle")
-        end = rows[right][4].get("ankle")
-        if start is None or end is None:
-            speeds.append(None)
-            continue
-        elapsed = rows[right][0] - rows[left][0]
-        speeds.append(round(math.hypot((end[0] - start[0]) * frame_width,
-                                       (end[1] - start[1]) * frame_height) / elapsed, 1))
-    return speeds
+def knee_angles(hip: np.ndarray, knee: np.ndarray, ankle: np.ndarray) -> np.ndarray:
+    """每格髖–膝–踝的夾角（伸直為 180°）；任一點看不清楚時為 NaN。"""
+    thigh, shank = hip - knee, ankle - knee
+    with np.errstate(invalid="ignore", divide="ignore"):
+        cosine = (thigh * shank).sum(axis=1) / (np.linalg.norm(thigh, axis=1) * np.linalg.norm(shank, axis=1))
+    return np.degrees(np.arccos(np.clip(cosine, -1, 1)))
 
 
 def ankle_cycle_trace(rows: list[list], frame_height: int = 720) -> dict:
@@ -260,7 +205,7 @@ def crank_angle_track(rows: list[list], cycles: list[list]) -> dict | None:
 def bounded_cycle_data(rows: list[list], trace: dict, frame_height: int) -> dict:
     """略過起步的第一圈，並把時間改為從第二圈最低點起算。"""
     if len(trace["cycles"]) < 2:
-        raise ValueError("找不到兩個以上完整踩踏週期以便剪掉第一圈，請用較長的側面影片或重新框選病人。")
+        raise ValueError("找不到兩個以上完整踩踏週期以便剪掉第一圈，請用較長的側面影片。")
     source_start_s = trace["cycles"][1][0]
     source_end_s = trace["cycles"][-1][1]
     usable_cycles = trace["cycles"][1:]
@@ -284,84 +229,24 @@ def bounded_cycle_data(rows: list[list], trace: dict, frame_height: int) -> dict
             "sampled_frames": len(clipped_rows)}
 
 
-def analyze_video_angles(video_path: Path, side: str = "R", max_samples: int = 9000,
-                         roi: dict | None = None, progress=None) -> dict:
-    """逐格偵測姿勢並整理成週期資料；取樣約 25 fps，有 GPU 時自動使用。"""
-    if side not in YOLO_KEYPOINTS:
-        raise ValueError("請選擇左腳或右腳。")
-    if roi is None or any(not math.isfinite(roi.get(k, float('nan'))) for k in ('x', 'y', 'w', 'h')):
-        raise ValueError("請先在影片上框選病人。")
-    if not (0 <= roi['x'] < 1 and 0 <= roi['y'] < 1 and .04 <= roi['w'] <= 1 - roi['x']
-            and .04 <= roi['h'] <= 1 - roi['y']):
-        raise ValueError("框選範圍不正確，請重新框選病人。")
-    import cv2
-    import torch
-    from ultralytics import YOLO
-
-    use_gpu = torch.cuda.is_available()
-    inference_device = f"GPU: {torch.cuda.get_device_name(0)}" if use_gpu else "CPU"
-    detector = YOLO(str(YOLO_MODEL) if YOLO_MODEL.is_file() else YOLO_MODEL.name)
-    cap = cv2.VideoCapture(str(video_path))
-    if not cap.isOpened():
-        raise ValueError("無法讀取影片。")
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    if not math.isfinite(fps) or fps <= 0 or frames <= 0:
-        cap.release()
-        raise ValueError("影片缺少有效的影格率或長度。")
-    step = max(1, math.ceil(frames / max_samples), round(fps / 25))
+def analyze_rider(clip: Clip, rider: np.ndarray, side: str) -> dict:
+    """側面影片中騎乘者靠近鏡頭那隻腳的逐格姿勢與踩踏週期。"""
+    size = np.array([clip.width, clip.height])
+    body = {"head": NOSE, "shoulder": SHOULDER[side], "hip": HIP[side], "knee": KNEE[side], "ankle": ANKLE[side]}
+    needed = {"head": .6, "shoulder": .6, "hip": .6, "knee": .6, "ankle": .75}
+    places = {name: np.where(rider[:, index, 2:] >= needed[name], rider[:, index, :2], np.nan)
+              for name, index in body.items()}
+    knees = knee_angles(places["hip"], places["knee"], places["ankle"])
     rows = []
-    previous_box = None
-    frame_height = frame_width = 0
-    try:
-        for frame_index in range(frames):
-            if progress and frame_index % max(1, frames // 200) == 0:
-                progress(frame_index / frames)
-            if not cap.grab():
-                break
-            if frame_index % step:
-                continue
-            ok, frame = cap.retrieve()
-            if not ok:
-                break
-            frame_height, frame_width = frame.shape[:2]
-            width = frame_width
-            detected = detector.predict(frame, verbose=False,
-                                        imgsz=640, conf=.3, device=0 if use_gpu else "cpu")[0]
-            if detected.boxes is None or detected.keypoints is None or len(detected.boxes) == 0:
-                continue
-            boxes = detected.boxes.xyxy.cpu().numpy()
-            joints = detected.keypoints.xy.cpu().numpy()
-            confidence = detected.keypoints.conf.cpu().numpy() if detected.keypoints.conf is not None else None
-            normalized_boxes = [tuple(box / [width, frame_height, width, frame_height]) for box in boxes]
-            selected = select_patient(normalized_boxes, roi, previous_box)
-            if selected is None:
-                continue
-            _, index, previous_box = selected
-
-            def point(keypoint_index):
-                x, y = joints[index, keypoint_index]
-                conf = float(confidence[index, keypoint_index]) if confidence is not None else 1.0
-                return SimpleNamespace(x=float(x / width), y=float(y / frame_height),
-                                       visibility=conf, presence=conf)
-
-            hip, knee, ankle = (point(index) for index in YOLO_KEYPOINTS[side])
-            keep = {"hip": .6, "knee": .6, "ankle": .75}
-            landmarks = {name: [round(p.x, 4), round(p.y, 4)]
-                         for name, p in zip(("hip", "knee", "ankle"), (hip, knee, ankle))
-                         if p.visibility >= keep[name]}
-            if "ankle" not in landmarks:
-                continue
-            knee_angle = joint_angle(hip, knee, ankle)
-            rows.append([round(frame_index / fps, 3), None, knee_angle, None, landmarks])
-    finally:
-        cap.release()
-    if not rows:
-        raise ValueError("影片中未偵測到足夠清楚的病人髖、膝、踝，請重新框選。")
-    for row, speed in zip(rows, ankle_image_speeds(rows, frame_width, frame_height)):
-        row.append(speed)
-    trace = ankle_cycle_trace(rows, frame_height)
-    result = {"side": side, "inference_device": inference_device,
-              **bounded_cycle_data(rows, trace, frame_height)}
+    for index in np.flatnonzero(np.isfinite(places["ankle"][:, 0])):
+        points = {name: np.round(place[index] / size, 4).tolist() for name, place in places.items()
+                  if np.isfinite(place[index, 0])}
+        rows.append([round(float(clip.times[index]), 3), None,
+                     round(float(knees[index]), 1) if np.isfinite(knees[index]) else None, None, points])
+    trace = ankle_cycle_trace(rows, clip.height)
+    result = {"side": side, "inference_device": clip.device, **bounded_cycle_data(rows, trace, clip.height)}
     result["crank"] = crank_angle_track(result["rows"], result["cycles"])
+    # 整支影片（含起步）的累積圈數，時間為原影片秒數；影片與 EMG 對時、肌群報告與穩定度都使用它
+    whole = crank_angle_track(rows, trace["cycles"])
+    result["travel"] = {"t": whole["t"], "turns": [round(angle / 360, 4) for angle in whole["angle"]]} if whole else None
     return result

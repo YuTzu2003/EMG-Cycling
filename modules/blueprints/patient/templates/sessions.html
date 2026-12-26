@@ -71,7 +71,7 @@
             <div><dt>測試時長</dt><dd>{{ row.duration_label }}</dd></div>
           </dl>
         </div>
-        {% if row.emg_count == 0 and row.baseline_count > 0 %}<small class="session-record-note">基準測試：已儲存 {{ row.baseline_count }} 個肌肉基準值。</small>{% elif row.source == 'qt' and row.emg_count == 0 %}<small class="session-record-note">此筆尚無 EMG 時間序列或基準值資料。</small>{% endif %}
+        {% if row.baseline_count > 0 and (row.emg_count == 0 or row.baseline_test) %}<small class="session-record-note">基準測試：已儲存 {{ row.baseline_count }} 個肌肉基準值。</small>{% elif row.source == 'qt' and row.emg_count == 0 %}<small class="session-record-note">此筆尚無 EMG 時間序列或基準值資料。</small>{% endif %}
         <div class="session-record-side"><span class="session-record-id" aria-label="本次測試 ID 末五碼" title="測試 ID：{{ row.session_id }}">{{ row.test_id_suffix or '—' }}</span><div class="session-record-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
             data-bs-target="#edit-session-modal"
             data-edit-url="{{ url_for('analysis.session_detail', session_id=row.session_id) }}/edit"

@@ -9,6 +9,9 @@ from pathlib import Path
 from modules.common import finite
 
 MAX_SESSION_SECONDS = 24 * 60 * 60
+# 踏板約每 1.07 秒送出一筆，相鄰兩筆在這個間隔內視為連續，超過才算資料中斷。
+MAX_SAMPLE_GAP_S = 3.0
+
 
 def _number(record: Mapping, key: str) -> float | None:
     return finite(record.get(key))
@@ -110,7 +113,16 @@ def analyze_pedal_records(records: Iterable[Mapping], ftp_w: int) -> dict:
             bins.setdefault(int(elapsed), []).append(power)
 
     duration = int(max(point["elapsed_s"] or 0 for point in series))
-    power_1s = [sum(bins[second]) / len(bins[second]) if second in bins else None
+    samples = [(point["elapsed_s"], point["power_w"]) for point in series if point["power_w"] is not None]
+    steps = [(a, b) for a, b in zip(samples, samples[1:]) if 0 < b[0] - a[0] <= MAX_SAMPLE_GAP_S]
+
+    def between_samples(second: int) -> float | None:
+        """沒有取樣落在這一秒時，以前後兩筆內插；前後相隔太久就留空。"""
+        middle = second + .5
+        return next((p0 + (p1 - p0) * (middle - t0) / (t1 - t0)
+                     for (t0, p0), (t1, p1) in steps if t0 <= middle <= t1), None)
+
+    power_1s = [sum(bins[second]) / len(bins[second]) if second in bins else between_samples(second)
                 for second in range(duration + 1)]
     observed = [value for value in power_1s if value is not None]
     def full_window_means(size: int) -> list[float]:
@@ -139,6 +151,6 @@ def analyze_pedal_records(records: Iterable[Mapping], ftp_w: int) -> dict:
                          f"> {limits[index]:.0f}–{limits[index + 1]:.0f} W")}
              for index, (name, seconds) in enumerate(zip(names, zone_seconds, strict=True))]
     return {"series": series, "zones": zones, "normalized_power_w": normalized,
-            "intensity_factor": intensity, "tss": tss, "energy_kj": sum(observed) / 1000,
+            "intensity_factor": intensity, "tss": tss, "energy_kj": sum((a[1] + b[1]) / 2 * (b[0] - a[0]) for a, b in steps) / 1000 if samples else None,
             "peak_5s_w": max(full_window_means(5), default=None),
             "peak_60s_w": max(full_window_means(60), default=None)}

@@ -11,7 +11,7 @@ from modules.blueprints.analysis.emg.baseline import (
     EMGPreprocessor, FilterSettings, RMSFeatureExtractor, load_raw_emg_csv)
 from modules.blueprints.analysis.emg.sensor_mapping import (
     SensorMapping, loadMappings, matchesCsvColumn, recordingChannelSides)
-from modules.blueprints.analysis.emg.session_analysis import add_point, compare_rms, new_session
+from modules.blueprints.analysis.emg.session_analysis import add_point, compare_rms, deviation_level, new_session
 from modules.blueprints.analysis.pedal.analysis import load_pedal_csv
 from modules.services.file_storage import temporary_files
 
@@ -95,9 +95,7 @@ def import_emg_csv(path: Path, mappings: list[SensorMapping], subject: dict, bas
             if record and not compatible:
                 comparison["quality"] = "基準不相容"
             percent = comparison["percent"]
-            alert = ("unknown" if percent is None
-                     else "red" if abs(percent) >= float(record.get("red_dev_pct") or 40)
-                     else "yellow" if abs(percent) >= float(record.get("yellow_dev_pct") or 20) else "green")
+            alert = deviation_level(percent, record) or "unknown"
             add_point(session, "emg", {"time_s": float(times[end - 1]), "slot": slot,
                                        "rms_mv": rms_values[index], **comparison, "base_rms_mv": reference,
                                        "deviation_pct": percent, "alert_status": alert})

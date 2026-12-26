@@ -1,4 +1,4 @@
-name: postgresql
+name: emg-cycling
 
 services:
   timescaledb:
@@ -39,6 +39,28 @@ services:
       timescaledb:
         condition: service_healthy
 
+  # 背景分析工作佇列（worker.py 使用），只開放本機連線。
+  redis:
+    image: redis:7.2-alpine
+    container_name: redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      TZ: Asia/Taipei
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# 資料庫與 pgAdmin 沿用改名前（postgresql）的磁碟區，名稱不可更改，否則會變成空的資料庫。
 volumes:
   postgres_data:
+    name: postgresql_postgres_data
   pgadmin_data:
+    name: postgresql_pgadmin_data
+  redis_data:

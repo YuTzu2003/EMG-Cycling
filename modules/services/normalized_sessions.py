@@ -12,11 +12,21 @@ from uuid import uuid4
 
 from werkzeug.utils import secure_filename
 
-from modules.common import LOCAL_TIMEZONE, finite, format_local_time
+from modules.common import EMG_TIME_SCALE_SQL, LOCAL_TIMEZONE, emg_time_scale, finite, format_local_time
 from modules.services import pg, video_jobs
 from modules.services.analysis_cache import SESSIONS_ROOT, session_directory
 from modules.services.analysis_cache import invalidate as invalidate_analysis_cache
 from modules.services.file_storage import temporary_files
+
+BASELINE_TEST_ITEM = "EMG 20 秒基準"  # 桌面板「測量 20 秒基準」上傳時的測試項目
+
+# 測試秒數：各資料流最後一筆的時間取最大值，EMG 先換成實際秒數；只有基準值的測試沿用儲存的秒數。
+DURATION_SQL = f"""COALESCE(round(extract(epoch FROM GREATEST(
+    (SELECT max(d.bucket_start) - s.started_at FROM emg_feature d WHERE d.session_id = s.session_id)
+        * {EMG_TIME_SCALE_SQL},
+    (SELECT max(d.ts) - s.started_at FROM pedal_sample d WHERE d.session_id = s.session_id),
+    (SELECT max(d.ts) - s.started_at FROM trainer_sample d WHERE d.session_id = s.session_id))))::int,
+    s.test_time_sec)"""
 
 _ALERT_MAP = {
     "green": "green", "normal": "green", "正常": "green",
@@ -232,64 +242,7 @@ def save(session: dict, files: dict[str, tuple[str, bytes]], *, source: str = "u
                      baseline.get("source_path"), baseline.get("reason")),
                 )
 
-            with cur.copy(
-                "COPY emg_feature (bucket_start, session_id, channel_no, rms_mv, max_rms_mv, "
-                "base_rms_mv, deviation_pct, alert, quality) FROM STDIN"
-            ) as copy:
-                for row in session.get("emg", []):
-                    t = finite(row.get("time_s"))
-                    slot = row.get("slot")
-                    if t is None or slot is None:
-                        continue
-                    rms = finite(row.get("rms_mv"))
-                    copy.write_row((
-                        started_at + timedelta(seconds=t), session_id, int(slot) - 1,
-                        rms, finite(row.get("rms_peak_mv")) or rms, finite(row.get("base_rms_mv")),
-                        finite(row.get("deviation_pct")), _alert(row.get("alert_status")),
-                        str(row.get("quality") or "")[:40] or None,
-                    ))
-
-            with cur.copy(
-                "COPY pedal_sample (ts, session_id, total_power_w, left_power_w, right_power_w, "
-                "left_balance_pct, right_balance_pct, cadence_rpm, crank_revolutions, "
-                "crank_event_time, left_pedal_deg, right_pedal_deg, pedaling, quality) FROM STDIN"
-            ) as copy:
-                for row in pedal:
-                    t = finite(row.get("time_s"))
-                    if t is None:
-                        continue
-                    left = finite(row.get("left_balance_percent"))
-                    copy.write_row((
-                        started_at + timedelta(seconds=t), session_id,
-                        finite(row.get("power_w")), finite(row.get("left_power_w")),
-                        finite(row.get("right_power_w")), left,
-                        None if left is None else 100 - left, finite(row.get("cadence_rpm")),
-                        _whole(row.get("crank_revolutions")), finite(row.get("crank_event_time")),
-                        finite(row.get("left_pedal_deg")), finite(row.get("right_pedal_deg")),
-                        _bool(row.get("pedaling")),
-                        str(row.get("quality") or "")[:40] or None,
-                    ))
-
-            with cur.copy(
-                "COPY trainer_sample (ts, session_id, distance_km, speed_kmh, power_w, "
-                "cadence_rpm, resistance_level, resistance_native_commanded, "
-                "resistance_native_reported, heart_rate_bpm, energy_kcal, quality) FROM STDIN"
-            ) as copy:
-                for row in trainer:
-                    t = finite(row.get("time_s"))
-                    if t is None:
-                        continue
-                    distance = finite(row.get("session_distance_meters"))
-                    copy.write_row((
-                        started_at + timedelta(seconds=t), session_id,
-                        None if distance is None else distance / 1000, finite(row.get("speed_kph")),
-                        finite(row.get("power_watts")), finite(row.get("cadence_rpm")),
-                        finite(row.get("resistance_level")),
-                        finite(row.get("resistance_native_commanded")),
-                        finite(row.get("resistance_native_reported")),
-                        finite(row.get("heart_rate_bpm")), finite(row.get("energy_kcal")),
-                        str(row.get("quality") or "")[:40] or None,
-                    ))
+            _write_streams(cur, session_id, session, started_at, {"emg", "pedal", "trainer"})
 
             for kind, (path, sha, size) in saved.items():
                 file_kind = kind if kind in {"emg", "pedal", "trainer", "angle"} else "meta"
@@ -318,6 +271,76 @@ def replace(test_id: str, session: dict, files: dict[str, tuple[str, bytes]],
             *, action_type: str | None = None) -> str:
     with video_jobs.edit(test_id):
         return save(session, files, source="upload", test_id=test_id, action_type=action_type)
+
+
+def supplement(test_id: str, document: dict, files: dict[str, tuple[str, bytes]]) -> None:
+    """只更新提供的資料流與原始檔；保留其他資料流、基準值與測試身分。呼叫端須持有測試鎖。"""
+    kinds = set(files)
+    if not kinds or not kinds <= {"emg", "pedal", "trainer"}:
+        raise ValueError("請選擇 EMG、踏板或訓練器 CSV。")
+    directory = session_directory(test_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    staged = {}
+    committed = False
+    try:
+        for kind, (filename, content) in files.items():
+            path = directory / f"{kind}-{uuid4().hex}.csv"
+            staged[kind] = path
+            path.write_bytes(content)
+        with pg.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT session_id, started_at FROM session WHERE capture_id = %s FOR UPDATE", (test_id,))
+            found = cur.fetchone()
+            if not found:
+                raise ValueError("找不到指定的測試紀錄。")
+            identifier, started_at = found
+            tables = {"emg": ("emg_sample", "emg_feature"), "pedal": ("pedal_sample",), "trainer": ("trainer_sample",)}
+            for kind in kinds:
+                for table in tables[kind]:
+                    cur.execute(f"DELETE FROM {table} WHERE session_id = %s", (identifier,))
+            if "emg" in kinds:
+                cur.execute("UPDATE session SET sample_rate_hz = %s, filter_version = %s WHERE session_id = %s",
+                            (document.get("sample_rate_hz"), _filter_signature(document.get("filter")), identifier))
+                for slot, meta in document.get("channels", {}).items():
+                    cur.execute(
+                        """INSERT INTO session_channel (session_id, channel_no, muscle_label, sensor_serial)
+                           VALUES (%s,%s,%s,%s) ON CONFLICT (session_id, channel_no) DO UPDATE
+                           SET muscle_label = EXCLUDED.muscle_label, sensor_serial = EXCLUDED.sensor_serial""",
+                        (identifier, int(slot) - 1, meta.get("mapping_name") or meta.get("label") or f"S{slot}",
+                         meta.get("sensor_serial")))
+            _write_streams(cur, identifier, document, started_at, kinds)
+            if "pedal" in kinds:
+                pedal = document.get("pedal", [])
+                left = _mean(pedal, "left_balance_percent")
+                cur.execute(
+                    """UPDATE session SET avg_power_w = %s, max_power_w = %s, avg_cadence_rpm = %s,
+                       avg_left_balance_pct = %s, avg_right_balance_pct = %s WHERE session_id = %s""",
+                    (_mean(pedal, "power_w"), max((finite(r.get("power_w")) or 0 for r in pedal), default=None),
+                     _mean(pedal, "cadence_rpm"), left, None if left is None else 100 - left, identifier))
+            if "trainer" in kinds:
+                distances = [v for row in document.get("trainer", [])
+                             if (v := finite(row.get("session_distance_meters"))) is not None]
+                cur.execute("UPDATE session SET total_distance_km = %s WHERE session_id = %s",
+                            (max(distances) / 1000 if distances else None, identifier))
+            cur.execute(f"UPDATE session s SET test_time_sec = {DURATION_SQL} WHERE s.session_id = %s", (identifier,))
+            for kind, (filename, content) in files.items():
+                cur.execute("UPDATE source_file SET is_current = FALSE WHERE session_id = %s AND kind::text = %s",
+                            (identifier, kind))
+                cur.execute(
+                    """INSERT INTO source_file
+                         (session_id, kind, original_filename, sha256, rel_path, byte_size, revision)
+                       SELECT %s, %s, %s, %s, %s, %s, COALESCE(MAX(revision), 0) + 1
+                       FROM source_file WHERE session_id = %s AND kind::text = %s
+                       ON CONFLICT (session_id, kind, sha256) DO UPDATE SET
+                         is_current = TRUE, rel_path = EXCLUDED.rel_path,
+                         original_filename = EXCLUDED.original_filename, byte_size = EXCLUDED.byte_size""",
+                    (identifier, kind, filename, hashlib.sha256(content).hexdigest(),
+                     f"{test_id}/{staged[kind].name}", len(content), identifier, kind))
+        committed = True
+    finally:
+        if not committed:
+            for path in staged.values():
+                path.unlink(missing_ok=True)
+        invalidate_analysis_cache(test_id)
 
 
 def list_files(test_id: str) -> list[dict]:
@@ -391,13 +414,18 @@ def delete(test_id: str) -> bool:
         return True
 
 
+def is_baseline_test(test_item: str | None, baseline_count: int) -> bool:
+    """收集端的 20 秒基準測量：只用來保存基準值，不做騎乘分析。"""
+    return baseline_count > 0 and (test_item or "").strip() == BASELINE_TEST_ITEM
+
+
 def load_session(test_id: str):
     """讀出一次測試的完整內容，時間一律換算成從起點起算的秒數。"""
     from modules.blueprints.analysis.emg.session_analysis import add_point, compare_rms, new_session
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            """SELECT s.session_id, s.capture_id, p.patient_id, p.name, p.sex,
-                      s.started_at, s.state, s.test_time_sec,
+            f"""SELECT s.session_id, s.capture_id, p.patient_id, p.name, p.sex,
+                      s.started_at, s.state, {DURATION_SQL},
                       s.sample_rate_hz, s.filter_version, s.patient_id, s.created_at, s.action_type
                FROM session s JOIN patient p ON p.patient_id = s.patient_id
                WHERE s.capture_id = %s""",
@@ -417,17 +445,19 @@ def load_session(test_id: str):
         document["channels"] = _read_channels(cur, session_id)
 
         cur.execute(
-            "SELECT channel_no, base_rms_mv, action_type, quality FROM session_baseline WHERE session_id = %s",
+            """SELECT channel_no, base_rms_mv, action_type, quality, yellow_dev_pct, red_dev_pct
+               FROM session_baseline WHERE session_id = %s""",
             (session_id,),
         )
         baseline_by_channel: dict[int, dict] = {}
         document["baselines"] = {}
-        for channel_no, base_rms, action_type, quality in cur.fetchall():
+        for channel_no, base_rms, protocol, quality, yellow_pct, red_pct in cur.fetchall():
             if channel_no is None:
                 continue
             meta = document["channels"].get(str(channel_no + 1), {})
             entry = {"mapping_name": meta.get("label", ""), "rms_mv": finite(base_rms),
-                     "protocol": action_type, "quality": quality,
+                     "protocol": protocol, "quality": quality,
+                     "yellow_dev_pct": finite(yellow_pct), "red_dev_pct": finite(red_pct),
                      "sensor_serial": meta.get("sensor_serial")}
             baseline_by_channel[int(channel_no)] = entry
             if entry["rms_mv"] is not None:
@@ -460,8 +490,9 @@ def load_session(test_id: str):
                FROM emg_feature WHERE session_id = %s ORDER BY channel_no, bucket_start""",
             (session_id,),
         )
+        emg_scale = emg_time_scale(sample_rate_hz)
         for channel_no, bucket, rms, peak, base, deviation, alert, quality in cur.fetchall():
-            elapsed = (bucket - started_at).total_seconds() if (bucket and started_at) else 0.0
+            elapsed = (bucket - started_at).total_seconds() * emg_scale if (bucket and started_at) else 0.0
             baseline = finite(base)
             comparison = compare_rms(finite(rms), baseline)
             slot = str(channel_no + 1)
@@ -539,7 +570,7 @@ def list_sessions(patient_id: str | None = None) -> list[dict]:
         cur.execute(
             f"""SELECT s.capture_id, p.patient_id, COALESCE(p.name, ''),
                        to_char(s.started_at AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD"T"HH24:MI:SS'),
-                       COALESCE(s.state::text, 'completed'), s.test_time_sec,
+                       COALESCE(s.state::text, 'completed'), {DURATION_SQL},
                        (SELECT count(*) FROM source_file f WHERE f.session_id = s.session_id),
                        (SELECT count(DISTINCT channel_no) FROM emg_feature e WHERE e.session_id = s.session_id),
                        (SELECT count(*) FROM pedal_sample pd WHERE pd.session_id = s.session_id),
@@ -554,3 +585,64 @@ def list_sessions(patient_id: str | None = None) -> list[dict]:
         keys = ["session_id", "patient_id", "name", "started_at", "status", "duration_seconds",
                 "file_count", "emg_count", "pedal_count", "trainer_count", "baseline_count", "test_item"]
         return [{**dict(zip(keys, row)), "source": "upload" if row[6] else "qt"} for row in cur.fetchall()]
+
+
+def _write_streams(cur, session_id: int, session: dict, started_at: datetime, kinds: set[str]) -> None:
+    with cur.copy(
+        "COPY emg_feature (bucket_start, session_id, channel_no, rms_mv, max_rms_mv, "
+        "base_rms_mv, deviation_pct, alert, quality) FROM STDIN"
+    ) as copy:
+        for row in session.get("emg", []) if "emg" in kinds else []:
+            t = finite(row.get("time_s"))
+            slot = row.get("slot")
+            if t is None or slot is None:
+                continue
+            rms = finite(row.get("rms_mv"))
+            copy.write_row((
+                started_at + timedelta(seconds=t), session_id, int(slot) - 1,
+                rms, finite(row.get("rms_peak_mv")) or rms, finite(row.get("base_rms_mv")),
+                finite(row.get("deviation_pct")), _alert(row.get("alert_status")),
+                str(row.get("quality") or "")[:40] or None,
+            ))
+
+    with cur.copy(
+        "COPY pedal_sample (ts, session_id, total_power_w, left_power_w, right_power_w, "
+        "left_balance_pct, right_balance_pct, cadence_rpm, crank_revolutions, "
+        "crank_event_time, left_pedal_deg, right_pedal_deg, pedaling, quality) FROM STDIN"
+    ) as copy:
+        for row in session.get("pedal", []) if "pedal" in kinds else []:
+            t = finite(row.get("time_s"))
+            if t is None:
+                continue
+            left = finite(row.get("left_balance_percent"))
+            copy.write_row((
+                started_at + timedelta(seconds=t), session_id,
+                finite(row.get("power_w")), finite(row.get("left_power_w")),
+                finite(row.get("right_power_w")), left,
+                None if left is None else 100 - left, finite(row.get("cadence_rpm")),
+                _whole(row.get("crank_revolutions")), finite(row.get("crank_event_time")),
+                finite(row.get("left_pedal_deg")), finite(row.get("right_pedal_deg")),
+                _bool(row.get("pedaling")),
+                str(row.get("quality") or "")[:40] or None,
+            ))
+
+    with cur.copy(
+        "COPY trainer_sample (ts, session_id, distance_km, speed_kmh, power_w, "
+        "cadence_rpm, resistance_level, resistance_native_commanded, "
+        "resistance_native_reported, heart_rate_bpm, energy_kcal, quality) FROM STDIN"
+    ) as copy:
+        for row in session.get("trainer", []) if "trainer" in kinds else []:
+            t = finite(row.get("time_s"))
+            if t is None:
+                continue
+            distance = finite(row.get("session_distance_meters"))
+            copy.write_row((
+                started_at + timedelta(seconds=t), session_id,
+                None if distance is None else distance / 1000, finite(row.get("speed_kph")),
+                finite(row.get("power_watts")), finite(row.get("cadence_rpm")),
+                finite(row.get("resistance_level")),
+                finite(row.get("resistance_native_commanded")),
+                finite(row.get("resistance_native_reported")),
+                finite(row.get("heart_rate_bpm")), finite(row.get("energy_kcal")),
+                str(row.get("quality") or "")[:40] or None,
+            ))
