@@ -269,6 +269,22 @@ def _restore_skeleton(session_id, _kind, stage):
     slot, result = video_store.latest_video_analysis(session_id) or (None, {})
     if not result.get("rows"):
         raise ValueError("這支影片沒有可用的骨架分析，請重新分析。")
+    from .analysis import analyzed_front, pose_track, right_crank
+    from .people import detect
+    from .stability import find_front_rider
+    front = analyzed_front(session_id, result)
+    if front and front["slot"] not in result.get("poses", {}) and not result.get("front_pose_checked"):
+        stage("pose")
+        path = video_store.get_web_path(session_id, front["slot"])
+        try:
+            clip = detect(path)
+            rider = find_front_rider(clip, right_crank(result, clip.times + front["lag_s"]))
+            if rider is not None:
+                result.setdefault("poses", {})[front["slot"]] = pose_track(path, clip, rider)
+        except ValueError as exc:
+            logger.warning("正面骨架補建失敗 %s：%s", session_id, exc)
+        result["front_pose_checked"] = True
+        video_store.save_video_analysis(session_id, slot, result)
     revision = result.get("skeleton_revision")
     if video_store.get_skeleton_path(session_id, slot, revision) and not result.get("skeleton_error"):
         return
@@ -362,7 +378,7 @@ def _record_skeleton_file(session_id: str, kind: str, skeleton_file) -> None:
 @analysis_bp.get("/sessions/<session_id>/video-analysis")
 def saved_video_analysis(session_id: str):
     """回傳上次的分析結果；EMG 檔案更換過時要求重新分析。"""
-    from .analysis import analyzed_front, saved_stability
+    from .analysis import analyzed_front, saved_stability, saved_pose_tracks
 
     if not session_exists(session_id):
         abort(404)
@@ -379,13 +395,16 @@ def saved_video_analysis(session_id: str):
         alignment = {**alignment, "anchor_s": None, "reason": "EMG 檔案已更換，請重新分析影片。"}
     front = analyzed_front(session_id, result)
     skeleton_url = _skeleton_url(session_id, slot, result)
-    hidden = {"crank", "travel", "analysis_id", "front", "stability"}
+    poses = saved_pose_tracks(session_id, slot, result)
+    needs_front_pose = bool(front and front["slot"] not in poses and not result.get("front_pose_checked"))
+    hidden = {"crank", "travel", "analysis_id", "front", "stability", "poses", "front_pose_checked"}
     return jsonify({**{key: value for key, value in result.items() if key not in hidden},
                     "emg_alignment": alignment, "stability": saved_stability(session_id, result), "side_video": _video_label(session_id, slot),
                     "front_video": _video_label(session_id, front["slot"]) if front else None,
                     "skeleton_url": skeleton_url,
-                    "can_restore_skeleton": bool(result.get("rows") and not skeleton_url
-                                                 and not result.get("skeleton_error"))})
+                    "poses": poses,
+                    "can_restore_skeleton": bool(result.get("rows") and
+                                                 (needs_front_pose or not skeleton_url and not result.get("skeleton_error")))})
 
 
 def _video_label(session_id: str, slot: str) -> str:

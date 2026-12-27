@@ -7,14 +7,14 @@
   if (!$('.playback-bar')) return;
   const canvas = $('.playback-tracks'), context = canvas.getContext('2d', { willReadFrequently: true });      // 用 CPU 繪圖，顯示晶片留給兩支影片
   const seekBar = $('.playback-seek'), offsetInput = $('#playback-offset'), state = $('.playback-align-state');
-  const saveButton = $('.playback-save'), autoButton = $('.playback-auto'), playButton = $('.playback-play'), fullButton = $('.playback-full');
+  const saveButton = $('.playback-save'), autoButton = $('.playback-auto'), playButton = $('.playback-play');
   const token = name => getComputedStyle(root).getPropertyValue(name).trim();
   const colors = { right: token('--palette-1684d7'), left: token('--chart-balance'), power: token('--chart-power'),
     cadence: token('--chart-cadence'), body: window.EmgCharts.BODY_COLORS, ink: token('--palette-343a40'), muted: token('--palette-6e6e73'),
     grid: token('--palette-e9ecef'), down: token('--palette-dfe7ed') };
   const REDRAW_MS = 40;      // 播放時每秒最多重畫 25 次；每格都畫會佔住顯示晶片，兩支影片會停頓
   const LABEL = 104, VALUE = 78, AXIS = 24, FRAME = 1 / 60;
-  let data, players = [], clip = null, stability = {}, skeletonUrl = null, group = 'emg', lanes = [], time = 0, playing = false, rate = 1, span = 10, offset = 0;
+  let data, players = [], clip = null, stability = {}, poseTracks = {}, group = 'emg', lanes = [], time = 0, playing = false, rate = 1, span = 30, offset = 0;
   let last = performance.now(), drawn = 0, dirty = true, dragging = false, held = null, width = 600, height = 300;
 
   // 每支影片第 0 秒對應的 EMG 時間；調整對齊時兩支影片一起移動。
@@ -48,8 +48,7 @@
     const shown = new Set([...root.querySelectorAll('.playback-muscles input:checked')].map(input => input.value));
     lanes = body ? bodyLanes : data.channels.filter(channel => shown.has(channel.name))
       .map(channel => ({ ...channel, type: 'emg', height: 36, color: colors[channel.side] || colors.ink }));
-    if (clip?.crank) lanes.push({ type: 'angle', label: '踩踏角度', height: 58 });
-    if (!body) for (const [key, label, unit, color] of [['power', '踏板功率', 'W', colors.power], ['cadence', '踏頻', 'rpm', colors.cadence]]) {
+    if (!body) for (const [key, label, unit, color] of [['power', '踏板功率', 'W', colors.power]]) {
       const values = data.pedal[key];
       const top = Math.max(...values.filter(Number.isFinite), 0);
       if (top > 0) lanes.push({ type: 'pedal', label, unit, color, values, top: top * 1.1, height: 48 });
@@ -59,7 +58,10 @@
   function resize() {
     const ratio = window.devicePixelRatio || 1;
     width = canvas.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(canvas.parentElement).paddingLeft);
-    height = lanes.reduce((sum, lane) => sum + lane.height, 0) + AXIS;
+    const emgHeight = data.channels.length * 36 + (data.pedal.power.some(value => Number.isFinite(value) && value > 0) ? 48 : 0);
+    const bodyHeight = ['side', 'front'].reduce((total, view) => total + (stability[view]?.signals || [])
+      .filter(signal => stability[view].series[signal.key]).length * 48, 0);
+    height = Math.max(emgHeight, bodyHeight, 240) + AXIS;
     canvas.style.height = `${height}px`;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
@@ -85,7 +87,8 @@
       if (pen) context.lineTo(...point); else context.moveTo(...point);
       pen = true;
     }
-    context.strokeStyle = color; context.lineWidth = 1.5; context.stroke();
+    context.strokeStyle = color; context.lineWidth = 1.7;
+    context.lineJoin = 'round'; context.lineCap = 'round'; context.stroke();
   }
   function shadeDownstroke(side, top, bottom, view) {
     const crank = clip?.crank;
@@ -154,8 +157,27 @@
   }
   function drawPedal(lane, top, bottom, view) {
     const { t } = data.pedal;
-    line(t.map((seconds, i) => seconds < view[0] - 3 || seconds > view[1] + 3 || !Number.isFinite(lane.values[i]) ? null
-      : [xOf(seconds, view), bottom - 3 - lane.values[i] / lane.top * (bottom - top - 6)]), lane.color);
+    const points = t.map((seconds, i) => seconds < view[0] - 3 || seconds > view[1] + 3 || !Number.isFinite(lane.values[i]) ? null
+      : [xOf(seconds, view), bottom - 3 - lane.values[i] / lane.top * (bottom - top - 6)]);
+    let segment = [];
+    const fillSegment = () => {
+      if (!segment.length) return;
+      context.beginPath();
+      context.moveTo(segment[0][0], bottom - 3);
+      for (const point of segment) context.lineTo(...point);
+      context.lineTo(segment[segment.length - 1][0], bottom - 3);
+      context.closePath();
+      context.globalAlpha = .22;
+      context.fillStyle = lane.color;
+      context.fill();
+      context.globalAlpha = 1;
+      segment = [];
+    };
+    for (const point of points) {
+      if (point) segment.push(point); else fillSegment();
+    }
+    fillSegment();
+    line(points, lane.color);
     const next = firstAtOrAfter(t, time), value = lane.values[Math.max(0, next - (t[next] === time ? 0 : 1))];
     return Number.isFinite(value) && time >= t[0] ? `${Math.round(value)} ${lane.unit}` : '';
   }
@@ -165,6 +187,12 @@
     context.clearRect(0, 0, width, height);
     context.font = '13px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif';
     context.textBaseline = 'middle';
+    const totalHeight = lanes.reduce((sum, lane) => sum + lane.height, 0);
+    const length = view[1] - view[0], tick = [.5, 1, 2, 5, 10, 20, 30, 60].find(step => length / step <= plotWidth() / 45) || 120;
+    context.fillStyle = 'rgba(111, 124, 138, .10)';
+    for (let mark = Math.ceil(view[0] / tick) * tick; mark <= view[1] + 1e-6; mark += tick) {
+      context.fillRect(Math.round(xOf(mark, view)), 0, 1, totalHeight);
+    }
     let top = 0;
     for (const lane of lanes) {
       const bottom = top + lane.height;
@@ -182,17 +210,14 @@
       top = bottom;
     }
     context.fillStyle = colors.muted; context.textAlign = 'center';
-    const length = view[1] - view[0], tick = [.5, 1, 2, 5, 10, 20, 30, 60].find(step => length / step <= plotWidth() / 45) || 120;
     for (let mark = Math.ceil(view[0] / tick) * tick; mark <= view[1] + 1e-6; mark += tick) {
       const x = xOf(mark, view);
       if (x < right - 8) context.fillText(tick < 1 ? mark.toFixed(1) : `${Math.round(mark)}`, x, top + 13);
     }
     context.textAlign = 'left'; context.fillText('秒', right + 6, top + 13);
-    context.fillStyle = colors.ink; context.fillRect(xOf(time, view) - .75, 0, 1.5, top);
+    context.fillStyle = colors.right; context.fillRect(xOf(time, view) - .75, 0, 1.5, top);
 
-    const now = rightAngle(time);
-    $('.playback-clock').textContent = `${time.toFixed(2)} 秒`;
-    $('.playback-angle').textContent = now == null ? '' : `右腳 ${Math.round(now) % 360}°　左腳 ${Math.round(now + 180) % 360}°`;
+    $('.playback-clock').textContent = time.toFixed(2);
     seekBar.value = time;
     for (const player of players) {
       const { video, outside } = player, position = time - startOf(player);
@@ -224,7 +249,10 @@
     playing = value;
     if (!value) { pauseVideos(); moveVideos(); }
     else if (time >= data.duration_s - .02) seek(0);
-    playButton.textContent = value ? '暫停' : '播放';
+    const label = value ? '暫停' : '播放';
+    playButton.setAttribute('aria-label', label);
+    playButton.title = label;
+    playButton.querySelector('i').className = `bi ${value ? 'bi-pause-fill' : 'bi-play-fill'}`;
     last = performance.now();
   }
   function start(video, position) {
@@ -318,23 +346,18 @@
     else window.dispatchEvent(new Event('video-alignment-saved'));
   }
 
-  // 主要影片可換成骨架影片；骨架影片從分析起點開始，所以多加一段起點時間。
+  // 原片上疊加兩個視角的骨架，切換時保留播放位置與同步設定。
   function showSkeleton(on) {
-    const { video } = clip;
-    setPlaying(false);
-    clip.shift = on ? clip.clip_start_s : 0;
-    video.src = on ? skeletonUrl : clip.url;
-    video.load();
+    window.VideoSkeleton?.setEnabled(on);
     dirty = true;
   }
 
   async function load() {
     data = await request(root.dataset.url);
     if (!data.videos.length) throw new Error('沒有可播放的影片。');
-    const skeleton = clip?.shift ? clip.kind : null;
     players = data.videos.map(item => {
       const card = $(`[data-video-slot="${item.kind}"]`);
-      return { ...item, shift: skeleton === item.kind ? item.clip_start_s : 0,
+      return { ...item, shift: 0,
         video: card.querySelector('video'), outside: card.querySelector('.playback-outside') };
     });
     clip = players.find(player => player.crank) || players[0];
@@ -353,20 +376,19 @@
   }));
   seekBar.addEventListener('input', () => seek(Number(seekBar.value)));
   offsetInput.addEventListener('input', () => { if (offsetInput.value !== '') setOffset(Number(offsetInput.value), true); });
-  $('.playback-rate').addEventListener('change', event => {
-    rate = Number(event.target.value);
+  root.querySelectorAll('.playback-rate').forEach(button => button.addEventListener('click', () => {
+    rate = Number(button.dataset.rate);
+    root.querySelectorAll('.playback-rate').forEach(option => {
+      const selected = option === button;
+      option.classList.toggle('active', selected);
+      option.setAttribute('aria-pressed', String(selected));
+    });
+    const speed = $('.playback-speed-button');
+    speed.setAttribute('aria-label', `播放速度：${rate} 倍`);
     players.forEach(({ video }) => { video.playbackRate = rate; });
-  });
+  }));
   $('.playback-window').addEventListener('change', event => { span = Number(event.target.value); dirty = true; });
   $('.playback-groups').addEventListener('change', event => { group = event.target.value; buildLanes(); });
-  $('.playback-skeleton input').addEventListener('change', event => showSkeleton(event.target.checked));
-  $('.playback-sound input').addEventListener('change', event => { clip.video.muted = !event.target.checked; });
-  fullButton.addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen(); else root.requestFullscreen().catch(() => {});
-  });
-  document.addEventListener('fullscreenchange', () => {
-    fullButton.lastChild.textContent = document.fullscreenElement === root ? '離開全螢幕' : '全螢幕';
-  });
   $('.playback-muscles').addEventListener('change', buildLanes);
   saveButton.addEventListener('click', () => saveAlignment((offset + clip.clip_start_s).toFixed(4)));
   autoButton.addEventListener('click', () => saveAlignment(null));
@@ -390,7 +412,8 @@
   window.VideoSync = {
     async show(result, reanalyzed) {
       stability = result.stability || {};
-      skeletonUrl = result.skeleton_url || null;
+      poseTracks = result.poses || {};
+      window.VideoSkeleton?.setTracks(poseTracks);
       if (!data) return;
       setPlaying(false);
       if (reanalyzed) {
@@ -411,9 +434,7 @@
     },
   };
   function offerSkeleton() {
-    const box = $('.playback-skeleton input');
-    $('.playback-skeleton').hidden = !skeletonUrl;
-    if (box.checked) { box.checked = !!skeletonUrl; showSkeleton(box.checked); }
+    showSkeleton(true);
   }
 
   load().then(() => {
@@ -423,7 +444,7 @@
       label.append(input, channel.label);
       $('.playback-muscles').append(label);
     }
-    // 兩支影片改由共用的控制列操作；只播主要影片的聲音，避免回音。
+    // 兩支影片由共用控制列操作，播放時保持靜音。
     for (const { video } of players) {
       video.controls = false;
       video.muted = true;

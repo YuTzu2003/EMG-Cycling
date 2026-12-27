@@ -441,7 +441,10 @@
       {% set any_video = session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}
       <section class="tab-pane analysis-pane is-active video-review-page" id="video-tab">
         <section class="download-section">
-          <div class="playback" tabindex="-1" data-url="{{ url_for('analysis.playback_data', session_id=record.session_id) }}" data-csrf="{{ csrf_token }}">
+          <div class="surface playback" tabindex="-1" data-url="{{ url_for('analysis.playback_data', session_id=record.session_id) }}" data-csrf="{{ csrf_token }}">
+          {% if any_video %}{{ playback_bar() }}{% endif %}
+          <div class="playback-layout">
+          <div class="playback-video-column">
           <div class="video-grid">
             {% for kind, label in video_slots.items() %}
             {% set video = session_videos.get(kind) %}
@@ -466,7 +469,7 @@
               </div>
               {% if state == 'ready' %}
               <div class="video-frame">
-                <video class="session-video" controls playsinline webkit-playsinline preload="metadata">
+                <video class="session-video" controls muted playsinline webkit-playsinline preload="metadata">
                   <source src="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}"
                     type="video/mp4">
                   您的瀏覽器不支援內嵌影片播放，請改用較新版本的瀏覽器。
@@ -506,14 +509,16 @@
             </article>
             {% endfor %}
           </div>
-          {% if any_video %}{{ playback_bar() }}{{ playback_signals() }}{% endif %}
+          </div>
+          {% if any_video %}<div class="playback-signal-column">{{ playback_signals() }}</div>{% endif %}
+          </div>
           </div>
           {% if any_video %}
           <div class="video-analysis-area" data-csrf="{{ csrf_token }}" data-analysis-url="{{ url_for('analysis.analyze_videos', session_id=record.session_id) }}">
-          <div class="surface video-analysis-overview">
+          <div class="video-analysis-overview video-analysis-overview--summary">
             <header class="video-analysis-header video-analysis-overview-header">
               <div>
-                <h3>骨架分析影片</h3>
+                <h3>騎乘摘要</h3>
               </div>
               <div class="video-analysis-header-actions">
                 <span class="video-joint-status" role="status">等待分析</span>
@@ -524,37 +529,11 @@
               <progress aria-label="影片分析進行中" max="100" value="0"></progress>
               <span class="video-analysis-stage" role="status"></span>
             </div>
-          <section class="video-joint-analysis">
-            <div class="video-result-stage">
-              <div class="video-result-placeholder" role="status"><i class="bi bi-camera-video" aria-hidden="true"></i><strong>尚未分析影片</strong><span>按「分析影片」開始，系統會自動分辨側面與正面影片並找出騎乘者。</span></div>
-              <video class="video-result-player" controls playsinline preload="metadata" hidden></video>
-            </div>
-            <p class="video-result-note" role="status"></p>
+          <section class="video-analysis-ride" aria-label="騎乘摘要">
+            <div class="video-summary-cards"><p class="video-summary-empty">完成影片分析後顯示騎乘數據。</p></div>
           </section>
-          <aside class="video-analysis-sidebar" aria-label="影片分析結果">
-            <section class="video-settings-preview" aria-label="分析資訊">
-              <p class="video-preview-empty">尚未分析影片。</p>
-              <dl class="video-preview-details" hidden>
-                <div><dt>側面影片：</dt><dd data-preview="source">—</dd></div>
-                <div><dt>正面影片：</dt><dd data-preview="front">—</dd></div>
-                <div><dt>分析側別：</dt><dd data-preview="side">—</dd></div>
-                <div><dt>EMG 對齊：</dt><dd data-preview="alignment">—</dd></div>
-              </dl>
-            </section>
-            <section class="video-analysis-ride" aria-label="騎乘摘要">
-              <div class="video-summary-cards"><p class="video-summary-empty">完成影片分析後顯示騎乘數據。</p></div>
-            </section>
-          </aside>
           </div>
           <section class="surface analysis-chart-card mb-3 video-analysis-charts">
-            <div class="video-analysis-trace">
-              <div class="video-analysis-section-head"><h4>腳踝活動軌跡</h4><p>綠線為垂直位置，橘點為最低點；相鄰兩點界定一個完整週期。</p></div>
-              <div class="video-chart-placeholder video-ankle-placeholder" role="img" aria-label="踝點軌跡預留圖表">
-                <div class="video-chart-placeholder-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
-                <p>完成影片分析後，踝點軌跡會顯示在這裡。</p>
-              </div>
-              <div class="qt-chart video-ankle-chart" role="img" aria-label="踝點垂直軌跡與踩踏週期最低點" hidden></div>
-            </div>
             <div class="video-posture-summary">
               <div class="video-analysis-section-head"><h4>每圈最大膝彎曲角度</h4></div>
               <div class="video-posture-placeholder">
@@ -574,9 +553,9 @@
               <p class="video-summary-empty" hidden></p>
               <div class="video-stability-result">
                 <div class="video-stability-charts">
-                  <div class="qt-chart" data-chart="cycle"></div>
-                  <div class="qt-chart" data-chart="time"></div>
-                  {% if view == 'front' %}<div class="qt-chart" data-chart="turns"></div>{% endif %}
+                  <figure class="video-stability-chart"><figcaption>隨踩踏角度的移動</figcaption><div class="qt-chart" data-chart="cycle"></div></figure>
+                  <figure class="video-stability-chart"><figcaption>身體位置隨時間變化</figcaption><div class="qt-chart" data-chart="time"></div></figure>
+                  {% if view == 'front' %}<figure class="video-stability-chart video-stability-chart--wide"><figcaption>每圈左右晃動範圍</figcaption><div class="qt-chart" data-chart="turns"></div></figure>{% endif %}
                 </div>
                 <div class="table-responsive feature-table-wrap">
                   <table class="table table-sm feature-table">
@@ -584,7 +563,6 @@
                     <tbody></tbody>
                   </table>
                 </div>
-                {% if view == 'front' %}<figure class="video-stability-picture" hidden><img alt="正面影片辨識到的騎乘者"><figcaption>正面影片辨識到的騎乘者</figcaption></figure>{% endif %}
               </div>
             </section>
             {% endfor %}
@@ -678,8 +656,9 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/test-data-upload.js', v='1') }}"></script>
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-playback.js', v='3') }}"></script>
-<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='52') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-skeleton.js', v='1') }}"></script>
+<script src="{{ url_for('static', filename='js/video-playback.js', v='15') }}"></script>
+<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='55') }}"></script>{% endif %}
 {% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='19') }}"></script>{% endif %}
 {% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='47') }}"></script>{% endif %}
 {% if selected_view == 'report' %}<script src="{{ url_for('static', filename='js/muscle-report.js', v='2') }}"></script>{% endif %}

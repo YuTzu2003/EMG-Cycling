@@ -3,22 +3,19 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 import time
 from datetime import datetime, timezone
 
 import psycopg
 from flask import Blueprint, render_template, request
 
-from modules.common import ROOT, duration_label
+from modules.common import duration_label
 from modules.services import job_queue, pg, video_jobs
-from modules.services.video_transcode import find_ffmpeg
 
 logger = logging.getLogger(__name__)
 system_bp = Blueprint("system", __name__, url_prefix="/system", template_folder="templates")
 
 RECENT_JOBS = 100
-LOW_DISK_GB = 20
 JOB_NAMES = {"pose": "影片分析", "restore": "重新產生骨架影片", "align": "影片與 EMG 重新對齊",
              "upgrade-emg": "更新影片與 EMG 分析", "muscle-report": "肌群報告"}
 STAGE_NAMES = {"queued": "排隊中", "pose": "辨識姿勢", "render": "產生骨架影片", "transcode": "轉換影片格式",
@@ -49,16 +46,6 @@ def _queue() -> list[dict]:
             {"name": "背景分析程式", "level": "ok", "state": "執行中",
              "detail": f"{len(workers)} 個，{min(workers):.0f} 秒前回報"} if workers else
             {"name": "背景分析程式", "level": "warn", "state": "未啟動", "detail": in_website}]
-
-
-def _host() -> list[dict]:
-    ready = bool(find_ffmpeg())
-    disk = shutil.disk_usage(ROOT)
-    free_gb = disk.free / 1024 ** 3
-    return [{"name": "FFmpeg", "level": "ok" if ready else "bad", "state": "可使用" if ready else "找不到",
-             "detail": "影片轉檔與讀取"},
-            {"name": "儲存空間", "level": "ok" if free_gb >= LOW_DISK_GB else "warn", "state": f"剩餘 {free_gb:,.0f} GB",
-             "detail": f"共 {disk.total / 1024 ** 3:,.0f} GB"}]
 
 
 def _tests(session_ids: list[str]) -> dict[str, dict]:
@@ -98,5 +85,5 @@ def status():
     jobs = _jobs(ready)
     counts = {state: sum(job["state"] == state for job in jobs) for state in ("queued", "running", "done", "error")}
     template = "system_status_body.html" if request.args.get("part") else "system_status.html"
-    return render_template(template, services=[*database, *queue, *_host()], jobs=jobs, counts=counts,
+    return render_template(template, services=[*database, *queue], jobs=jobs, counts=counts,
                            database_ready=ready), 200, {"Cache-Control": "no-store"}

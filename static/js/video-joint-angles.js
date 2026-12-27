@@ -3,14 +3,9 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
   const url = panel.dataset.analysisUrl;
   const button = panel.querySelector('.video-joint-run');
   const status = panel.querySelector('.video-joint-status');
-  const ankleTarget = panel.querySelector('.video-ankle-chart');
-  const anklePlaceholder = panel.querySelector('.video-ankle-placeholder');
-  const resultPlayer = panel.querySelector('.video-result-player');
-  const resultPlaceholder = panel.querySelector('.video-result-placeholder');
   const summaryTarget = panel.querySelector('.video-summary-cards');
   const postureTarget = panel.querySelector('.video-posture-content');
   const posturePlaceholder = panel.querySelector('.video-posture-placeholder');
-  const resultNote = panel.querySelector('.video-result-note');
   const progress = panel.querySelector('.video-analysis-progress');
   const progressLabel = panel.querySelector('.video-analysis-stage');
   const jobMessages = {
@@ -22,60 +17,12 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
     muscle: '正在計算肌群報告…',
     pdf: '正在產生 PDF 報告…',
   };
-  const previewValue = name => panel.querySelector(`[data-preview="${name}"]`);
-  const color = name => getComputedStyle(panel).getPropertyValue(name).trim();
   const { average, finite, toolbox, BODY_COLORS } = window.EmgCharts;
   const kneeFlexion = angle => angle == null ? null : 180 - angle;
-  let ankleChart, analysis;
-
-  // 踝點軌跡圖只建立一次；點選圖表會跳到該時間的影片畫面。
-  function ensureAnkleChart() {
-    if (ankleChart) return;
-    ankleChart = echarts.init(ankleTarget);
-    if (window.ResizeObserver) new ResizeObserver(() => ankleChart.resize()).observe(ankleTarget);
-    ankleChart.getZr().on('click', event => {
-      if (!analysis || !ankleChart.containPixel('grid', [event.offsetX, event.offsetY])) return;
-      const time = ankleChart.convertFromPixel({ xAxisIndex: 0 }, event.offsetX);
-      if (Number.isFinite(time)) {
-        const clipTime = Math.max(analysis.analysis_start_s, Math.min(analysis.analysis_end_s, time));
-        resultPlayer.currentTime = clipTime;
-        window.VideoSync?.seek(clipTime);
-      }
-    });
-  }
+  let analysis;
 
   function emptyNote(text) {
     return Object.assign(document.createElement('p'), { className: 'video-summary-empty', textContent: text });
-  }
-
-  function showInfo() {
-    panel.querySelector('.video-preview-empty').hidden = true;
-    panel.querySelector('.video-preview-details').hidden = false;
-    const alignment = analysis.emg_alignment || {};
-    previewValue('source').textContent = analysis.side_video;
-    previewValue('front').textContent = analysis.front_video || '—';
-    previewValue('side').textContent = { R: '右腳', L: '左腳' }[analysis.side] || '—';
-    previewValue('alignment').textContent = Number.isFinite(alignment.anchor_s)
-      ? `${Number(alignment.anchor_s).toFixed(2)} 秒${alignment.method === 'manual' ? '（手動設定）' : alignment.uncertainty_s ? `（±${alignment.uncertainty_s} 秒）` : ''}` : (alignment.reason || '未對齊');
-  }
-
-  function showSkeleton() {
-    const url = analysis.skeleton_url;
-    resultPlaceholder.hidden = !!url;
-    resultPlayer.hidden = !url;
-    resultNote.textContent = url ? '' : analysis.skeleton_error
-      ? `骨架影片產生失敗：${analysis.skeleton_error}` : '骨架影片未產生，請重新分析影片。';
-    if (url && resultPlayer.getAttribute('src') !== url) {
-      resultPlayer.src = url;
-      resultPlayer.load();
-    }
-  }
-
-  // 骨架影片只在分析區間內播放。
-  function keepPlayerInAnalyzedRange() {
-    if (!analysis) return;
-    const end = Math.min(analysis.analysis_end_s, Number.isFinite(resultPlayer.duration) ? resultPlayer.duration : Infinity);
-    if (resultPlayer.currentTime > end + .02) { resultPlayer.pause(); resultPlayer.currentTime = end; }
   }
 
   const jobStorageKey = `video-analysis-job:${location.pathname}`;
@@ -120,7 +67,7 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
     try {
       await waitForJob(await submit());
       showResult(await jobResponse(url), true);
-      status.textContent = `分析完成，已儲存 ${analysis.cycles.length} 個完整圈。`;
+      status.textContent = '';
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -128,18 +75,6 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
       button.disabled = false;
     }
   }
-
-  resultPlayer.addEventListener('timeupdate', keepPlayerInAnalyzedRange);
-  resultPlayer.addEventListener('seeked', keepPlayerInAnalyzedRange);
-  resultPlayer.addEventListener('loadedmetadata', keepPlayerInAnalyzedRange);
-  resultPlayer.addEventListener('error', () => {
-    if (analysis?.skeleton_url) resultNote.textContent = '骨架影片無法載入，請重新分析影片。';
-  });
-  resultPlayer.addEventListener('play', () => {
-    if (analysis && resultPlayer.currentTime >= analysis.analysis_end_s - .02)
-      resultPlayer.currentTime = analysis.analysis_start_s;
-    keepPlayerInAnalyzedRange();
-  });
 
   function summaryCard(label, value, modifier) {
     const card = document.createElement('div');
@@ -216,29 +151,8 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
   function showResult(result, reanalyzed = false) {
     analysis = result;
     button.textContent = '重新分析';
-    showInfo();
-    showSkeleton();
-    anklePlaceholder.hidden = posturePlaceholder.hidden = true;
-    ankleTarget.hidden = postureTarget.hidden = false;
-    ensureAnkleChart();
-    requestAnimationFrame(() => ankleChart.resize());
-    ankleChart.setOption({
-      tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '無資料' : Number(value).toFixed(3) },
-      legend: { data: ['踝點軌跡', '週期最低點'] },
-      grid: { left: 54, right: 24, top: 48, bottom: 68 },
-      xAxis: { type: 'value', min: result.analysis_start_s, max: result.analysis_end_s, name: '影片時間（秒）' },
-      yAxis: { type: 'value', inverse: true, min: 0, max: 1, name: '踝點垂直位置' },
-      dataZoom: [{ type: 'inside' }, { type: 'slider', height: 16, bottom: 12 }],
-      series: [
-        { name: '踝點軌跡', type: 'line', data: result.ankle_trace,
-          showSymbol: false, connectNulls: false, itemStyle: { color: color('--video-trace') },
-          lineStyle: { color: color('--video-trace'), width: 2 },
-          markLine: { silent: true, symbol: 'none', label: { show: false },
-            data: result.cycles.map(([start]) => ({ xAxis: start, lineStyle: { color: color('--video-trace'), opacity: .22 } })) } },
-        { name: '週期最低點', type: 'scatter', data: result.cycle_peaks,
-          symbolSize: 10, itemStyle: { color: color('--video-marker') } },
-      ],
-    }, true);
+    posturePlaceholder.hidden = true;
+    postureTarget.hidden = false;
     renderRideSummary(); renderPostureSummary(); renderStability();
     window.VideoSync?.show(result, reanalyzed);
   }
@@ -246,9 +160,10 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
   function lineChart(node, title, xAxis, yName, series, zoom) {
     const chart = echarts.getInstanceByDom(node) || echarts.init(node);
     chart.setOption({
-      title: { text: title, left: 'center' }, toolbox: toolbox(chart, title), legend: { top: 42 },
+      title: { text: title, show: false }, toolbox: toolbox(chart, title),
+      legend: { type: 'scroll', top: 6, left: 12, right: 72 },
       tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(1)}%` },
-      grid: { left: 70, right: 28, top: 84, bottom: zoom ? 78 : 58, containLabel: true },
+      grid: { left: 70, right: 28, top: 52, bottom: zoom ? 78 : 58, containLabel: true },
       xAxis: { type: 'value', nameLocation: 'middle', nameGap: 32, ...xAxis },
       yAxis: { type: 'value', scale: true, name: yName, nameLocation: 'middle', nameGap: 48 },
       dataZoom: zoom ? [{ type: 'inside', filterMode: 'none' }, { type: 'slider', height: 16, bottom: 12, filterMode: 'none' }] : [],
@@ -273,7 +188,7 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
       if (!result?.signals) return;
       const unit = kind === 'side' ? '% 軀幹長' : '% 肩寬';
       const viewName = kind === 'side' ? '側面' : '正面';
-      const axis = `${unit}（${kind === 'side' ? '向前、向上' : '騎乘者右側'}為正）`;
+      const axis = unit;
       const timeAxis = { min: 0, max: Math.ceil(analysis.analysis_end_s), name: '影片時間（秒）' };
       const shown = result.signals.filter(signal => result.series[signal.key]);
       lineChart(view.querySelector('[data-chart="cycle"]'), `${viewName}每圈重複的移動`,
@@ -292,11 +207,7 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
           .forEach(text => { row.insertCell().textContent = text; });
         return row;
       }));
-      const picture = view.querySelector('.video-stability-picture');
-      if (picture) {
-        picture.hidden = !result.picture;
-        if (result.picture) picture.querySelector('img').src = result.picture;
-      }
+
     });
   }
   if (window.ResizeObserver) {
@@ -315,8 +226,7 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
       if (response.status === 404) { status.textContent = '等待分析'; return; }
       if (!response.ok) throw new Error(`載入上次分析失敗（${response.status}）`);
       showResult(await response.json());
-      const when = analysis.saved_at ? new Date(analysis.saved_at * 1000).toLocaleString('zh-TW', { hour12: false }) : '';
-      status.textContent = `已載入上次分析${when ? `（${when}）` : ''}`;
+      status.textContent = '';
       if (restore && analysis.can_restore_skeleton) await runJob(() => submit({ restore: '1' }));
     } catch (error) {
       status.textContent = error.message || '載入上次分析失敗';

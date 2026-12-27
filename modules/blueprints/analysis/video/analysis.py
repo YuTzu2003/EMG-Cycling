@@ -12,7 +12,7 @@ from modules.services import video_store
 
 from . import stability
 from .joint_angles import analyze_rider
-from .people import Clip, detect, find_side_rider
+from .people import Clip, detect, find_side_rider, MIN_CONFIDENCE
 from .video_clock import camera_lag
 
 logger = logging.getLogger(__name__)
@@ -42,10 +42,12 @@ def analyze(paths: dict[str, Path], progress) -> tuple[str, dict]:
     result["stability"] = {"side": _side(clips[slot], rider, result)}
     front = next((name for name in paths if name != slot), None)
     result["front"] = None
+    result["poses"] = {slot: pose_track(paths[slot], clips[slot], rider)}
     if front:
         lag = camera_lag(paths[slot], paths[front])
         result["front"] = {"slot": front, "file": _file(paths[front]), "lag_s": lag or 0.0, "by_sound": lag is not None}
         result["stability"]["front"] = _front(paths[front], clips.get(front), result)
+        result["front_pose_checked"] = True
     return slot, result
 
 
@@ -80,7 +82,8 @@ def analyzed_front(session_id: str, result: dict) -> dict | None:
 
 def saved_stability(session_id: str, result: dict) -> dict:
     """已儲存的穩定度，加上部位名稱與正面每圈的左右晃動範圍；正面影片更換後就不再適用。"""
-    views = dict(result.get("stability") or {})
+    views = {kind: {key: value for key, value in view.items() if key != "picture"}
+             for kind, view in (result.get("stability") or {}).items()}
     if result.get("front") and not analyzed_front(session_id, result):
         views["front"] = {"error": "正面影片已更換或刪除，請重新分析影片。"}
     for name, view in views.items():
@@ -116,11 +119,46 @@ def _front(path: Path, clip, result: dict) -> dict:
     rider = stability.find_front_rider(clip, angle)
     if rider is None:
         return {"error": "正面影片中找不到正在踩踏的人。"}
+    result.setdefault("poses", {})[result["front"]["slot"]] = pose_track(path, clip, rider)
     try:
         measured = _in_clip_time(stability.measure_front(clip, rider, angle), result, lag)
     except ValueError as exc:
         return {"error": str(exc)}
-    return {**measured, "picture": stability.front_picture(path, clip, rider)}
+    return measured
+
+
+def pose_track(path: Path, clip: Clip, rider: np.ndarray) -> dict:
+    """儲存原片時間與正規化關節座標，兩個視角由同一個播放器開關疊圖。"""
+    points = np.round(rider[:, :, :2] / np.array([clip.width, clip.height]), 5)
+    valid = (rider[:, :, 2] >= MIN_CONFIDENCE) & np.isfinite(points).all(axis=2)
+    return {"file": _file(path), "rows": [
+        [round(float(time), 4), [point.tolist() if seen else None
+                              for point, seen in zip(frame, visible)]]
+        for time, frame, visible in zip(clip.times, points, valid)]}
+
+
+def saved_pose_tracks(session_id: str, slot: str, result: dict) -> dict:
+    """只回傳目前原片的骨架；舊版側面資料沿用已存的四個關節。"""
+    tracks = {}
+    front = analyzed_front(session_id, result)
+    for kind, track in result.get("poses", {}).items():
+        path = video_store.get_web_path(session_id, kind)
+        if path and track.get("file") == _file(path) and (kind == slot or front and kind == front["slot"]):
+            tracks[kind] = {"rows": track["rows"]}
+    if slot not in tracks and result.get("rows"):
+        side = result.get("side") or "R"
+        joints = {"shoulder": 6, "hip": 12, "knee": 14, "ankle": 16} if side == "R" else {
+            "shoulder": 5, "hip": 11, "knee": 13, "ankle": 15}
+        rows = []
+        for row in result["rows"]:
+            points = [None] * 17
+            for name, index in joints.items():
+                point = row[4].get(name) if len(row) > 4 and isinstance(row[4], dict) else None
+                if point:
+                    points[index] = point
+            rows.append([round(row[0] + result.get("source_start_s", 0), 4), points])
+        tracks[slot] = {"rows": rows}
+    return tracks
 
 
 def _in_clip_time(measured: dict, result: dict, lag: float = 0.0) -> dict:

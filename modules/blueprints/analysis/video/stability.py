@@ -147,33 +147,3 @@ def measure_front(clip: Clip, rider: np.ndarray, right_deg: np.ndarray) -> dict:
         "knee_right": ("%", -(places["knee"]["R"][:, 0] - hips[:, 0]) * percent, 0),
         "knee_left": ("%", (places["knee"]["L"][:, 0] - hips[:, 0]) * percent, 180),
     }, right_deg)
-
-
-def front_picture(path, clip: Clip, rider: np.ndarray) -> str | None:
-    """正面影片中間一格的辨識畫面（data URL），用來確認抓到的是騎乘者。"""
-    import base64
-
-    import cv2
-    seen = np.flatnonzero((rider[:, [*SHOULDER.values(), *HIP.values(), *KNEE.values()], 2] >= .5).all(axis=1))
-    if not len(seen):
-        return None
-    index = seen[len(seen) // 2]
-    capture = cv2.VideoCapture(str(path))
-    try:
-        capture.set(cv2.CAP_PROP_POS_MSEC, clip.times[index] * 1000)
-        ok, frame = capture.read()
-    finally:
-        capture.release()
-    if not ok:
-        return None
-    lines = [(SHOULDER["L"], SHOULDER["R"]), (HIP["L"], HIP["R"])]
-    for leg in "LR":
-        lines += [(SHOULDER[leg], HIP[leg]), (HIP[leg], KNEE[leg]), (KNEE[leg], ANKLE[leg])]
-    size, point = max(2, clip.height // 240), rider[index]
-    for start, end in lines:
-        if min(point[start, 2], point[end, 2]) >= .5:
-            cv2.line(frame, *(tuple(int(value) for value in point[item, :2]) for item in (start, end)),
-                     (90, 230, 120), size, cv2.LINE_AA)
-    small = cv2.resize(frame, (640, round(frame.shape[0] * 640 / frame.shape[1])), interpolation=cv2.INTER_AREA)
-    ok, encoded = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 80])
-    return "data:image/jpeg;base64," + base64.b64encode(encoded).decode() if ok else None
