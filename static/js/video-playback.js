@@ -13,7 +13,7 @@
     cadence: token('--chart-cadence'), body: window.EmgCharts.BODY_COLORS, ink: token('--palette-343a40'), muted: token('--palette-6e6e73'),
     grid: token('--palette-e9ecef'), down: token('--palette-dfe7ed') };
   const REDRAW_MS = 40;      // 播放時每秒最多重畫 25 次；每格都畫會佔住顯示晶片，兩支影片會停頓
-  const LABEL = 104, VALUE = 78, AXIS = 24, FRAME = 1 / 60;
+  const LABEL = 80, VALUE = 64, AXIS = 24, FRAME = 1 / 60;
   let data, players = [], clip = null, stability = {}, savedAnalysis = null, group = 'emg', lanes = [], time = 0, playing = false, rate = 1, span = 30, offset = 0;
   let last = performance.now(), drawn = 0, dirty = true, dragging = false, held = null, width = 600, height = 300;
 
@@ -43,8 +43,8 @@
       }));
     $('.playback-groups').hidden = !bodyLanes.length;
     const body = group === 'body' && bodyLanes.length > 0;
-    $('.playback-muscles').hidden = body;
     root.querySelectorAll('.playback-legend').forEach(note => { note.hidden = (note.dataset.group === 'body') !== body; });
+    $('.playback-muscles').hidden = body;
     const shown = new Set([...root.querySelectorAll('.playback-muscles input:checked')].map(input => input.value));
     lanes = body ? bodyLanes : data.channels.filter(channel => shown.has(channel.name))
       .map(channel => ({ ...channel, type: 'emg', height: 36, color: colors[channel.side] || colors.ink }));
@@ -240,7 +240,6 @@
     }
   }
 
-  // ── 播放 ──
   const broken = video => video.error || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE;
   const inside = (video, position) => position >= 0 && position < video.duration - .03;
   function moveVideos() {

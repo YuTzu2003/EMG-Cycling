@@ -307,6 +307,73 @@
     max-width: min(260px, 65vw);
 }
 
+.video-cycle-combined .angle-polar-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--panel-gap, 16px);
+    margin-top: 16px;
+}
+
+.video-cycle-combined .video-polar-card {
+    min-width: 0;
+    padding: 8px;
+}
+
+.analysis-pane .angle-analysis-section-title {
+    margin: 0 0 12px;
+    color: var(--video-ink);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+#report-tab .cycle-table-legend {
+    margin: 0 0 12px;
+    color: var(--video-muted);
+    font-size: .875rem;
+    line-height: 1.5;
+}
+
+.video-cycle-combined .video-polar-chart {
+    height: 320px;
+}
+
+@media (max-width: 1100px) {
+    .video-cycle-combined .angle-polar-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .video-cycle-combined .angle-polar-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.video-cycle-muscle-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.video-cycle-muscle-card {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--video-line);
+    border-radius: 10px;
+    background: #fff;
+}
+
+.video-cycle-muscle-card .video-chart-explanation {
+    font-size: .82rem;
+}
+
+@media (max-width: 760px) {
+    .video-cycle-muscle-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 /* ── 分析工作區版面 ── */
 .analysis-workbench-main .pedal-ftp-controls {
     gap: 10px;
@@ -1508,6 +1575,10 @@
 
 .video-analysis-header.video-analysis-overview-header h3 {
     margin: 0;
+    color: #1f2937;
+    font-size: .98rem;
+    font-weight: 700;
+    letter-spacing: .02em;
 }
 
 .video-analysis-overview .video-result-stage {
@@ -1596,25 +1667,28 @@
 }
 
 .video-analysis-overview .video-summary-card {
+    position: relative;
     grid-template-rows: auto 1fr;
-    min-height: 112px;
-    padding: 12px;
-    background: color-mix(in srgb, var(--video-ink) 4%, transparent);
-    border: 1px solid var(--video-line);
-    border-radius: 10px;
+    min-height: 108px;
+    padding: 13px 16px;
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 11px;
+    box-shadow: 0 3px 12px rgb(15 23 42 / 10%);
 }
 
 .video-analysis-overview .video-summary-label {
-    color: var(--video-muted);
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.35;
+    color: #20252b;
+    font-size: .82rem;
+    font-weight: 700;
+    line-height: 1.4;
 }
 
 .video-analysis-overview .video-summary-value {
     align-self: center;
-    color: var(--palette-315b86);
-    font-size: 1.4rem;
+    color: #171a1f;
+    font-size: clamp(1.15rem, 1.3vw, 1.35rem);
     font-weight: 700;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
@@ -1623,17 +1697,17 @@
 }
 
 .video-analysis-overview .video-summary-card.is-hip-stable .video-summary-value {
-    color: var(--palette-24734c);
+    color: #171a1f;
     font-weight: 700;
 }
 
 .video-analysis-overview .video-summary-card.is-hip-moderate .video-summary-value {
-    color: var(--palette-74747b);
+    color: #171a1f;
     font-weight: 700;
 }
 
 .video-analysis-overview .video-summary-card.is-hip-high .video-summary-value {
-    color: var(--palette-a33348);
+    color: #171a1f;
     font-weight: 700;
 }
 
@@ -1727,11 +1801,12 @@
 .video-analysis-overview.video-analysis-overview--summary {
     grid-template-columns: minmax(0, 1fr);
     padding: clamp(16px, 2.4vw, 28px);
+    margin-top: var(--panel-gap, 16px);
 }
 
 .video-analysis-overview--summary .video-summary-cards {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
+    gap: 12px;
 }
 
 .video-analysis-overview--summary .video-analysis-ride {
@@ -1740,8 +1815,8 @@
 
 .video-analysis-overview--summary .video-posture-summary {
     min-width: 0;
-    margin-top: 8px;
-    padding-top: 20px;
+    margin-top: 0;
+    padding-top: 12px;
     border-top: 1px solid var(--video-line);
 }
 
