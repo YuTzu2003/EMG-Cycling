@@ -1587,6 +1587,7 @@ body.users-page {
   grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
   align-items: stretch;
   flex: 1 0 auto;
+  min-height: calc(100dvh - 68px);
   gap: 0;
 }
 
@@ -1944,7 +1945,33 @@ body.users-page {
   grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
   align-items: stretch;
   flex: 1 0 auto;
+  min-height: calc(100dvh - 68px);
   gap: 0;
+}
+
+.page-shell--sessions .session-record-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+}
+.page-shell--sessions .session-record-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  color: var(--brand-muted);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  font-weight: 700;
+}
+.page-shell--sessions .session-record-tabs a.active {
+  color: var(--brand-charcoal);
+  border-color: var(--brand-charcoal);
+}
+.page-shell--sessions .session-record-tabs a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .page-shell--sessions .session-sidebar {
@@ -2127,6 +2154,7 @@ body.users-page {
 @media (max-width: 850px) {
   .subject-page-layout {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
   }
 
   .subject-page-layout .subject-workspace {
@@ -2141,6 +2169,7 @@ body.users-page {
 
   .page-shell--sessions .session-workspace {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
   }
 
   .page-shell--sessions .session-sidebar {

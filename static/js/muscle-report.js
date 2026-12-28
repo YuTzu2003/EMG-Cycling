@@ -56,7 +56,7 @@
 
   function drawCharts(report) {
     const { finite, toolbox } = window.EmgCharts;
-    const MEASURED = '#1684d7';
+    const MEASURED = '#009c8d';
     const NORMAL = '#6b7280';
     const ANGLES = Array.from({ length: 36 }, (_, index) => index * 10 + 5);
     const resizer = new ResizeObserver(entries => entries.forEach(entry => echarts.getInstanceByDom(entry.target)?.resize()));

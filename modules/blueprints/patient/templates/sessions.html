@@ -9,6 +9,7 @@
           aria-hidden="true"></i>篩選紀錄</h2>
     </div>
     <form method="get" class="session-filter-form" id="patient-filter" role="search">
+      <input type="hidden" name="record_type" value="{{ record_type }}">
       <div class="session-filter-field"><label class="form-label" for="session-search">搜尋測試</label><input
           class="form-control" type="search" id="session-search" name="q" value="{{ search_query }}" maxlength="100"
           placeholder="姓名、編號或測試時間"></div>
@@ -29,9 +30,13 @@
     </form>
   </aside>
 
-  <section class="surface session-results-panel" aria-labelledby="session-results-title">
+  <section class="surface session-results-panel" aria-label="測試紀錄">
     <header class="session-results-heading">
-      <h2 id="session-results-title">{{ '受測者的測試' if selected_patient else '全部測試' }}</h2>
+      <nav class="session-record-tabs" aria-label="紀錄類型">
+        {% for key, label in [('formal', '正式紀錄'), ('baseline', '基準值')] %}
+        <a href="{{ url_for('patients.sessions', record_type=key, patient_id=selected_patient, q=search_query, source=source_filter) }}" class="{{ 'active' if record_type == key else '' }}" {% if record_type == key %}aria-current="page"{% endif %}>{{ label }} <span>{{ record_counts[key] }}</span></a>
+        {% endfor %}
+      </nav>
       <div class="session-heading-actions">
         <button class="btn btn-dark" type="button" data-bs-toggle="modal"
           data-bs-target="#session-upload-modal"><i class="bi bi-file-earmark-arrow-up"
@@ -45,37 +50,24 @@
       </div>
     </header>
     <div class="session-record-list">
-      {% set grouping = namespace(day='') %}
       {% for row in sessions %}
       {% set day = (row.started_at or '')[:10] %}
-      {% if day != grouping.day %}
-      <h3 class="session-day-heading">{% if day %}<time datetime="{{ day }}">{{ day|replace('-', '/') }}</time>{% else %}未記錄日期{% endif %}
-      </h3>
-      {% set grouping.day = day %}
-      {% endif %}
-      <article
-        class="session-record-row {{ 'session-record-row--qt' if row.source == 'qt' else 'session-record-row--csv' }}">
-        <a class="session-card-link" href="{{ url_for('analysis.session_detail', session_id=row.session_id) }}" aria-label="查看 {{ row.name or '受測者' }} 的測試分析"></a>
-        <div class="session-record-info">
-          <div class="session-record-person"><div><h4>{{ row.name or '未命名受測者' }}</h4></div></div>
-          <dl class="session-record-facts">
-            {% if row.test_item %}
-            <div class="session-record-source" data-source="{{ 'qt' if row.source == 'qt' else 'import' }}">
-              <dt>測試項目</dt>
-              <dd>{{ row.test_item }}</dd>
-            </div>
-            {% endif %}
-            <div><dt>收集者</dt><dd>{{ row.collector_name or '未記錄' }}</dd></div>
-            <div><dt>收集日期</dt><dd>{{ day|replace('-', '/') if day else '未記錄' }}</dd></div>
-            <div><dt>收集時間</dt><dd>{{ row.started_at[11:19] if row.started_at and row.started_at|length >= 19 else '未記錄' }}</dd></div>
-            <div><dt>測試時長</dt><dd>{{ row.duration_label }}</dd></div>
-          </dl>
+      {% set video_status = row.video_status|default('baseline' if row.baseline_test else 'pending', true) %}
+      <article class="session-list-card session-table-row">
+        <div class="session-list-card-main">
+          <div class="session-list-card-heading"><a class="session-person-link" href="{{ url_for('analysis.session_detail', session_id=row.session_id, view='files' if row.baseline_test else 'combined') }}">{{ row.name or '未命名受測者' }}</a>{% if row.data_status %}<div class="session-data-status" aria-label="缺少或異常的資料">{% for label, state in row.data_status if state in ('缺少', '轉檔失敗') %}<span class="is-missing">{% if state == '缺少' %}缺少{{ label }}{% else %}{{ label }}：{{ state }}{% endif %}</span>{% endfor %}</div>{% endif %}</div>
+          <div class="session-list-card-meta"><span>病歷號：{{ row.patient_id }}</span><span>測試項目：{{ row.test_item or '未記錄' }}</span><span>收集時間：{{ day|replace('-', '/') if day else '未記錄' }}{% if row.started_at and row.started_at|length >= 19 %} {{ row.started_at[11:16] }}{% endif %}</span><span>時長：{{ row.duration_label }}</span><span class="session-analysis-badge is-{{ video_status }}">狀態：{{ {'baseline': '不需分析', 'processing': '分析中', 'error': '分析錯誤', 'done': '分析完成', 'pending': '未分析'}.get(video_status, '未分析') }}</span></div>
+          {% if not row.baseline_test and row.source == 'qt' and row.emg_count == 0 %}<small class="session-table-note">尚無 EMG 時間序列或基準值資料</small>{% endif %}
         </div>
-        {% if row.baseline_count > 0 and (row.emg_count == 0 or row.baseline_test) %}<small class="session-record-note">基準測試：已儲存 {{ row.baseline_count }} 個肌肉基準值。</small>{% elif row.source == 'qt' and row.emg_count == 0 %}<small class="session-record-note">此筆尚無 EMG 時間序列或基準值資料。</small>{% endif %}
-        <div class="session-record-side"><span class="session-record-id" aria-label="本次測試 ID 末五碼" title="測試 ID：{{ row.session_id }}">{{ row.test_id_suffix or '—' }}</span><div class="session-record-actions"><button class="btn btn-primary btn-edit" type="button" data-bs-toggle="modal"
+        <div class="session-list-card-side"><small title="測試 ID：{{ row.session_id }}">{{ row.test_id_suffix or '—' }}</small><div class="session-table-actions">{% if not row.baseline_test %}<button class="btn btn-dark session-start-analysis" type="button" data-url="{{ url_for('analysis.analyze_videos', session_id=row.session_id) }}" data-csrf="{{ csrf_token }}" data-side-state="{{ row.side_video_state|default('missing') }}" {{ 'disabled' if video_status == 'processing' else '' }}>{{ '分析中' if video_status == 'processing' else '開始分析' }}</button>{% endif %}<button class="btn btn-outline-dark" type="button" data-bs-toggle="modal"
             data-bs-target="#edit-session-modal"
-            data-edit-url="{{ url_for('analysis.session_detail', session_id=row.session_id) }}/edit"
-            data-fields='{{ {"name": row.name or row.patient_id, "test_item": row.test_item or ""}|tojson }}'>編輯</button>
+            data-upload-url="{{ url_for('analysis.upload_session_data', session_id=row.session_id) }}"
+            data-analysis-url="{{ url_for('analysis.analyze_videos', session_id=row.session_id) if not row.baseline_test else '' }}"
+            data-side-state="{{ row.side_video_state|default('missing') }}"
+            data-existing-uploads='{{ row.existing_uploads|default({})|tojson }}'
+            data-existing-counts='{{ {"emg": row.emg_count, "pedal": row.pedal_count, "trainer": row.trainer_count, "baseline": row.baseline_count}|tojson }}'
+            data-video-status-template="{{ url_for('analysis.video_status', session_id=row.session_id, kind='video1') }}"
+            data-video-slots='{{ (row.video_slots or {'video1': '側面', 'video2': '正面'})|tojson }}'>補傳資料</button>
           <form method="post" action="{{ url_for('analysis.delete_session', session_id=row.session_id) }}"
             data-confirm-message="確定永久刪除 {{ row.name or row.patient_id }} 的這次測試及原始資料？" data-confirm-title="是否要刪除？"><input type="hidden" name="csrf"
               value="{{ csrf_token }}"><button class="btn btn-danger" type="submit">刪除</button></form>
@@ -92,19 +84,18 @@
   </section>
 </div>
 <div class="modal fade" id="edit-session-modal" tabindex="-1" aria-labelledby="edit-session-title" aria-hidden="true">
-  <div class="modal-dialog">
-    <form method="post" class="modal-content" id="edit-session-form"><input type="hidden" name="csrf"
-        value="{{ csrf_token }}">
-      <div class="modal-header">
-        <h2 class="modal-title fs-5" id="edit-session-title">編輯測試</h2><button class="btn-close" type="button"
-          data-bs-dismiss="modal" aria-label="關閉"></button>
-      </div>
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable session-edit-dialog">
+    <form class="modal-content session-edit-upload" method="post" enctype="multipart/form-data" id="edit-upload-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="return_to" value="sessions">
+      <div class="modal-header"><h2 class="modal-title fs-5" id="edit-session-title">補傳資料與影片</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="關閉"></button></div>
       <div class="modal-body">
-        <p data-field="name"></p><label class="form-label" for="edit-test-item">測試項目</label><input
-          class="form-control" id="edit-test-item" data-field="test_item" name="test_item" maxlength="100" required>
+        <div class="session-edit-files">{{ csv_inputs('edit-upload') }}
+          <div><label class="form-label" for="edit-video-side">側面影片</label><input class="form-control" type="file" id="edit-video-side" accept=".mp4,.mov,.m4v,.avi,.mkv,.webm"></div>
+          <div><label class="form-label" for="edit-video-front">正面影片</label><input class="form-control" type="file" id="edit-video-front" accept=".mp4,.mov,.m4v,.avi,.mkv,.webm"></div>
+        </div>
+        <p class="session-edit-feedback" role="status" aria-live="polite"></p>
       </div>
-      <div class="modal-footer"><button class="btn btn-secondary" type="button"
-          data-bs-dismiss="modal">取消</button><button class="btn btn-dark" type="submit">儲存</button></div>
+      <div class="modal-footer"><button class="btn btn-outline-dark" type="button" id="edit-analyze-button">開始影片分析</button><button class="btn btn-primary" type="submit">上傳所選資料</button></div>
     </form>
   </div>
 </div>
@@ -148,6 +139,100 @@
 {% endblock %}
 {% block scripts %}
 <script>
+  document.getElementById('edit-session-modal')?.addEventListener('show.bs.modal', event => {
+    const form = document.getElementById('edit-upload-form');
+    const trigger = event.relatedTarget;
+    form.reset();
+    form.action = trigger?.dataset.uploadUrl || '';
+    const slots = JSON.parse(trigger?.dataset.videoSlots || '{"video1":"側面","video2":"正面"}');
+    const existing = JSON.parse(trigger?.dataset.existingUploads || '{}');
+    const counts = JSON.parse(trigger?.dataset.existingCounts || '{}');
+    for (const key of ['emg', 'pedal', 'trainer']) {
+      if (!existing[key] && (counts[key] || (key === 'emg' && counts.baseline)))
+        existing[key] = counts[key] ? '已有資料' : '僅有基準值';
+    }
+    for (const [slot, label] of Object.entries(slots)) {
+      const input = document.getElementById(label === '側面' ? 'edit-video-side' : 'edit-video-front');
+      input.name = slot;
+    }
+    for (const [key, id] of Object.entries({ emg: 'edit-upload-emg', pedal: 'edit-upload-pedal', trainer: 'edit-upload-trainer', '側面': 'edit-video-side', '正面': 'edit-video-front' })) {
+      const input = document.getElementById(id);
+      const label = input.parentElement.querySelector('label');
+      let note = label.querySelector('.session-upload-current');
+      if (!note) { note = document.createElement('span'); note.className = 'session-upload-current'; label.append(note); }
+      note.textContent = `目前：${existing[key] || '尚未上傳'}`;
+      note.title = existing[key] || '尚未上傳';
+    }
+    const statusTemplate = trigger?.dataset.videoStatusTemplate;
+    if (statusTemplate) {
+      for (const [slot, label] of Object.entries(slots)) {
+        const input = document.getElementById(label === '側面' ? 'edit-video-side' : 'edit-video-front');
+        const note = input.parentElement.querySelector('.session-upload-current');
+        fetch(statusTemplate.replace(/video1\/status$/, `${slot}/status`), { cache: 'no-store' })
+          .then(response => response.ok ? response.json() : Promise.reject())
+          .then(video => {
+            if (form.getAttribute('action') !== trigger.dataset.uploadUrl || !note) return;
+            const value = video.state === 'ready' ? video.name : video.state === 'processing' ? `${video.name || '影片'}（轉檔中）` : video.state === 'error' ? `${video.name || '影片'}（轉檔失敗）` : '尚未上傳';
+            note.textContent = `目前：${value}`;
+            note.title = value;
+          }).catch(() => {});
+      }
+    }
+    const button = document.getElementById('edit-analyze-button');
+    button.dataset.url = trigger?.dataset.analysisUrl || '';
+    button.dataset.sideState = trigger?.dataset.sideState || 'missing';
+    button.hidden = !button.dataset.url;
+    button.disabled = false;
+    form.querySelector('.session-edit-feedback').textContent = '';
+  });
+  document.getElementById('edit-upload-form')?.addEventListener('submit', event => {
+    if (!event.currentTarget.querySelector('input[type="file"]:not([disabled])') ||
+        ![...event.currentTarget.querySelectorAll('input[type="file"]')].some(input => input.files.length)) {
+      event.preventDefault();
+      event.currentTarget.querySelector('.session-edit-feedback').textContent = '請至少選擇一個 CSV 或影片檔案。';
+    }
+  });
+  document.getElementById('edit-analyze-button')?.addEventListener('click', async event => {
+    const button = event.currentTarget, form = document.getElementById('edit-upload-form');
+    const feedback = form.querySelector('.session-edit-feedback');
+    if (button.dataset.sideState !== 'ready') {
+      feedback.textContent = button.dataset.sideState === 'processing' ? '側面影片正在轉檔，完成後才能開始分析。' : '請先補傳側面騎乘影片，完成轉檔後即可開始分析。正面影片可選填。';
+      return;
+    }
+    button.disabled = true;
+    try {
+      const response = await fetch(button.dataset.url, { method: 'POST', body: new URLSearchParams({ csrf: form.elements.csrf.value }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || '無法開始分析，請確認影片已上傳完成。');
+      feedback.textContent = '已送出影片分析，正在背景處理。';
+    } catch (error) { feedback.textContent = error.message; button.disabled = false; }
+  });
+  document.querySelector('.session-record-list')?.addEventListener('click', event => {
+    if (event.target.closest('a, button, form, input, select, textarea') || window.getSelection()?.toString()) return;
+    const link = event.target.closest('.session-table-row')?.querySelector('.session-person-link');
+    if (link) window.location.assign(link.href);
+  });
+  document.querySelector('.session-record-list')?.addEventListener('click', async event => {
+    const button = event.target.closest('.session-start-analysis');
+    if (!button) return;
+    if (button.dataset.sideState !== 'ready') {
+      const message = button.dataset.sideState === 'processing' ? '側面影片正在轉檔，完成後才能開始分析。' : '請先補傳側面騎乘影片，完成轉檔後即可開始分析。正面影片可選填，用於正面穩定度分析。';
+      App.notify(message, 'warning');
+      return;
+    }
+    button.disabled = true;
+    try {
+      const response = await fetch(button.dataset.url, { method: 'POST', body: new URLSearchParams({ csrf: button.dataset.csrf }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || '無法開始分析，請確認影片已上傳完成。');
+      button.textContent = '分析中';
+      const badge = button.closest('.session-list-card')?.querySelector('.session-analysis-badge');
+      if (badge) { badge.className = 'session-analysis-badge is-processing'; badge.textContent = '狀態：分析中'; }
+    } catch (error) {
+      button.disabled = false;
+      App.notify(error.message, 'warning');
+    }
+  });
   // 選擇既有測試時不需要受測者與測試項目；送出前確認至少選了一個 CSV。
   (() => {
     const form = document.getElementById('session-upload-form');

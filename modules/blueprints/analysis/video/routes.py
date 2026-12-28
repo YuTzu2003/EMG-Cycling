@@ -57,7 +57,8 @@ def upload_session_data(session_id: str):
     found = normalized_sessions.load_session(session_id)
     if found is None:
         abort(404)
-    destination = url_for("analysis.session_detail", session_id=session_id)
+    destination = (url_for("patients.sessions") if request.form.get("return_to") == "sessions"
+                   else url_for("analysis.session_detail", session_id=session_id))
     csvs = selected_uploads(request.files)
     videos = {slot: file for slot in video_store.SLOTS
               if (file := request.files.get(slot)) and file.filename}

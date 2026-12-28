@@ -9,8 +9,8 @@
   const seekBar = $('.playback-seek'), offsetInput = $('#playback-offset'), state = $('.playback-align-state');
   const saveButton = $('.playback-save'), autoButton = $('.playback-auto'), playButton = $('.playback-play');
   const token = name => getComputedStyle(root).getPropertyValue(name).trim();
-  const colors = { right: token('--palette-1684d7'), left: token('--chart-balance'), power: token('--chart-power'),
-    cadence: token('--chart-cadence'), body: window.EmgCharts.BODY_COLORS, ink: token('--palette-343a40'), muted: token('--palette-6e6e73'),
+  const colors = { right: token('--sync-curve-red'), left: token('--sync-curve-teal'), power: token('--chart-power'),
+    cadence: token('--chart-cadence'), body: window.EmgCharts.BODY_COLORS, playhead: token('--palette-343a40'), ink: token('--palette-343a40'), muted: token('--palette-6e6e73'),
     grid: token('--palette-e9ecef'), down: token('--palette-dfe7ed') };
   const REDRAW_MS = 40;      // 播放時每秒最多重畫 25 次；每格都畫會佔住顯示晶片，兩支影片會停頓
   const LABEL = 80, VALUE = 64, AXIS = 24, FRAME = 1 / 60;
@@ -227,10 +227,12 @@
       if (x < right - 8) context.fillText(tick < 1 ? mark.toFixed(1) : `${Math.round(mark)}`, x, top + 13);
     }
     context.textAlign = 'left'; context.fillText('秒', right + 6, top + 13);
-    context.fillStyle = colors.right; context.fillRect(xOf(time, view) - .75, 0, 1.5, top);
+    context.fillStyle = colors.playhead; context.fillRect(xOf(time, view) - .75, 0, 1.5, top);
 
     $('.playback-clock').textContent = time.toFixed(2);
     seekBar.value = time;
+    const progress = data.duration_s > 0 ? Math.min(100, Math.max(0, time / data.duration_s * 100)) : 0;
+    seekBar.style.setProperty('--playback-progress', `${progress}%`);
     for (const player of players) {
       const { video, outside } = player, position = time - startOf(player);
       const message = broken(video) ? '瀏覽器無法播放這支影片' : position < -.02 ? `影片在 ${(-position).toFixed(1)} 秒後開始`

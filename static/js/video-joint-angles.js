@@ -139,6 +139,27 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
       grid.append(bar);
     });
     postureTarget.append(grid);
+    if (grid.scrollWidth > grid.clientWidth + 1) {
+      grid.classList.add('is-scrollable');
+      let dragStart = null;
+      grid.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        dragStart = { x: event.clientX, scrollLeft: grid.scrollLeft };
+        grid.classList.add('is-dragging');
+        grid.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      });
+      grid.addEventListener('pointermove', event => {
+        if (dragStart) grid.scrollLeft = dragStart.scrollLeft - (event.clientX - dragStart.x);
+      });
+      const stopDragging = () => {
+        dragStart = null;
+        grid.classList.remove('is-dragging');
+      };
+      grid.addEventListener('pointerup', stopDragging);
+      grid.addEventListener('pointercancel', stopDragging);
+      grid.addEventListener('lostpointercapture', stopDragging);
+    }
     const mean = average(maxima);
     const variability = Math.sqrt(maxima.reduce((s, v) => s + (v - mean) ** 2, 0) / maxima.length);
     const narrative = document.createElement('p');
@@ -150,7 +171,8 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
 
   function showResult(result, reanalyzed = false) {
     analysis = result;
-    button.textContent = '重新分析';
+    button.setAttribute('aria-label', '重新分析');
+    button.title = '重新分析';
     posturePlaceholder.hidden = true;
     postureTarget.hidden = false;
     window.VideoSync?.show(result, reanalyzed);

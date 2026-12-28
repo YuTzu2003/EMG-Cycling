@@ -3,10 +3,9 @@
 {% if muscle_report %}
   {% set quality = muscle_report.quality %}
   {% set bursts = {} %}{% for row in quality.bursts %}{% set _ = bursts.update({row.name: row}) %}{% endfor %}
-  <section class="surface form-panel">
-    <h3>各通道訊號品質</h3>
+  <section class="source-quality-panel">
     <div class="table-responsive feature-table-wrap">
-      <table class="table table-sm feature-table">
+      <table class="table table-sm feature-table" aria-label="各通道訊號品質">
         <thead><tr><th>肌肉</th><th>雜訊底 µV</th><th>訊噪比 dB</th><th>市電占比</th><th>最大振幅 mV</th><th>活動中心角度</th><th>與踩踏同步程度</th><th>狀態</th></tr></thead>
         <tbody>
           {% for row in quality.channels %}{% set burst = bursts.get(row.name, {}) %}

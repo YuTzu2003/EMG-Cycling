@@ -21,11 +21,11 @@
         {% set gender_variant = 'female' if patient_gender == '女性' else ('male' if patient_gender == '男性' else 'other')
         %}
         <span class="analysis-patient-gender-icon analysis-patient-gender-icon--{{ gender_variant }}" role="img"
-          aria-label="{{ patient_gender or '未指定性別' }}">{% if gender_variant == 'female' %}<i class="bi bi-gender-female"
-            aria-hidden="true"></i>{% elif gender_variant == 'male' %}<i class="bi bi-gender-male"
+          aria-label="{{ patient_gender or '未指定性別' }}">{% if gender_variant == 'female' %}<i class="bi bi-person-standing-dress"
+            aria-hidden="true"></i>{% elif gender_variant == 'male' %}<i class="bi bi-person-standing"
             aria-hidden="true"></i>{% else %}<span class="analysis-patient-gender-unknown" aria-hidden="true">?</span>{%
           endif %}</span>
-        <div class="analysis-p與正常值比較atient-identity-copy">
+        <div class="analysis-patient-identity-copy">
           <p class="analysis-patient-name">{{ record.patient_name or record.patient_id }}</p>
         </div>
       </div>
@@ -101,8 +101,8 @@
           </div>
           <div class="modal-footer">
             <span class="test-data-upload-summary" aria-live="polite">尚未選擇檔案</span>
-            <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">取消</button>
-            <button class="btn btn-primary" type="submit">上傳資料</button>
+            <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal"><i class="bi bi-x-lg" aria-hidden="true"></i>取消</button>
+            <button class="btn btn-primary" type="submit"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>上傳資料</button>
           </div>
         </form>
       </div>
@@ -151,18 +151,41 @@
         </li>
       </ul>
       <div class="analysis-page-actions analysis-page-actions-right">
-        <div class="analysis-action-buttons"><a class="btn btn-secondary"
-            href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">返回</a><button class="btn btn-primary" type="button"
-            data-bs-toggle="modal" data-bs-target="#raw-data-import">上傳資料</button>{% if selected_view == 'combined' and angle_section == 'video' and session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}<button type="button" class="btn btn-dark video-joint-run">分析影片</button>{% endif %}{% if not baseline_test %}<a class="btn btn-dark"
-            href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>{% endif %}
+        <div class="analysis-action-buttons"><a class="btn analysis-icon-action"
+            href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}" aria-label="返回" title="返回"><i class="bi bi-arrow-left" aria-hidden="true"></i><span>返回</span></a><button class="btn analysis-icon-action analysis-icon-action--primary" type="button"
+            data-bs-toggle="modal" data-bs-target="#raw-data-import" aria-label="上傳資料" title="上傳資料"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><span>上傳資料</span></button>{% if selected_view == 'combined' and angle_section == 'video' and session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}<button type="button" class="btn analysis-icon-action analysis-icon-action--primary video-joint-run" aria-label="重新分析" title="重新分析"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>重新分析</span></button>{% endif %}{% if not baseline_test %}<a class="btn analysis-icon-action analysis-icon-action--primary"
+            href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}" aria-label="匯出 PDF" title="匯出 PDF"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i><span>匯出 PDF</span></a>{% endif %}
           <form method="post" action="{{ url_for('analysis.delete_session', session_id=record.session_id) }}"
             class="d-inline" data-confirm-title="是否要刪除？" data-confirm-message="確定要永久刪除這次測試的分析與原始資料嗎？此操作無法復原。"><input
               type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit"
-              class="btn btn-danger">刪除測試</button></form>
+              class="btn analysis-icon-action analysis-icon-action--danger" aria-label="刪除測試" title="刪除測試"><i class="bi bi-trash3" aria-hidden="true"></i><span>刪除測試</span></button></form>
         </div>
       </div>
     </div>
     <div class="tab-content analysis-content" id="analysis-content">
+      {% set ready_video_count = session_videos.values()|selectattr('state', 'equalto', 'ready')|list|length %}
+      <section class="analysis-dashboard-metrics" aria-label="測試資料摘要">
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-activity"></i></span>
+          <p>EMG 通道</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ emg_channel_names|length }}</strong><small>肌肉訊號通道</small></div>
+        </article>
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-bicycle"></i></span>
+          <p>踏板資料</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ pedal_sample_count }}</strong><small>筆訊號資料</small></div>
+        </article>
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-speedometer2"></i></span>
+          <p>訓練器資料</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ trainer_sample_count }}</strong><small>筆訊號資料</small></div>
+        </article>
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-camera-video"></i></span>
+          <p>已載入影片</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ ready_video_count }} / {{ video_slots|length }}</strong><small>支測試影片</small></div>
+        </article>
+      </section>
       {% if selected_view == 'pedal' %}
       <section class="tab-pane analysis-pane is-active" id="pedal-tab">
         <form class="angle-chart-controls pedal-ftp-controls" method="get"
@@ -174,7 +197,7 @@
           <label for="pedal-ftp">FTP</label><input id="pedal-ftp" class="form-control" type="number" name="ftp_w"
             min="1" max="600" value="{{ ftp_w }}" required><span>W</span>
           <span class="text-secondary small">僅供騎乘訓練指標計算</span><button class="btn btn-outline-dark btn-sm"
-            type="submit">套用</button>
+            type="submit"><i class="bi bi-check2" aria-hidden="true"></i>套用</button>
         </form>
         {% if chart_payload.pedal_power_series or chart_payload.pedal_cadence_series or chart_payload.pedal_balance_series %}
         {% set pedal_summary = pedal_summary or {} %}
@@ -580,6 +603,27 @@
       {% if selected_view == 'combined' and angle_section == 'report' %}{% include 'muscle_report.html' %}{% endif %}
       {% if selected_view == 'files' %}
       <section class="tab-pane analysis-pane is-active data-download-page" id="files-tab">
+        <div class="source-primary-grid">
+        <div id="muscle-quality">{% include 'muscle_quality.html' %}</div>
+        <div class="source-download-column">
+        <section class="download-section download-section--raw">
+          <div class="download-section-heading">
+            <div>
+              <h2>原始檔案</h2>
+            </div>
+          </div>
+          {% set raw_files = files | rejectattr('kind', 'equalto', 'video2') | list %}
+          {% if raw_files %}<div class="download-card-grid">
+            {% for file in raw_files %}<article class="download-file-card download-file-card--raw">
+              <div class="source-file-info"><span class="source-file-icon source-file-icon--csv" aria-hidden="true"><i class="bi bi-filetype-csv"></i></span><div><span class="download-file-type">{{ raw_file_label(file.kind) }}</span></div></div>
+              <a class="btn btn-outline-dark btn-sm source-download-icon" aria-label="下載 {{ raw_file_label(file.kind) }} CSV" title="下載 CSV"
+                href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}"><i
+                  class="bi bi-download" aria-hidden="true"></i></a>
+            </article>{% endfor %}
+          </div>{% else %}<div class="download-empty"><strong>沒有另外保存的原始 CSV
+              檔案</strong><span>此筆測試仍可下載下方由資料庫整理出的處理後資料。</span>
+          </div>{% endif %}
+        </section>
         <section class="download-section download-section--processed">
           <div class="download-section-heading">
             <div>
@@ -592,37 +636,20 @@
             ('trainer','Trainer','阻力、目標功率、速度與訓練器狀態'),
             ('baseline','Baseline','各肌肉基準 RMS、測量時間與判讀門檻')] %}
             <article class="download-file-card download-file-card--{{ kind }}">
-              <div><span class="download-file-type">{{ name }}</span>
+              <div class="source-file-info"><span class="source-file-icon" aria-hidden="true"><i class="bi {{ {'emg': 'bi-activity', 'pedal': 'bi-bicycle', 'trainer': 'bi-speedometer2', 'baseline': 'bi-bar-chart-line'}[kind] }}"></i></span><div><span class="download-file-type">{{ name }}</span>
                 <p>{{ description }}</p>
-              </div>
-              <a class="btn btn-outline-dark btn-sm"
+              </div></div>
+              <a class="btn btn-outline-dark btn-sm source-download-icon" aria-label="下載 {{ name }} CSV" title="下載 CSV"
                 href="{{ url_for('analysis.download_processed_data', session_id=record.session_id, kind=kind) }}"><i
-                  class="bi bi-download" aria-hidden="true"></i>下載 CSV</a>
+                  class="bi bi-download" aria-hidden="true"></i></a>
             </article>
             {% endfor %}
           </div>
         </section>
-        <section class="download-section download-section--raw">
-          <div class="download-section-heading">
-            <div>
-              <h2>原始檔案</h2>
-            </div>
-          </div>
-          {% set raw_files = files | rejectattr('kind', 'equalto', 'video2') | list %}
-          {% if raw_files %}<div class="download-card-grid">
-            {% for file in raw_files %}<article class="download-file-card download-file-card--raw">
-              <div><span class="download-file-type">{{ raw_file_label(file.kind) }}</span>
-              </div>
-              <a class="btn btn-outline-dark btn-sm"
-                href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}"><i
-                  class="bi bi-download" aria-hidden="true"></i>下載 CSV</a>
-            </article>{% endfor %}
-          </div>{% else %}<div class="download-empty"><strong>沒有另外保存的原始 CSV
-              檔案</strong><span>此筆測試仍可下載上方由資料庫整理出的處理後資料。</span>
-          </div>{% endif %}
-        </section>
+        </div>
+        </div>
         {% set ready_videos = session_videos.items()|selectattr('1.state', 'equalto', 'ready')|list if baseline_test else [] %}
-        {% if ready_videos %}<section class="download-section download-section--raw">
+        {% if ready_videos %}<section class="download-section download-section--raw source-video-section">
           <div class="download-section-heading">
             <div>
               <h2>影片</h2>
@@ -630,16 +657,15 @@
           </div>
           <div class="download-card-grid">
             {% for kind, video in ready_videos %}<article class="download-file-card download-file-card--raw">
-              <div><span class="download-file-type">{{ video_slots[kind] }}</span>
+              <div class="source-file-info"><span class="source-file-icon" aria-hidden="true"><i class="bi bi-camera-video"></i></span><div><span class="download-file-type">{{ video_slots[kind] }}</span>
                 <p>{{ video.name }}</p>
-              </div>
-              <a class="btn btn-outline-dark btn-sm"
+              </div></div>
+              <a class="btn btn-outline-dark btn-sm source-download-icon" aria-label="下載{{ video_slots[kind] }}影片" title="下載影片"
                 href="{{ url_for('analysis.download_video', session_id=record.session_id, kind=kind) }}"><i
-                  class="bi bi-download" aria-hidden="true"></i>下載影片</a>
+                  class="bi bi-download" aria-hidden="true"></i></a>
             </article>{% endfor %}
           </div>
         </section>{% endif %}
-        <div id="muscle-quality">{% include 'muscle_quality.html' %}</div>
       </section>
       {% endif %}
     </div>
@@ -647,11 +673,12 @@
 </div>
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/analysis-sidebar.js', v='1') }}"></script>
 <script src="{{ url_for('static', filename='js/test-data-upload.js', v='1') }}"></script>
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-playback.js', v='24') }}"></script>
-<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='58') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-playback.js', v='28') }}"></script>
+<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='60') }}"></script>{% endif %}
 {% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='20') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='56') }}"></script>{% endif %}
-{% if selected_view == 'combined' and angle_section in ('report', 'polar') %}<script src="{{ url_for('static', filename='js/muscle-report.js', v='2') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='58') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section in ('report', 'polar') %}<script src="{{ url_for('static', filename='js/muscle-report.js', v='3') }}"></script>{% endif %}
 {% endblock %}

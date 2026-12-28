@@ -13,9 +13,9 @@
   const sideName = side => side === 'L' ? '左' : '右';
   const reference = sideName(referenceSide);
   const otherSide = sideName(referenceSide === 'L' ? 'R' : 'L');
-  const BLUE = '#1684d7', RED = '#d13438';
+  const BLUE = '#009c8d', RED = '#d13438';
   const ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
-  const PHASE_COLORS = [BLUE, '#e95f54', '#7e57c2', '#00897b', '#f39c12', '#5c6bc0', '#43a047', '#c2185b'];
+  const PHASE_COLORS = [BLUE, '#e95f54', '#d13438', '#00897b', '#f39c12', '#5c6bc0', '#43a047', '#c2185b'];
   const HALF_WINDOW = 15;
   const angleAxis = side => `踩踏角度（°，0° = ${sideName(side)}腳最高點；180° = 最低點）`;
 
@@ -103,7 +103,7 @@
           ...profileSeries(profile(row.channel, phase), phase, `${text}（峰值 ${fmt(peak, 0)}°）`),
           markLine: { silent: true, symbol: 'none', label: { show: false },
             data: [{ xAxis: finite(peak) ?? 0, lineStyle: { type: 'dashed', color: phase === 'start' ? BLUE : RED } }] },
-          markArea: { silent: true, data: intervalArea(row, `_${phase}`, phase === 'start' ? '#1684d714' : '#d1343814') },
+          markArea: { silent: true, data: intervalArea(row, `_${phase}`, phase === 'start' ? '#009c8d14' : '#d1343814') },
         }));
         series.push({ type: 'line', data: [], markLine: deadCentres(row.side) });
         const instance = chart(box);
@@ -288,7 +288,7 @@
           });
           const startCount = rows.filter(row => row.phase === 'start').length;
           const endIndex = rows.findIndex(row => row.phase === 'end');
-          if (series.length) series[0].markArea = { silent: true, itemStyle: { color: '#1684d718' }, data: [
+          if (series.length) series[0].markArea = { silent: true, itemStyle: { color: '#009c8d18' }, data: [
             ...(startCount ? [[{ xAxis: 1 }, { xAxis: startCount }]] : []),
             ...(endIndex >= 0 ? [[{ xAxis: endIndex + 1, itemStyle: { color: '#d1343818' } }, { xAxis: rows.length }]] : [])] };
           const title = `各踩踏角度逐圈變化：${name(entry)}`;

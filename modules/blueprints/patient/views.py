@@ -8,7 +8,8 @@ from flask import Blueprint, abort, current_app, flash, make_response, redirect,
 from modules.blueprints.analysis.views import clear_session_caches
 from modules.common import duration_label
 from modules.services import patients as patient_service
-from modules.services.normalized_sessions import is_baseline_test, list_sessions
+from modules.services import video_jobs, video_store
+from modules.services.normalized_sessions import is_baseline_test, list_files, list_sessions
 
 patient_bp = Blueprint("patients", __name__, template_folder="templates")
 
@@ -79,16 +80,65 @@ def sessions():
         needle = search_query.casefold()
         records = [row for row in records if any(needle in str(row.get(field) or "").casefold()
                                                  for field in ("name", "patient_id", "session_id", "started_at"))]
+    latest_jobs = {}
+    for job in video_jobs.recent(1000):
+        if job.get("name") == "pose":
+            latest_jobs.setdefault(job["session_id"], job)
     for row in records:
         row["duration_label"] = duration_label(row.get("duration_seconds"))
         row["baseline_test"] = is_baseline_test(row["test_item"], row["baseline_count"])
+        saved = video_store.latest_video_analysis(row["session_id"]) if not row["baseline_test"] else None
+        job = latest_jobs.get(row["session_id"])
+        recent_job = job and (not saved or (job.get("created_at") or 0) > (saved[1].get("saved_at") or 0))
+        row["video_status"] = ("baseline" if row["baseline_test"] else
+                               "processing" if recent_job and job["state"] in {"queued", "running"} else
+                               "error" if recent_job and job["state"] == "error" else
+                               "done" if saved else "pending")
+        videos = video_store.present(row["session_id"])
+        row["video_slots"] = video_store.view_slots(row["session_id"], videos)
+        files = {item["kind"]: item["filename"] for item in list_files(row["session_id"])}
+        row["existing_uploads"] = {}
+        for kind, count in (("emg", "emg_count"), ("pedal", "pedal_count"), ("trainer", "trainer_count")):
+            row["existing_uploads"][kind] = files.get(kind) or ("已有資料" if row.get(count) else "僅有基準值" if kind == "emg" and row["baseline_test"] and row.get("baseline_count") else "尚未上傳")
+        for slot, label in row["video_slots"].items():
+            video = videos.get(slot, {})
+            state = video.get("state")
+            row["existing_uploads"][label] = (f'{video.get("name") or "影片"}（轉檔中）' if state == "processing" else
+                                                f'{video.get("name") or "影片"}（轉檔失敗）' if state == "error" else
+                                                video.get("name") or "尚未上傳")
+        row["side_video_state"] = next((videos.get(slot, {}).get("state", "missing")
+                                         for slot, label in row["video_slots"].items() if label == "側面"), "missing")
+        row["missing_data"] = []
+        for field, label in (("emg_count", "EMG"), ("pedal_count", "踏板"), ("trainer_count", "阻力／訓練器")):
+            kind = {"emg_count": "emg", "pedal_count": "pedal", "trainer_count": "trainer"}[field]
+            if not row.get(field) and not files.get(kind) and not (field == "emg_count" and row["baseline_test"] and row.get("baseline_count")):
+                row["missing_data"].append(label)
+        for slot, label in row["video_slots"].items():
+            if videos.get(slot, {}).get("state") not in {"ready", "processing"}:
+                row["missing_data"].append(f"{label}影片")
+        row["data_status"] = [
+            ("EMG", "有資料" if row.get("emg_count") or files.get("emg") else "僅基準值" if row["baseline_test"] and row.get("baseline_count") else "缺少"),
+            ("踏板", "有資料" if row.get("pedal_count") or files.get("pedal") else "缺少"),
+            ("訓練器", "有資料" if row.get("trainer_count") or files.get("trainer") else "缺少"),
+        ]
+        for slot, label in row["video_slots"].items():
+            state = videos.get(slot, {}).get("state")
+            row["data_status"].append((f"{label}影片", {"ready": "有資料", "processing": "轉檔中", "error": "轉檔失敗"}.get(state, "缺少")))
         row["test_id_suffix"] = re.sub(r"[^A-Za-z0-9]", "", str(row.get("session_id") or ""))[-5:]
+    record_type = request.args.get("record_type", "formal")
+    if record_type not in {"formal", "baseline"}:
+        record_type = "formal"
+    record_counts = {"formal": sum(not row["baseline_test"] for row in records),
+                     "baseline": sum(row["baseline_test"] for row in records)}
+    records = [row for row in records if row["baseline_test"] == (record_type == "baseline")]
     response = make_response(render_template(
         "sessions.html",
         patients=patient_service.list_patients(),
         selected_patient=patient_id,
         search_query=search_query,
         source_filter=source_filter,
+        record_type=record_type,
+        record_counts=record_counts,
         upload_tests=list_sessions(),
         upload_test_id=request.args.get("test_id", "").strip(),
         sessions=records,
