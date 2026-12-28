@@ -59,7 +59,7 @@
   const phaseLine = (title, series, instance, side) => ({
     title: { text: title, left: 'center' }, toolbox: toolbox(instance, title),
     tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(2)}%` },
-    legend: { type: 'scroll', top: 62 }, grid: { left: 75, right: 28, top: 105, bottom: 65, containLabel: true },
+    legend: { type: 'scroll', top: 62, left: 'center' }, grid: { left: 75, right: 28, top: 105, bottom: 65, containLabel: true },
     xAxis: { type: 'value', min: 0, max: 360, interval: 45, name: angleAxis(side), nameLocation: 'middle', nameGap: 32 },
     yAxis: { type: 'value', min: 0, max: 105, name: '相對活化（%）', nameLocation: 'middle', nameGap: 48 }, series,
   });
@@ -138,7 +138,7 @@
         instance.setOption({
           title: { text: `${reference}腳 ${angle}°／${otherSide}腳 ${oppositeAngle}° 的肌肉活化`, left: 'center' },
           toolbox: toolbox(instance, `${reference}腳 ${angle}°、${otherSide}腳 ${oppositeAngle}° 肌肉活化`),
-          tooltip: { trigger: 'axis' }, legend: { top: 36 }, grid: { left: 24, right: 28, top: 72, bottom: 56, containLabel: true },
+          tooltip: { trigger: 'axis' }, legend: { top: 36, left: 'center' }, grid: { left: 24, right: 28, top: 72, bottom: 56, containLabel: true },
           xAxis: { type: 'value', min: 0, max: 105, name: '肌肉活化程度（%）', nameLocation: 'middle', nameGap: 32 },
           yAxis: { type: 'category', inverse: true, data: rows.map(name), axisLabel: { width: 230, overflow: 'truncate' } },
           series: [{ name: '前段', type: 'bar', barMaxWidth: 12, itemStyle: { color: BLUE }, data: rows.map(row => row.start) },
@@ -295,7 +295,7 @@
           instance.setOption({
             title: { text: title, left: 'center' }, toolbox: toolbox(instance, title),
             tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(2)}%` },
-            legend: { type: 'scroll', top: 62 }, grid: { left: 55, right: 25, top: 103, bottom: 65, containLabel: true },
+            legend: { type: 'scroll', top: 62, left: 'center' }, grid: { left: 55, right: 25, top: 103, bottom: 65, containLabel: true },
             xAxis: { type: 'value', min: 1, name: '踩踏圈數', nameLocation: 'middle', nameGap: 32 },
             yAxis: { type: 'value', min: 0, max: 105, name: '相對活化（%）' }, series,
           }, true);

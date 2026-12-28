@@ -1502,7 +1502,8 @@
 .video-analysis-header.video-analysis-overview-header {
     grid-column: 1 / -1;
     align-items: center;
-    padding-bottom: 4px;
+    padding-bottom: 0;
+    border-bottom: 0;
 }
 
 .video-analysis-header.video-analysis-overview-header h3 {
@@ -1725,7 +1726,7 @@
 
 .video-analysis-overview.video-analysis-overview--summary {
     grid-template-columns: minmax(0, 1fr);
-    padding: 20px 0 0;
+    padding: clamp(16px, 2.4vw, 28px);
 }
 
 .video-analysis-overview--summary .video-summary-cards {
@@ -1735,6 +1736,13 @@
 
 .video-analysis-overview--summary .video-analysis-ride {
     min-width: 0;
+}
+
+.video-analysis-overview--summary .video-posture-summary {
+    min-width: 0;
+    margin-top: 8px;
+    padding-top: 20px;
+    border-top: 1px solid var(--video-line);
 }
 
 .playback-layout {
@@ -1751,8 +1759,8 @@
 
 .analysis-workbench-main .playback-video-column .video-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(0, 1fr);
-    height: 100%;
+    grid-auto-rows: auto;
+    height: auto;
     padding: 0;
 }
 
@@ -1781,9 +1789,8 @@
 
 @media (min-width: 901px) {
     .analysis-workbench-main .playback-video-column .video-frame {
-        flex: 1 1 auto;
+        flex: 0 0 auto;
         min-height: 0;
-        aspect-ratio: auto;
     }
 }
 

@@ -11,6 +11,37 @@ from modules.blueprints.analysis.video.routes import _restore_skeleton
 
 
 class SkeletonTracksTests(unittest.TestCase):
+    def test_playback_prefers_completed_videos_and_uses_their_actual_start(self):
+        from app import app
+        from modules.blueprints.analysis.video import playback
+        videos = {'video1': {'state': 'ready', 'name': 'front.mp4'},
+                  'video2': {'state': 'ready', 'name': 'side.mp4'}}
+        result = {'skeleton_revision': 'side-rev', 'skeleton_start_s': 0,
+                  'source_start_s': 6.84, 'front_skeleton_revision': 'front-rev',
+                  'front': {'slot': 'video1'}}
+        with app.test_request_context('/'), \
+             patch.object(playback.video_store, 'present', return_value=videos), \
+             patch.object(playback.video_store, 'view_slots', return_value={'video1': 'front', 'video2': 'side'}), \
+             patch.object(playback.video_store, 'load_slot_cycle_report', return_value={}), \
+             patch.object(playback.video_store, 'latest_video_analysis', return_value=('video2', result)), \
+             patch.object(playback.video_store, 'get_skeleton_path', return_value=Path('skeleton.mp4')), \
+             patch.object(playback, 'analyzed_front', return_value={'slot': 'video1', 'by_sound': False}):
+            found = {item['kind']: item for item in playback.videos('demo', '', 0)}
+        self.assertIn('revision=side-rev', found['video2']['url'])
+        self.assertIn('revision=front-rev', found['video1']['url'])
+        self.assertEqual(found['video2']['shift'], 0)
+        self.assertTrue(found['video2']['primary'])
+
+    def test_legacy_slots_follow_saved_side_detection(self):
+        from modules.services import video_store
+        with patch.object(video_store, 'latest_video_analysis', return_value=('video2', {'front': {'slot': 'video1'}})):
+            self.assertEqual(list(video_store.view_slots('demo').items()), [('video2', '側面'), ('video1', '正面')])
+
+    def test_legacy_filenames_recover_view_without_analysis(self):
+        from modules.services import video_store
+        with patch.object(video_store, 'latest_video_analysis', return_value=None):
+            self.assertEqual(video_store.view_slots('demo', {'video1': {'name': '正面.mp4'}}),
+                             {'video2': '側面', 'video1': '正面'})
     def test_normalizes_coordinates_and_omits_uncertain_or_missing_joints(self):
         rider = np.zeros((2, 17, 3))
         rider[:, 5] = [100, 50, .9]
@@ -78,7 +109,8 @@ class SkeletonTracksTests(unittest.TestCase):
     def test_restore_adds_front_pose_even_when_side_skeleton_already_exists(self):
         rider = np.zeros((2, 17, 3))
         clip = Clip(np.array([0., .04]), 200, 100, [rider], np.zeros((2, 2)), 'CPU')
-        result = {'rows': [[0]], 'poses': {}, 'skeleton_revision': 'old'}
+        result = {'rows': [[0]], 'poses': {}, 'skeleton_revision': 'old',
+                  'skeleton_start_s': 0, 'skeleton_style': 'white-v1', 'front_skeleton_style': 'white-v1'}
         front = {'slot': 'video2', 'lag_s': 0}
         from modules.blueprints.analysis.video import people, stability, routes
         with patch.object(routes.video_store, 'latest_video_analysis', return_value=('video1', result)), \

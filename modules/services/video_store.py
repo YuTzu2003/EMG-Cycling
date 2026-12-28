@@ -18,6 +18,23 @@ from modules.services.analysis_cache import session_directory
 logger = logging.getLogger(__name__)
 
 SLOTS = {"video1": "側面", "video2": "正面"}
+
+
+def view_slots(test_id: str, statuses: dict | None = None) -> dict[str, str]:
+    """既有影片以分析結果或檔名識別視角；新測試沿用固定上傳欄位。"""
+    found = latest_video_analysis(test_id)
+    if found:
+        side, result = found
+        front = (result.get("front") or {}).get("slot")
+        if side in SLOTS and front in SLOTS and side != front:
+            return {side: "側面", front: "正面"}
+    statuses = statuses if statuses is not None else present(test_id)
+    for slot, status in statuses.items():
+        name = status.get("name", "")
+        if slot in SLOTS and ("側面" in name or "正面" in name):
+            other = next(key for key in SLOTS if key != slot)
+            return {slot: "側面", other: "正面"} if "側面" in name else {other: "側面", slot: "正面"}
+    return dict(SLOTS)
 CYCLE_REPORT_VERSION = 5
 ALLOWED_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
 _CREATION_TIME = re.compile(r"^\s*creation_time\s*:\s*(\S+)\s*$", re.MULTILINE)
@@ -231,6 +248,7 @@ def save_upload(test_id: str, slot: str, file) -> dict:
 
 def save_uploads(test_id: str, uploads: dict, *, release=None) -> list[dict]:
     """兩個視角共用一次測試鎖，全部存好後依序在背景轉檔。"""
+    labels = view_slots(test_id)
     release = release or video_jobs.claim(test_id)
     prepared = []
     incoming_files = []
@@ -255,7 +273,7 @@ def save_uploads(test_id: str, uploads: dict, *, release=None) -> list[dict]:
             source.unlink(missing_ok=True)
         release()
         raise
-    return [{"label": SLOTS[slot], "name": _display_name(web, slot)} for slot, source, web in prepared]
+    return [{"label": labels[slot], "name": _display_name(web, slot)} for slot, source, web in prepared]
 
 
 def _transcode_uploads(test_id: str, prepared: list) -> None:

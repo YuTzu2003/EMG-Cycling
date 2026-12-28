@@ -14,7 +14,7 @@
     grid: token('--palette-e9ecef'), down: token('--palette-dfe7ed') };
   const REDRAW_MS = 40;      // 播放時每秒最多重畫 25 次；每格都畫會佔住顯示晶片，兩支影片會停頓
   const LABEL = 104, VALUE = 78, AXIS = 24, FRAME = 1 / 60;
-  let data, players = [], clip = null, stability = {}, poseTracks = {}, group = 'emg', lanes = [], time = 0, playing = false, rate = 1, span = 30, offset = 0;
+  let data, players = [], clip = null, stability = {}, savedAnalysis = null, group = 'emg', lanes = [], time = 0, playing = false, rate = 1, span = 30, offset = 0;
   let last = performance.now(), drawn = 0, dirty = true, dragging = false, held = null, width = 600, height = 300;
 
   // 每支影片第 0 秒對應的 EMG 時間；調整對齊時兩支影片一起移動。
@@ -58,10 +58,22 @@
   function resize() {
     const ratio = window.devicePixelRatio || 1;
     width = canvas.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(canvas.parentElement).paddingLeft);
-    const emgHeight = data.channels.length * 36 + (data.pedal.power.some(value => Number.isFinite(value) && value > 0) ? 48 : 0);
-    const bodyHeight = ['side', 'front'].reduce((total, view) => total + (stability[view]?.signals || [])
-      .filter(signal => stability[view].series[signal.key]).length * 48, 0);
-    height = Math.max(emgHeight, bodyHeight, 240) + AXIS;
+    // 固定同一視窗內的圖表區高度，再依目前可見曲線數量平均分配；曲線多時保留可讀的最小高度。
+    const videoGrid = $('.playback-video-column .video-grid');
+    const panel = $('.playback-signals');
+    const desktop = window.matchMedia('(min-width: 901px)').matches;
+    const style = getComputedStyle(panel);
+    const panelExtras = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+      + [...panel.children].filter(node => node !== canvas && !node.hidden).reduce((sum, node) => {
+        const css = getComputedStyle(node);
+        return sum + node.offsetHeight + parseFloat(css.marginTop) + parseFloat(css.marginBottom);
+      }, 0);
+    const available = desktop && videoGrid.offsetHeight
+      ? Math.max(120, videoGrid.offsetHeight - panelExtras - AXIS)
+      : Math.max(240, Math.min(640, Math.round(window.innerHeight * .48)));
+    const laneHeight = lanes.length ? Math.max(30, available / lanes.length) : 0;
+    lanes.forEach(lane => { lane.height = laneHeight; });
+    height = Math.max(available, laneHeight * lanes.length) + AXIS;
     canvas.style.height = `${height}px`;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
@@ -346,9 +358,23 @@
     else window.dispatchEvent(new Event('video-alignment-saved'));
   }
 
-  // 原片上疊加兩個視角的骨架，切換時保留播放位置與同步設定。
-  function showSkeleton(on) {
-    window.VideoSkeleton?.setEnabled(on);
+  // 完成的骨架影片從分析起點開始，將裁切時間加回同步時間軸。
+  function useAnalyzedVideo() {
+    if (!savedAnalysis?.overlay?.slot || !savedAnalysis.skeleton_url) return;
+    const player = players.find(item => item.kind === savedAnalysis.overlay.slot);
+    if (!player) return;
+    player.shift = Number(savedAnalysis.skeleton_start_s) || 0;
+    clip = player;
+    if (player.video.getAttribute('src') !== savedAnalysis.skeleton_url) {
+      player.video.src = savedAnalysis.skeleton_url;
+      player.video.load();
+    }
+    const front = players.find(item => item.kind === savedAnalysis.front_skeleton_slot);
+    if (front && savedAnalysis.front_skeleton_url && front.video.getAttribute('src') !== savedAnalysis.front_skeleton_url) {
+      front.shift = 0;
+      front.video.src = savedAnalysis.front_skeleton_url;
+      front.video.load();
+    }
     dirty = true;
   }
 
@@ -357,10 +383,17 @@
     if (!data.videos.length) throw new Error('沒有可播放的影片。');
     players = data.videos.map(item => {
       const card = $(`[data-video-slot="${item.kind}"]`);
-      return { ...item, shift: 0,
-        video: card.querySelector('video'), outside: card.querySelector('.playback-outside') };
+      const video = card.querySelector('video');
+      if (video.getAttribute('src') !== item.url) {
+        video.src = item.url;
+        video.load();
+      }
+      return { ...item, shift: Number(item.shift) || 0,
+        video, outside: card.querySelector('.playback-outside') };
     });
-    clip = players.find(player => player.crank) || players[0];
+    clip = players.find(player => player.kind === savedAnalysis?.overlay?.slot)
+      || players.find(player => player.primary) || players.find(player => player.crank) || players[0];
+    useAnalyzedVideo();
     seekBar.max = data.duration_s;
     setOffset(clip.offset_s);
     buildLanes();
@@ -412,14 +445,13 @@
   window.VideoSync = {
     async show(result, reanalyzed) {
       stability = result.stability || {};
-      poseTracks = result.poses || {};
-      window.VideoSkeleton?.setTracks(poseTracks);
+      savedAnalysis = result;
       if (!data) return;
       setPlaying(false);
       if (reanalyzed) {
         try { await load(); } catch (error) { state.textContent = error.message; return; }
       }
-      offerSkeleton();
+      useAnalyzedVideo();
       buildLanes();
     },
     seek(clipTime, body = false) {
@@ -433,10 +465,6 @@
       root.scrollIntoView({ block: 'start', behavior: 'smooth' });
     },
   };
-  function offerSkeleton() {
-    showSkeleton(true);
-  }
-
   load().then(() => {
     for (const channel of data.channels) {
       const label = document.createElement('label'), input = document.createElement('input');
@@ -448,16 +476,24 @@
     for (const { video } of players) {
       video.controls = false;
       video.muted = true;
-      video.addEventListener('loadedmetadata', moveVideos);
+      video.addEventListener('loadedmetadata', () => {
+        if (video.videoWidth && video.videoHeight)
+          video.parentElement.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+        moveVideos();
+      });
+      if (video.readyState >= 1 && video.videoWidth && video.videoHeight)
+        video.parentElement.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
       video.addEventListener('click', () => setPlaying(!playing));
       for (const name of ['loadedmetadata', 'seeked', 'error']) video.addEventListener(name, () => { dirty = true; });
     }
     $('.playback-message').hidden = true;
     $('.playback-bar').hidden = $('.playback-signals').hidden = false;
-    offerSkeleton();
+    useAnalyzedVideo();
     moveVideos();
     buildLanes();
     new ResizeObserver(resize).observe(canvas.parentElement);
+    new ResizeObserver(resize).observe($('.playback-video-column .video-grid'));
+    window.addEventListener('resize', resize);
     requestAnimationFrame(tick);
   }).catch(error => { data = undefined; $('.playback-message').textContent = error.message; });
 })();

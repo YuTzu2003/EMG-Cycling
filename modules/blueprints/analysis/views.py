@@ -38,11 +38,11 @@ from modules.services.browser_pdf import render_pdf
 REPORT_SECTIONS = {
     "pedal": "踏板分析", "emg": "肌電分析", "emg_fatigue": "肌電：特徵與疲勞",
     "angle_muscle": "角度：肌肉曲線", "angle_phase": "角度：指定角度", "angle_heatmap": "角度：全肌肉熱圖",
-    "angle_polar": "角度：圓形角度圖", "angle_cycle8": "角度：逐圈 8 角度",
+    "angle_polar": "角度：圓形角度圖", "muscle_scores": "整體分數",
 }
 ANGLE_SECTIONS = {
     "video": "影片分析", "muscle": "肌肉曲線", "phase": "前後段肌肉活化程度", "heatmap": "肌群踩踏角度熱圖",
-    "polar": "圓形角度圖", "cycle8": "各角度逐圈變化", "cycle": "每圈肌肉變化",
+    "polar": "圓形角度圖", "cycle": "每圈肌肉變化", "report": "整體分數",
 }
 # 舊網址的頁籤名稱仍可使用，對應到現在的頁籤。
 ANGLE_SECTION_ALIASES = {"continuous": "video", "playback": "video", "profiles": "muscle", "overview": "muscle"}
@@ -348,6 +348,12 @@ def session_detail(session_id: str):
     section = "video" if view == "video" else request.args.get(
         "angle_section", view if view in {"cycle", "continuous"} else "video")
     section = ANGLE_SECTION_ALIASES.get(section, section)
+    if view == "report":
+        view, section = "combined", "report"
+    if view == "combined" and section == "report" and request.args.get("report_section") in {"normal", "quality"}:
+        if request.args["report_section"] == "normal":
+            return redirect(url_for("analysis.session_detail", session_id=session_id, view="combined", angle_section="polar"))
+        return redirect(url_for("analysis.session_detail", session_id=session_id, view="files", _anchor="muscle-quality"))
     if view in {"video", "angle", "cycle", "continuous"}:
         view = "combined"
     if view not in {"pedal", "emg", "combined", "report", "files"}:
@@ -363,6 +369,8 @@ def session_detail(session_id: str):
         return redirect_to_features("angle_section" if section == "fatigue" else "emg_section")
     if emg_section != "features":
         emg_section = "overview"
+    if section == "cycle8":
+        return redirect(url_for("analysis.session_detail", session_id=session_id, view="combined", angle_section="cycle"))
     if section not in ANGLE_SECTIONS:
         abort(404)
     ftp_w = request.args.get("ftp_w", 200, type=int)
@@ -388,7 +396,7 @@ def session_detail(session_id: str):
             feature_error = str(exc)
 
     report = angle_error = None
-    if view == "combined" and section != "video":
+    if view == "combined" and section not in {"video", "report"}:
         report, has_video, updating = _cycle_report(session_id)
         if not report:
             angle_error = _missing_report_reason(section, has_video, updating)
@@ -400,7 +408,7 @@ def session_detail(session_id: str):
 
     videos = video_store.present(session_id)
     muscle, muscle_labels, analyzed = None, {}, True
-    if view == "report":
+    if view == "files" or view == "combined" and section in {"report", "polar"}:
         muscle = muscle_report.load(session_id)
         analyzed = video_store.latest_video_analysis(session_id) is not None
         if muscle:
@@ -425,7 +433,7 @@ def session_detail(session_id: str):
         video_cycle_report=report, angle_error=angle_error,
         muscle_report=muscle, muscle_labels=muscle_labels, video_analyzed=analyzed,
         muscle_report_views=MUSCLE_REPORT_VIEWS, report_view=report_view,
-        session_videos=videos, video_slots=video_store.SLOTS)
+        session_videos=videos, video_slots=video_store.view_slots(session_id, videos))
 
 
 @analysis_bp.get("/sessions/<session_id>/playback-data")
@@ -481,6 +489,8 @@ def print_report(session_id: str):
             params.update(view="angle", angle_section=key.removeprefix("angle_"))
         elif key == "emg_fatigue":
             params.update(view="emg", emg_section="features")
+        elif key == "muscle_scores":
+            params.update(view="combined", angle_section="report")
         pages.append({"key": key, "label": label,
                       "url": url_for("analysis.session_detail", session_id=session_id, **params)})
     return render_template("print_report.html", record=record, report_pages=pages), 200, {"Cache-Control": "no-store"}

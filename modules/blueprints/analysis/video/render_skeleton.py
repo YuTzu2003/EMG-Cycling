@@ -13,7 +13,7 @@ from .cycle_emg import cycle_angles
 
 logger = logging.getLogger(__name__)
 
-_SKELETON = (90, 230, 120)
+_SKELETON = (255, 255, 255)
 _DIAL_RING = (210, 210, 210)
 _DIAL_NEEDLE = (0, 209, 255)
 _PANEL = (40, 23, 15)
@@ -83,6 +83,57 @@ def _panel(frame: np.ndarray, x: int, y: int, w: int, h: int, radius: int = 8,
     frame[y:y2, x:x2] = (region * (1 - opacity) + tint * opacity).astype(np.uint8)
 
 
+def render_front_skeleton(source_video: Path, rows: list, out_path: Path) -> Path:
+    """以已辨識的正面關節產生完整長度的白色骨架影片。"""
+    import cv2
+
+    if not rows:
+        raise ValueError("正面影片沒有可用的姿態資料。")
+    times = np.array([float(row[0]) for row in rows], float)
+    cap = cv2.VideoCapture(str(source_video))
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    if not cap.isOpened() or not math.isfinite(fps) or fps <= 0 or width <= 0 or height <= 0:
+        cap.release()
+        raise ValueError("無法讀取正面影片。")
+    raw = out_path.with_suffix(".raw.mp4")
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(str(raw), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
+    if not writer.isOpened():
+        cap.release()
+        raise OSError("無法建立正面骨架影片。")
+    links = ((5, 6), (5, 7), (7, 9), (6, 8), (8, 10), (5, 11), (6, 12),
+             (11, 12), (11, 13), (13, 15), (12, 14), (14, 16))
+    try:
+        index = 0
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            t = index / fps
+            index += 1
+            found = _nearest_index(times, t)
+            if abs(times[found] - t) <= .15:
+                joints = rows[found][1]
+                points = [tuple(round(v * size) for v, size in zip(point, (width, height))) if point else None
+                          for point in joints]
+                for a, b in links:
+                    if points[a] and points[b]:
+                        cv2.line(frame, points[a], points[b], _SKELETON, max(2, round(height / 240)), cv2.LINE_AA)
+                for point in points:
+                    if point:
+                        cv2.circle(frame, point, max(3, round(height / 150)), _SKELETON, -1, cv2.LINE_AA)
+            writer.write(frame)
+    finally:
+        writer.release()
+        cap.release()
+    try:
+        video_transcode.make_web_playable(raw, out_path)
+    finally:
+        raw.unlink(missing_ok=True)
+    return out_path
+
+
 def render_skeleton_video(source_video: Path, result: dict, out_path: Path, progress=None) -> Path:
     """逐格疊圖輸出暫存檔，再轉成瀏覽器可播放的 MP4。"""
     import cv2
@@ -95,6 +146,8 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path, prog
     first_cycle_number = int(result.get("first_cycle_number") or 2)
     start_s = float(result.get("source_start_s") or 0.0)
     end_s = float(result.get("source_end_s") or 0.0)
+    track = (result.get("poses") or {}).get(result.get("render_slot"), {}).get("rows") or []
+    track_times = np.array([float(row[0]) for row in track], float)
 
     row_times = np.array([float(row[0]) for row in rows], float)
 
@@ -129,15 +182,28 @@ def render_skeleton_video(source_video: Path, result: dict, out_path: Path, prog
             frame_index += 1
             t = frame_index / fps
             if progress and frame_index % max(1, round(fps)) == 0:
-                progress('render', max(0, min(1, (t - start_s) / max(end_s - start_s, 0.001))))
-            if t < start_s - 1e-6:
-                continue
-            if t > end_s + 1e-6:
-                break
+                duration = cap.get(cv2.CAP_PROP_FRAME_COUNT) / fps
+                progress('render', max(0, min(1, t / max(duration, .001))))
             ok, frame = cap.retrieve()
             if not ok:
                 break
             clip_t = t - start_s
+            if clip_t < 0 or t > end_s:
+                if len(track_times):
+                    found = _nearest_index(track_times, t)
+                    if abs(track_times[found] - t) <= .15:
+                        joints = track[found][1]
+                        indices = (5, 11, 13, 15) if result.get('side') == 'L' else (6, 12, 14, 16)
+                        points = [tuple(round(v * size) for v, size in zip(joints[index], (width, height)))
+                                  if joints[index] is not None else None for index in indices]
+                        for a, b in zip(points, points[1:]):
+                            if a and b:
+                                cv2.line(frame, a, b, _SKELETON, line_w, cv2.LINE_AA)
+                        for joint in points:
+                            if joint:
+                                cv2.circle(frame, joint, dot_r, _SKELETON, -1, cv2.LINE_AA)
+                writer.write(frame)
+                continue
             row = rows[_nearest_index(row_times, clip_t)]
             landmarks = row[4] if len(row) > 4 and isinstance(row[4], dict) else {}
 

@@ -39,6 +39,7 @@ def emg_curves(emg_path: Path, pedal_path: Path | None) -> dict:
 def videos(session_id: str, emg_sha: str, first_sample_s: float) -> list[dict]:
     """可播放的影片；offset_s 是影片第 0 秒對應的 EMG 秒數，還沒對齊的影片以平常的開始時間播放。"""
     found = {}
+    labels = video_store.view_slots(session_id)
     for kind, status in video_store.present(session_id).items():
         if status["state"] != "ready":
             continue
@@ -52,7 +53,7 @@ def videos(session_id: str, emg_sha: str, first_sample_s: float) -> list[dict]:
         crank = video.get("crank")
         other_side = 0 if (video.get("side") or "R") == "R" else 180
         found[kind] = {
-            "kind": kind, "label": video_store.SLOTS[kind], "name": status.get("name") or "",
+            "kind": kind, "label": labels[kind], "name": status.get("name") or "",
             "url": url_for("analysis.watch_video", session_id=session_id, kind=kind),
             "align_url": url_for("analysis.video_emg_align", session_id=session_id, kind=kind),
             "clip_start_s": clip_start, "can_save": bool(video.get("cycles")),
@@ -62,6 +63,21 @@ def videos(session_id: str, emg_sha: str, first_sample_s: float) -> list[dict]:
             "crank": {"t": [round(value + clip_start, 3) for value in crank["t"]],
                       "right": [round((value + other_side) % 360, 1) for value in crank["angle"]]} if crank else None}
     _place_front(session_id, found)
+    slot, result = video_store.latest_video_analysis(session_id) or (None, {})
+    if slot in found:
+        revision = result.get("skeleton_revision")
+        if video_store.get_skeleton_path(session_id, slot, revision) and not result.get("skeleton_error"):
+            found[slot]["url"] = url_for("analysis.watch_skeleton", session_id=session_id, kind=slot,
+                                         **({"revision": revision} if revision else {}))
+            found[slot]["shift"] = result.get("skeleton_start_s", result.get("source_start_s", 0))
+        found[slot]["primary"] = True
+    front = analyzed_front(session_id, result)
+    if front and front["slot"] in found:
+        revision = result.get("front_skeleton_revision")
+        if revision and video_store.get_skeleton_path(session_id, front["slot"], revision):
+            found[front["slot"]]["url"] = url_for("analysis.watch_skeleton", session_id=session_id,
+                                                   kind=front["slot"], revision=revision)
+            found[front["slot"]]["shift"] = 0
     return list(found.values())
 
 

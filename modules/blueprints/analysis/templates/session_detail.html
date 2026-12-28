@@ -145,9 +145,6 @@
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'combined' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='combined') }}{{ angle_query_suffix }}">綜合分析</a>
         </li>
-        <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'report' else '' }}"
-            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='report') }}{{ angle_query_suffix }}">肌群報告</a>
-        </li>
         {% endif %}
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'files' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='files') }}{{ angle_query_suffix }}">原始資料</a>
@@ -156,7 +153,7 @@
       <div class="analysis-page-actions analysis-page-actions-right">
         <div class="analysis-action-buttons"><a class="btn btn-secondary"
             href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">返回</a><button class="btn btn-primary" type="button"
-            data-bs-toggle="modal" data-bs-target="#raw-data-import">上傳資料</button>{% if not baseline_test %}<a class="btn btn-dark"
+            data-bs-toggle="modal" data-bs-target="#raw-data-import">上傳資料</button>{% if selected_view == 'combined' and angle_section == 'video' and session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}<button type="button" class="btn btn-dark video-joint-run">分析影片</button>{% endif %}{% if not baseline_test %}<a class="btn btn-dark"
             href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>{% endif %}
           <form method="post" action="{{ url_for('analysis.delete_session', session_id=record.session_id) }}"
             class="d-inline" data-confirm-title="是否要刪除？" data-confirm-message="確定要永久刪除這次測試的分析與原始資料嗎？此操作無法復原。"><input
@@ -393,7 +390,7 @@
         <div class="video-cycle-method-slot">{% if video_cycle_report and angle_section != 'video' %}{{ cycle_method(video_cycle_report) }}{% endif %}</div>
         </div>
       {% endif %}
-      {% if selected_view == 'combined' and angle_section not in ('video', 'cycle') %}
+      {% if selected_view == 'combined' and angle_section not in ('video', 'cycle', 'report') %}
       <section class="tab-pane analysis-pane is-active" id="angle-tab">
         <section class="surface form-panel angle-view-content"
           data-section-title="{{ angle_sections[angle_section] }}">
@@ -416,6 +413,7 @@
           {% endif %}
           {% endif %}
         </section>
+        {% if angle_section == 'polar' %}{% include 'muscle_normal.html' %}{% endif %}
       </section>
       {% endif %}
       {% if selected_view == 'combined' and angle_section == 'cycle' %}
@@ -515,14 +513,13 @@
           </div>
           {% if any_video %}
           <div class="video-analysis-area" data-csrf="{{ csrf_token }}" data-analysis-url="{{ url_for('analysis.analyze_videos', session_id=record.session_id) }}">
-          <div class="video-analysis-overview video-analysis-overview--summary">
+          <section class="surface video-analysis-overview video-analysis-overview--summary mb-3">
             <header class="video-analysis-header video-analysis-overview-header">
               <div>
                 <h3>騎乘摘要</h3>
               </div>
               <div class="video-analysis-header-actions">
                 <span class="video-joint-status" role="status">等待分析</span>
-                <button type="button" class="btn btn-dark btn-sm video-joint-run">分析影片</button>
               </div>
             </header>
             <div class="video-analysis-progress" hidden>
@@ -532,8 +529,6 @@
           <section class="video-analysis-ride" aria-label="騎乘摘要">
             <div class="video-summary-cards"><p class="video-summary-empty">完成影片分析後顯示騎乘數據。</p></div>
           </section>
-          </div>
-          <section class="surface analysis-chart-card mb-3 video-analysis-charts">
             <div class="video-posture-summary">
               <div class="video-analysis-section-head"><h4>每圈最大膝彎曲角度</h4></div>
               <div class="video-posture-placeholder">
@@ -547,15 +542,14 @@
           </section>
           <section class="surface analysis-chart-card mb-3 video-stability" aria-label="身體穩定度" hidden>
             <div class="video-analysis-section-head"><h4>身體穩定度</h4><p>側面影片看前後與上下移動，正面影片看左右移動。</p></div>
-            {% for view, title in (('side', '側面：前後與上下移動'), ('front', '正面：左右移動')) %}
+            {% for view in ('side', 'front') %}
             <section class="video-stability-view" data-stability="{{ view }}">
-              <h5>{{ title }}</h5>
               <p class="video-summary-empty" hidden></p>
               <div class="video-stability-result">
                 <div class="video-stability-charts">
-                  <figure class="video-stability-chart"><figcaption>隨踩踏角度的移動</figcaption><div class="qt-chart" data-chart="cycle"></div></figure>
-                  <figure class="video-stability-chart"><figcaption>身體位置隨時間變化</figcaption><div class="qt-chart" data-chart="time"></div></figure>
-                  {% if view == 'front' %}<figure class="video-stability-chart video-stability-chart--wide"><figcaption>每圈左右晃動範圍</figcaption><div class="qt-chart" data-chart="turns"></div></figure>{% endif %}
+                  <figure class="video-stability-chart"><div class="qt-chart" data-chart="cycle"></div></figure>
+                  <figure class="video-stability-chart"><div class="qt-chart" data-chart="time"></div></figure>
+                  {% if view == 'front' %}<figure class="video-stability-chart video-stability-chart--wide"><div class="qt-chart" data-chart="turns"></div></figure>{% endif %}
                 </div>
                 <div class="table-responsive feature-table-wrap">
                   <table class="table table-sm feature-table">
@@ -583,14 +577,13 @@
         </section>
       </section>
       {% endif %}
-      {% if selected_view == 'report' %}{% include 'muscle_report.html' %}{% endif %}
+      {% if selected_view == 'combined' and angle_section == 'report' %}{% include 'muscle_report.html' %}{% endif %}
       {% if selected_view == 'files' %}
       <section class="tab-pane analysis-pane is-active data-download-page" id="files-tab">
         <section class="download-section download-section--processed">
           <div class="download-section-heading">
             <div>
               <h2>處理後資料</h2>
-              <p>由資料庫整理後的 CSV，可直接用於後續統計與判讀。</p>
             </div>
           </div>
           <div class="download-card-grid">
@@ -612,8 +605,7 @@
         <section class="download-section download-section--raw">
           <div class="download-section-heading">
             <div>
-              <h2>原始匯入檔案</h2>
-              <p>保留當時上傳的 CSV，可重新匯入或另行檢查。</p>
+              <h2>原始檔案</h2>
             </div>
           </div>
           {% set raw_files = files | rejectattr('kind', 'equalto', 'video2') | list %}
@@ -647,6 +639,7 @@
             </article>{% endfor %}
           </div>
         </section>{% endif %}
+        <div id="muscle-quality">{% include 'muscle_quality.html' %}</div>
       </section>
       {% endif %}
     </div>
@@ -656,10 +649,9 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/test-data-upload.js', v='1') }}"></script>
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-skeleton.js', v='1') }}"></script>
-<script src="{{ url_for('static', filename='js/video-playback.js', v='15') }}"></script>
-<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='55') }}"></script>{% endif %}
-{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='19') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='47') }}"></script>{% endif %}
-{% if selected_view == 'report' %}<script src="{{ url_for('static', filename='js/muscle-report.js', v='2') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-playback.js', v='23') }}"></script>
+<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='58') }}"></script>{% endif %}
+{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='20') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='48') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section in ('report', 'polar') %}<script src="{{ url_for('static', filename='js/muscle-report.js', v='2') }}"></script>{% endif %}
 {% endblock %}

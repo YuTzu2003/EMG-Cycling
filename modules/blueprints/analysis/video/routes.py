@@ -21,6 +21,27 @@ from modules.services.normalized_sessions import session_pk, source_paths, sourc
 logger = logging.getLogger(__name__)
 
 
+def _overlay_rows(result: dict) -> list:
+    """使用原骨架影片相同的週期角度換算，並保留分析區間以外的空值。"""
+    import numpy as np
+    from .cycle_emg import cycle_angles
+
+    rows = [[row[0], row[2], None] for row in result.get("rows", []) if len(row) > 2]
+    if not rows:
+        return rows
+    times = np.asarray([row[0] for row in rows], dtype=float)
+    for start, end in result.get("cycles") or []:
+        if end <= start:
+            continue
+        selected = np.flatnonzero((times >= start) & (times < end))
+        if not len(selected):
+            continue
+        angles, _ = cycle_angles(times[selected], start, end, result.get("crank"))
+        for index, angle in zip(selected, angles):
+            rows[int(index)][2] = round(float(angle), 2)
+    return rows
+
+
 MAX_VIDEO_UPLOAD_BYTES = 64 * 1024 * 1024 * 1024
 ANALYSIS_KIND = "videos"   # 影片分析同時處理兩支影片，不屬於單一攝影機
 VIDEO_UPLOAD_ENDPOINT = "analysis.upload_video"
@@ -245,6 +266,10 @@ def _analyze_videos(session_id, _kind, stage):
                                     keep={result["skeleton_revision"], previous.get("skeleton_revision")})
     for other in paths.keys() - {slot}:  # 舊版可能曾把正面影片當成側面分析
         video_store.clear_results(session_id, other)
+    front = result.get("front") or {}
+    if front.get("slot") in paths:
+        result["front_skeleton_error"] = _render_front_skeleton(session_id, front["slot"], paths[front["slot"]], result)
+        video_store.save_video_analysis(session_id, slot, result)
     stage("emg")
     try:
         _video_emg(session_id, slot, result, None)
@@ -284,15 +309,23 @@ def _restore_skeleton(session_id, _kind, stage):
         except ValueError as exc:
             logger.warning("正面骨架補建失敗 %s：%s", session_id, exc)
         result["front_pose_checked"] = True
-        video_store.save_video_analysis(session_id, slot, result)
     revision = result.get("skeleton_revision")
-    if video_store.get_skeleton_path(session_id, slot, revision) and not result.get("skeleton_error"):
-        return
-    stage("render")
-    error = _render_skeleton(session_id, slot, video_store.get_web_path(session_id, slot), result)
-    if error:
-        raise ValueError(error)
-    result["skeleton_error"] = None
+    if (not video_store.get_skeleton_path(session_id, slot, revision) or result.get("skeleton_error")
+            or result.get("skeleton_start_s") != 0 or result.get("skeleton_style") != "white-v1"):
+        stage("render")
+        error = _render_skeleton(session_id, slot, video_store.get_web_path(session_id, slot), result)
+        if error:
+            raise ValueError(error)
+        result["skeleton_error"] = None
+    front_revision = result.get("front_skeleton_revision")
+    if front and (not video_store.get_skeleton_path(session_id, front["slot"], front_revision)
+                  or result.get("front_skeleton_style") != "white-v1"):
+        stage("render")
+        error = _render_front_skeleton(session_id, front["slot"], video_store.get_web_path(session_id, front["slot"]), result)
+        if error:
+            result["front_skeleton_error"] = error
+        else:
+            result["front_skeleton_error"] = None
     video_store.save_video_analysis(session_id, slot, result)
     video_store.prune_skeletons(session_id, slot, keep={result["skeleton_revision"], revision})
 
@@ -340,12 +373,28 @@ def _render_skeleton(session_id: str, kind: str, source_video, result: dict, pro
     revision = uuid4().hex
     target = video_store.skeleton_path(session_id, kind, revision)
     try:
-        render_skeleton_video(source_video, result, target, progress=progress)
+        render_skeleton_video(source_video, {**result, "render_slot": kind}, target, progress=progress)
     except (ValueError, OSError, ImportError, RuntimeError) as exc:
         logger.warning("骨架影片產生失敗 %s (%s)：%s", session_id, kind, exc)
         return "無法產生骨架影片，請稍後重新分析。"
     _record_skeleton_file(session_id, kind, target)
     result["skeleton_revision"] = revision
+    result["skeleton_start_s"] = 0
+    result["skeleton_style"] = "white-v1"
+    return None
+
+
+def _render_front_skeleton(session_id: str, kind: str, source_video, result: dict) -> str | None:
+    from .render_skeleton import render_front_skeleton
+    revision = uuid4().hex
+    target = video_store.skeleton_path(session_id, kind, revision)
+    try:
+        render_front_skeleton(source_video, (result.get("poses") or {}).get(kind, {}).get("rows") or [], target)
+    except (ValueError, OSError, ImportError, RuntimeError) as exc:
+        logger.warning("正面骨架影片產生失敗 %s (%s)：%s", session_id, kind, exc)
+        return str(exc)
+    result["front_skeleton_revision"] = revision
+    result["front_skeleton_style"] = "white-v1"
     return None
 
 
@@ -395,20 +444,35 @@ def saved_video_analysis(session_id: str):
         alignment = {**alignment, "anchor_s": None, "reason": "EMG 檔案已更換，請重新分析影片。"}
     front = analyzed_front(session_id, result)
     skeleton_url = _skeleton_url(session_id, slot, result)
+    front_revision = result.get("front_skeleton_revision")
+    front_path = video_store.get_skeleton_path(session_id, front["slot"], front_revision) if front and front_revision else None
+    front_skeleton_url = url_for("analysis.watch_skeleton", session_id=session_id, kind=front["slot"], revision=front_revision) if front_path else None
     poses = saved_pose_tracks(session_id, slot, result)
     needs_front_pose = bool(front and front["slot"] not in poses and not result.get("front_pose_checked"))
+    needs_front_video = bool(front and (not front_path or result.get("front_skeleton_style") != "white-v1")
+                             and not result.get("front_skeleton_error") and front["slot"] in poses)
+    needs_side_video = bool(not result.get("skeleton_error") and
+                            (not skeleton_url or result.get("skeleton_start_s") != 0 or result.get("skeleton_style") != "white-v1"))
     hidden = {"crank", "travel", "analysis_id", "front", "stability", "poses", "front_pose_checked"}
     return jsonify({**{key: value for key, value in result.items() if key not in hidden},
                     "emg_alignment": alignment, "stability": saved_stability(session_id, result), "side_video": _video_label(session_id, slot),
                     "front_video": _video_label(session_id, front["slot"]) if front else None,
                     "skeleton_url": skeleton_url,
+                    "front_skeleton_url": front_skeleton_url,
+                    "front_skeleton_slot": front["slot"] if front_path else None,
+                    "skeleton_start_s": result.get("skeleton_start_s", result.get("source_start_s", 0)),
                     "poses": poses,
+                    "overlay": {"slot": slot, "source_start_s": result.get("source_start_s", 0),
+                                "cycles": result.get("cycles") or [], "crank": result.get("crank"),
+                                "side": result.get("side"),
+                                "rows": _overlay_rows(result),
+                                "first_cycle_number": result.get("first_cycle_number", 2)},
                     "can_restore_skeleton": bool(result.get("rows") and
-                                                 (needs_front_pose or not skeleton_url and not result.get("skeleton_error")))})
+                                                 (needs_front_pose or needs_front_video or needs_side_video))})
 
 
 def _video_label(session_id: str, slot: str) -> str:
-    return f"{video_store.SLOTS[slot]}：{video_store.download_name(session_id, slot)}"
+    return f"{video_store.view_slots(session_id).get(slot, video_store.SLOTS[slot])}：{video_store.download_name(session_id, slot)}"
 
 
 @analysis_bp.post("/sessions/<session_id>/video/<kind>/emg-align")

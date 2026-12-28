@@ -82,7 +82,7 @@
   const base = (title, chart) => ({
     title: { text: title, left: 'center' },
     tooltip: { trigger: 'axis' },
-    legend: { type: 'scroll', top: 42 },
+    legend: { type: 'scroll', top: 42, left: 'center' },
     toolbox: chartToolbox(chart, title),
     grid: { left: 56, right: 24, top: 82, bottom: 78 },
     dataZoom: [

@@ -67,7 +67,7 @@
       chart.setOption({
         title: { text: title, left: 'center' }, toolbox: toolbox(chart, title),
         tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${signed(value, 2)} ${unit}` },
-        legend: { top: 34 }, grid: { left: 60, right: 20, top: 70, bottom: 70, containLabel: true },
+        legend: { top: 34, left: 'center' }, grid: { left: 60, right: 20, top: 70, bottom: 70, containLabel: true },
         xAxis: { type: 'category', data: labels, axisLabel: { interval: 0 } },
         yAxis: { type: 'value', name: unit, scale: true },
         series: SIDES.filter(([side]) => data.channels.some(channel => channel.side === side)).map(([side, label, color]) => ({
@@ -117,7 +117,7 @@
       chart.setOption({
         title: { text: title, left: 'center' }, toolbox: toolbox(chart, title),
         tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(digits)} ${unit}` },
-        legend: { top: 34 }, grid: { left: 65, right: 24, top: 72, bottom: 60, containLabel: true },
+        legend: { top: 34, left: 'center' }, grid: { left: 65, right: 24, top: 72, bottom: 60, containLabel: true },
         xAxis: { type: 'value', name: '收集時間（s）', min: 0, nameLocation: 'middle', nameGap: 32 },
         yAxis: { type: 'value', name: unit, scale: true },
         series,

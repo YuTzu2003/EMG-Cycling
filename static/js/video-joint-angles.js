@@ -1,7 +1,7 @@
 // 影片分析：送出背景作業並等待結果，顯示骨架影片、踩踏摘要與身體穩定度。
 document.querySelectorAll('.video-analysis-area').forEach(panel => {
   const url = panel.dataset.analysisUrl;
-  const button = panel.querySelector('.video-joint-run');
+  const button = document.querySelector('.analysis-action-buttons .video-joint-run');
   const status = panel.querySelector('.video-joint-status');
   const summaryTarget = panel.querySelector('.video-summary-cards');
   const postureTarget = panel.querySelector('.video-posture-content');
@@ -153,17 +153,17 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
     button.textContent = '重新分析';
     posturePlaceholder.hidden = true;
     postureTarget.hidden = false;
-    renderRideSummary(); renderPostureSummary(); renderStability();
     window.VideoSync?.show(result, reanalyzed);
+    renderRideSummary(); renderPostureSummary(); renderStability();
   }
 
   function lineChart(node, title, xAxis, yName, series, zoom) {
     const chart = echarts.getInstanceByDom(node) || echarts.init(node);
     chart.setOption({
-      title: { text: title, show: false }, toolbox: toolbox(chart, title),
-      legend: { type: 'scroll', top: 6, left: 12, right: 72 },
+      title: { text: title, left: 'center' }, toolbox: toolbox(chart, title),
+      legend: { type: 'scroll', top: 42, left: 'center' },
       tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(1)}%` },
-      grid: { left: 70, right: 28, top: 52, bottom: zoom ? 78 : 58, containLabel: true },
+      grid: { left: 70, right: 28, top: 84, bottom: zoom ? 78 : 58, containLabel: true },
       xAxis: { type: 'value', nameLocation: 'middle', nameGap: 32, ...xAxis },
       yAxis: { type: 'value', scale: true, name: yName, nameLocation: 'middle', nameGap: 48 },
       dataZoom: zoom ? [{ type: 'inside', filterMode: 'none' }, { type: 'slider', height: 16, bottom: 12, filterMode: 'none' }] : [],

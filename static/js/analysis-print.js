@@ -75,7 +75,6 @@
   // 有肌肉選單的頁籤：逐一選取並各輸出一份。
   const variants = {
     emg: 'envelope-muscle', angle_muscle: 'cycle-detail-muscle', emg_fatigue: 'emg-fatigue-muscle',
-    angle_cycle8: 'cycle-cycle8-muscle',
   };
 
   async function build() {
@@ -84,7 +83,7 @@
       const frame = await loadFrame(page.url);
       try {
         const doc = frame.contentDocument;
-        const view = page.key.startsWith('angle_') ? 'angle' : page.key.startsWith('emg_') ? 'emg' : page.key;
+        const view = page.key === 'muscle_scores' ? 'report' : page.key.startsWith('angle_') ? 'angle' : page.key.startsWith('emg_') ? 'emg' : page.key;
         const panel = doc.getElementById(`${view}-tab`);
         if (!panel) throw new Error(`${page.label}載入失敗，請確認網站連線後重試。`);
         if (doc.querySelector('.qt-chart') && !frame.contentWindow.echarts) throw new Error('圖表元件未載入，請確認網路後重試。');

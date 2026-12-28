@@ -11,7 +11,7 @@ from modules.services import normalized_sessions, video_jobs
 from . import engine
 
 JOB_KIND = "report"
-VIEWS = {"scores": "四期分數", "normal": "與正常值比較", "quality": "訊號品質與對時"}
+VIEWS = {"scores": "整體分數", "normal": "與正常值比較", "quality": "訊號品質與對時"}
 
 
 @video_jobs.handler("muscle-report")

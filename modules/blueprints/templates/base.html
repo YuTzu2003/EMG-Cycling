@@ -9,13 +9,14 @@
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/app.css', v='20261226-video') }}" rel="stylesheet">
   {% if request.blueprint == 'analysis' %}
-  <link href="{{ url_for('static', filename='css/analysis.css', v='20261227-align-layout') }}" rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/analysis.css', v='20261228-ride-summary') }}" rel="stylesheet">{% endif %}
   <link href="{{ url_for('static', filename='css/workspace.css', v='20261227-modal') }}" rel="stylesheet">
   {% if request.blueprint == 'system' %}
   <link href="{{ url_for('static', filename='css/system.css', v='1') }}" rel="stylesheet">{% endif %}
   {% if request.endpoint == 'analysis.compare' %}
   <link href="{{ url_for('static', filename='css/compare.css', v='20261226-stability') }}" rel="stylesheet">{% endif
   %}
+  <link href="{{ url_for('static', filename='css/surface-system.css', v='2') }}" rel="stylesheet">
 </head>
 
 <body{% if request.endpoint=='auth.users' %} class="users-page" {% elif request.endpoint=='general.dashboard' %}
@@ -83,7 +84,7 @@
   <script src="{{ url_for('static', filename='js/video-job-progress.js', v='2') }}"></script>
   {% if request.blueprint == 'analysis' %}
   <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261226-sync') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261228-centered') }}"></script>
   {% endif %}
   {% block scripts %}{% endblock %}
   {% if request.blueprint == 'analysis' and record is defined and request.endpoint != 'analysis.print_report' %}

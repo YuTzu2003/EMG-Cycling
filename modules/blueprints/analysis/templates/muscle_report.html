@@ -9,39 +9,13 @@
 {% endmacro %}
 
 <section class="tab-pane analysis-pane is-active" id="report-tab">
-  <div class="angle-view-nav-row mb-3">
-    <nav class="angle-view-nav" aria-label="肌群報告項目">
-      {% for key, title in muscle_report_views.items() %}<a class="angle-view-link {{ 'active' if report_view == key else '' }}"
-        href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='report', report_section=key) }}{{ angle_query_suffix }}">{{ title }}</a>{% endfor %}
-    </nav>
-    <div class="video-cycle-method-slot">
-      <details class="video-cycle-method">
-        <summary aria-label="查看分析方式" title="分析方式"><i class="bi bi-question-circle" aria-hidden="true"></i></summary>
-        <ul class="video-cycle-method-list">
-          <li>踩踏角度來自影片分析的腳踝軌跡；0° 為該側腳最高點，180° 為最低點。</li>
-          <li>四期：推蹬前期 0–90°、推蹬後期 90–180°、回拉前期 180–270°、回拉後期 270–360°。</li>
-          <li>分布分數：該期活動占比減去正常占比，每 2.5 個百分點為 1 分。</li>
-          <li>強度分數：該期 RMS 相對放鬆的倍數與正常期望比較，相差 4 倍為 ±10 分。</li>
-          <li>時機分數：活動中心與正常相差 9° 為 1 分，負值表示較晚。</li>
-          <li>正常值為健康成人中等負載踩踏的文獻資料（Hug &amp; Dorel 2009 等）。</li>
-        </ul>
-      </details>
-    </div>
-  </div>
-
-  <section class="surface form-panel muscle-report-bar">
+  {% if not muscle_report %}<section class="surface form-panel muscle-report-bar">
     {% if muscle_report or video_analyzed %}
     <form class="muscle-report-form" method="post"
       action="{{ url_for('analysis.create_muscle_report', session_id=record.session_id) }}">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      {% if muscle_report %}
-      <p class="mb-0">報告會隨影片分析與對齊時間自動更新。</p>
-      {% if muscle_report.pdf %}<a class="btn btn-secondary btn-sm"
-        href="{{ url_for('analysis.download_muscle_report', session_id=record.session_id) }}">下載 PDF 報告</a>{% endif %}
-      {% else %}
       <p class="mb-0">影片已分析，但還沒有對應目前資料的報告。</p>
       <button class="btn btn-dark btn-sm" type="submit">計算報告</button>
-      {% endif %}
       <div class="video-analysis-progress muscle-report-progress" hidden>
         <progress aria-label="肌群報告計算進度" max="100" value="0"></progress>
         <span role="status"></span>
@@ -52,13 +26,12 @@
     <p class="mb-0">完成<a
         href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='combined', angle_section='video') }}">影片分析</a>後會自動產生肌群報告。</p>
     {% endif %}
-  </section>
+  </section>{% endif %}
 
   {% if muscle_report %}
   {% set result = muscle_report.result %}
-  {% if report_view == 'scores' %}
   <section class="surface form-panel">
-    <h3>四期分數</h3>
+    <h3>整體分數</h3>
     <p class="cycle-table-legend">藍色高於正常，橘色低於正常；顏色越深差異越大。平均踏頻 {{ num(result.cadence_rpm, '%.0f') }} rpm，分析 {{ num(result.turns_analysed, '%.0f') }} 圈。</p>
     <div class="table-responsive feature-table-wrap">
       <table class="table table-sm feature-table muscle-score-table">
@@ -102,41 +75,5 @@
     </div>
   </section>
 
-  {% elif report_view == 'normal' %}
-  <section class="surface form-panel angle-view-content">
-    <div class="angle-polar-grid" id="muscle-normal-charts"></div>
-  </section>
-
-  {% else %}
-  {% set quality = muscle_report.quality %}
-  {% set bursts = {} %}{% for row in quality.bursts %}{% set _ = bursts.update({row.name: row}) %}{% endfor %}
-  <section class="surface form-panel">
-    <h3>各通道訊號品質</h3>
-    <div class="table-responsive feature-table-wrap">
-      <table class="table table-sm feature-table">
-        <thead><tr><th>肌肉</th><th>雜訊底 µV</th><th>訊噪比 dB</th><th>市電占比</th><th>最大振幅 mV</th><th>活動中心角度</th><th>與踩踏同步程度</th><th>狀態</th></tr></thead>
-        <tbody>
-          {% for row in quality.channels %}{% set burst = bursts.get(row.name, {}) %}
-          <tr><td>{{ muscle_labels[row.name] }}</td><td>{{ num(row.noise_mv * 1000, '%.1f') }}</td><td>{{ num(row.snr_db, '%.1f') }}</td><td>{{ num(row.mains_share * 100, '%.1f%%') }}</td><td>{{ num(row.peak_mv, '%.3f') }}</td><td>{{ num(burst.centre_deg, '%.0f°') }}</td><td>{{ num(burst.sharpness, '%.2f') }}</td><td>{% for flag in row.flags %}{{ flag_names.get(flag, flag) }}{{ '、' if not loop.last }}{% else %}正常{% endfor %}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-  <section class="surface form-panel">
-    <h3>影片與 EMG 對時</h3>
-    {% set sync = muscle_report.sync %}
-    <dl class="muscle-report-facts">
-      <div><dt>EMG 取樣率</dt><dd>{{ num(quality.fs, '%.0f') }} Hz（依{{ quality.fs_source }}）</dd></div>
-      <div><dt>影片對時</dt><dd>{{ {'manual': '手動設定', 'ride_start': '起步時影片曲柄與訓練台的轉動量'}.get(sync.method, '攝影機平常的開始時間') }}</dd></div>
-      <div><dt>影片起點</dt><dd>EMG 第 {{ num(sync.video_offset_s, '%.2f') }} 秒{% if sync.method != 'manual' %}（±{{ num(sync.uncertainty_s, '%.1f') }} 秒）{% endif %}</dd></div>
-      <div><dt>影片量到的圈數</dt><dd>{{ num(sync.revolutions, '%.1f') }} 圈</dd></div>
-    </dl>
-  </section>
-  {% endif %}
-  {% if report_view == 'normal' %}
-  <script id="muscle-report-data" type="application/json">{{ {
-    'profiles': muscle_report.profiles, 'labels': muscle_labels, 'muscles': result.muscles } | tojson }}</script>
-  {% endif %}
   {% endif %}
 </section>

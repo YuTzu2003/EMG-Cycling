@@ -1,0 +1,61 @@
+/* 頁面共用的卡片、標題與區塊間距。 */
+:root {
+  --panel-border: var(--brand-rule);
+  --panel-radius: 10px;
+  --panel-padding: clamp(16px, 1.6vw, 24px);
+  --panel-gap: 16px;
+  --panel-title-size: 1rem;
+  --panel-title-weight: 700;
+}
+
+@media screen {
+  .page-shell .surface {
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* 表格、圖表等主要內容卡片沿用同一組內距與間距。 */
+  .page-shell .form-panel,
+  .page-shell .analysis-chart-card,
+  .page-shell .video-analysis-overview--summary {
+    padding: var(--panel-padding);
+  }
+
+  .page-shell .analysis-content > .analysis-pane > .surface + .surface,
+  .page-shell .analysis-content .video-analysis-area > .surface + .surface,
+  .page-shell #report-tab > .surface + .surface {
+    margin-top: var(--panel-gap);
+  }
+
+  /* 僅套用區塊標題，表格欄名、數值及側欄維持原本層級。 */
+  .page-shell :is(.section-head h2, .subject-section-head h2, .session-sidebar-heading h2,
+                  .session-results-heading h2, .compare-results-head h2, .download-section-heading h2,
+                  .feature-section-header h3, .video-analysis-header h3,
+                  .video-analysis-section-head h4, .cycle-trend-section h3,
+                  .video-emg-report h3, .system-jobs > header h2) {
+    color: var(--brand-charcoal);
+    font-size: var(--panel-title-size);
+    font-weight: var(--panel-title-weight);
+    line-height: 1.4;
+    letter-spacing: normal;
+  }
+
+  .page-shell :is(.video-analysis-section-head, .feature-section-header, .download-section-heading) {
+    margin-bottom: 14px;
+  }
+
+  .page-shell :is(.feature-table, .data-table) :is(th, td) {
+    font-size: .875rem;
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 影片與同步曲線是同一張卡片，內層不再顯示第二層卡片外框。 */
+  .page-shell .playback-signal-column .playback-signals {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}

@@ -18,7 +18,7 @@
       </thead>
       <tbody>
         {% for job in jobs %}<tr>
-          <td>{% if job.test %}<a href="{{ url_for('analysis.session_detail', session_id=job.session_id, view='report' if job.name == 'muscle-report' else 'combined') }}">{{ job.test.patient }}</a>
+          <td>{% if job.test %}<a href="{{ url_for('analysis.session_detail', session_id=job.session_id, view='combined', angle_section='report' if job.name == 'muscle-report' else 'video') }}">{{ job.test.patient }}</a>
             <small class="d-block text-secondary">{{ job.test.item or '未記錄' }}　{{ job.test.started_at|datetime_tw }}</small>
             {% elif database_ready %}<span class="text-secondary">測試已刪除</span>{% else %}<span class="text-secondary">{{ job.session_id }}</span>{% endif %}</td>
           <td>{{ job.label }}</td>
