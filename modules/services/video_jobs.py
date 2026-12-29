@@ -1,6 +1,6 @@
 """背景作業佇列：同一筆測試一次只處理一件。
 
-worker.py 執行中時，作業交給 Redis 佇列；否則在網站內以執行緒處理，狀態保存在記憶體。
+作業先存進 Redis；worker 暫停時保留待處理狀態，避免網站重啟遺失作業。
 """
 from __future__ import annotations
 
@@ -32,6 +32,10 @@ class BusyError(ValueError):
 
 
 class QueueFullError(ValueError):
+    pass
+
+
+class QueueUnavailableError(ValueError):
     pass
 
 
@@ -79,7 +83,8 @@ class Job:
     finished_at: float | None = None
 
     def snapshot(self):
-        return {"id": self.id, "state": self.state, "stage": self.stage, "progress": self.progress, "error": self.error}
+        return {"id": self.id, "state": self.state, "stage": self.stage, "progress": self.progress, "error": self.error,
+                "executor": "local", "worker_accepted": False}
 
 
 def claim(session_id):
@@ -130,23 +135,10 @@ def enqueue(session_id, kind, parameters):
         waiting = sum(isinstance(value, Job) for value in _busy.values()) + job_queue.active_count()
         if waiting >= int(os.getenv("VIDEO_ANALYSIS_CAPACITY", "8")):
             raise QueueFullError("分析佇列已滿，請稍後再試。")
-        if job_queue.available():
-            submitted = job_queue.submit(session_id, kind, parameters)
-            if submitted:
-                return submitted
-        if _executor is None:
-            _executor = ThreadPoolExecutor(
-                max_workers=int(os.getenv("VIDEO_ANALYSIS_WORKERS", "2")), thread_name_prefix="video-analysis")
-        job = Job(session_id, kind, parameters)
-        _busy[session_id] = job
-        _jobs[job.id] = job
-        try:
-            _executor.submit(_run, job)
-        except Exception:
-            del _busy[session_id]
-            del _jobs[job.id]
-            raise
-        return job.snapshot()
+        submitted = job_queue.submit(session_id, kind, parameters)
+        if submitted:
+            return submitted
+        raise QueueUnavailableError("分析佇列暫時無法連線，請稍後重新送出。")
 
 
 def _run(job):
@@ -175,11 +167,11 @@ def recent(limit=100):
     """最近送出的作業，包含 Redis 佇列與網站內建佇列，新的在前。"""
     with _lock:
         _prune_finished()
-        jobs = [{**job.snapshot(), "session_id": job.session_id, "name": job.parameters[0], "created_at": job.created_at,
+        jobs = [{**job.snapshot(), "session_id": job.session_id, "kind": job.kind, "name": job.parameters[0], "created_at": job.created_at,
                  "started_at": job.started_at, "finished_at": job.finished_at} for job in _jobs.values()]
     for job in job_queue.recent(limit):
         times = {key: float(job[key]) if job.get(key) else None for key in ("created_at", "started_at", "finished_at")}
-        jobs.append({**job_queue.snapshot(job), "session_id": job["session_id"],
+        jobs.append({**job_queue.snapshot(job), "session_id": job["session_id"], "kind": job["kind"],
                      "name": json.loads(job["parameters"])[0], **times})
     return sorted(jobs, key=lambda job: job["created_at"] or 0, reverse=True)[:limit]
 
@@ -191,3 +183,13 @@ def status(session_id, kind, job_id):
         if job:
             return job.snapshot() if (job.session_id, job.kind) == (session_id, kind) else None
     return job_queue.status(session_id, kind, job_id)
+
+
+def active_job(session_id):
+    """供新開啟的頁面接續顯示伺服器上已有的作業。"""
+    with _lock:
+        job = _busy.get(session_id)
+        if isinstance(job, Job):
+            return {**job.snapshot(), "kind": job.kind}
+    job = job_queue.active(session_id)
+    return {**job_queue.snapshot(job), "kind": job["kind"]} if job else None

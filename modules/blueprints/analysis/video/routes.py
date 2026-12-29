@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import math
 from pathlib import Path
@@ -13,7 +14,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from modules.blueprints.analysis import analysis_bp
 from modules.blueprints.analysis.emg.importers import emg_channel_sides
 from modules.common import file_sha256
-from modules.services import pg, video_jobs, video_store
+from modules.services import analysis_cache, pg, video_jobs, video_store
 from modules.services.normalized_sessions import channels as session_channels
 from modules.services.normalized_sessions import exists as session_exists
 from modules.services.normalized_sessions import session_pk, source_paths, source_sha256
@@ -226,6 +227,8 @@ def enqueue_job(session_id: str, kind: str, parameters: tuple):
         return jsonify(error=str(exc)), 409
     except video_jobs.QueueFullError as exc:
         return jsonify(error=str(exc)), 429
+    except video_jobs.QueueUnavailableError as exc:
+        return jsonify(error=str(exc)), 503
     status_url = url_for("analysis.analysis_job_status", session_id=session_id, kind=kind, job_id=job["id"])
     return jsonify({**job, "status_url": status_url}), 202
 
@@ -236,6 +239,19 @@ def analysis_job_status(session_id: str, kind: str, job_id: str):
     if job is None:
         return jsonify(error="找不到這次作業，伺服器可能已重新啟動。"), 404
     response = jsonify(job)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@analysis_bp.get("/sessions/<session_id>/analysis-jobs/active")
+def active_analysis_job(session_id: str):
+    if not session_exists(session_id):
+        abort(404)
+    job = video_jobs.active_job(session_id)
+    if job:
+        job["status_url"] = url_for("analysis.analysis_job_status", session_id=session_id,
+                                    kind=job["kind"], job_id=job["id"])
+    response = jsonify(job=job)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -448,7 +464,13 @@ def saved_video_analysis(session_id: str):
     front_revision = result.get("front_skeleton_revision")
     front_path = video_store.get_skeleton_path(session_id, front["slot"], front_revision) if front and front_revision else None
     front_skeleton_url = url_for("analysis.watch_skeleton", session_id=session_id, kind=front["slot"], revision=front_revision) if front_path else None
-    poses = saved_pose_tracks(session_id, slot, result)
+    # 快取純數據；影片 URL 每次依目前檔案路徑產生，不快取影片內容。
+    signature = hashlib.sha256(json.dumps(["video-charts-v1", result.get("analysis_id"),
+        result.get("saved_at"), analysis_cache.video_signature(session_id)], sort_keys=True).encode()).hexdigest()
+    charts = analysis_cache.chart_data(session_id, "video", signature, lambda: {
+        "stability": saved_stability(session_id, result),
+        "poses": saved_pose_tracks(session_id, slot, result), "overlay_rows": _overlay_rows(result)})
+    poses = charts["poses"]
     needs_front_pose = bool(front and front["slot"] not in poses and not result.get("front_pose_checked"))
     needs_front_video = bool(front and (not front_path or result.get("front_skeleton_style") != "white-v1")
                              and not result.get("front_skeleton_error") and front["slot"] in poses)
@@ -456,7 +478,7 @@ def saved_video_analysis(session_id: str):
                             (not skeleton_url or result.get("skeleton_start_s") != 0 or result.get("skeleton_style") != "white-v1"))
     hidden = {"crank", "travel", "analysis_id", "front", "stability", "poses", "front_pose_checked"}
     return jsonify({**{key: value for key, value in result.items() if key not in hidden},
-                    "emg_alignment": alignment, "stability": saved_stability(session_id, result), "side_video": _video_label(session_id, slot),
+                    "emg_alignment": alignment, "stability": charts["stability"], "side_video": _video_label(session_id, slot),
                     "front_video": _video_label(session_id, front["slot"]) if front else None,
                     "skeleton_url": skeleton_url,
                     "front_skeleton_url": front_skeleton_url,
@@ -466,7 +488,7 @@ def saved_video_analysis(session_id: str):
                     "overlay": {"slot": slot, "source_start_s": result.get("source_start_s", 0),
                                 "cycles": result.get("cycles") or [], "crank": result.get("crank"),
                                 "side": result.get("side"),
-                                "rows": _overlay_rows(result),
+                                "rows": charts["overlay_rows"],
                                 "first_cycle_number": result.get("first_cycle_number", 2)},
                     "can_restore_skeleton": bool(result.get("rows") and
                                                  (needs_front_pose or needs_front_video or needs_side_video))})

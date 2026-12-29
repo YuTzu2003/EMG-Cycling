@@ -845,6 +845,14 @@
 
 /* Site-wide action palette: black primary, white secondary, red destructive. */
 :root {
+  --job-queued-bg: #fff3cd;
+  --job-queued-ink: #785b12;
+  --job-running-bg: #def3f0;
+  --job-running-ink: #006d62;
+  --job-done-bg: #dcfce7;
+  --job-done-ink: #166534;
+  --job-error-bg: #fee2e2;
+  --job-error-ink: #b91c1c;
   --action-ink: #18181b;
   --action-paper: #ffffff;
   --action-line: #d9dde2;
@@ -894,4 +902,24 @@ body :is(.btn-danger, .btn-outline-danger):focus-visible {
 body .btn:focus-visible {
   outline: 2px solid var(--action-ink);
   outline-offset: 2px;
+}
+
+body .analysis-job-state[data-job-state] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: .8125rem;
+  font-weight: 650;
+  line-height: 1.4;
+  opacity: 1;
+}
+body .analysis-job-state[data-job-state="queued"] { background: var(--job-queued-bg); color: var(--job-queued-ink); }
+body .analysis-job-state[data-job-state="running"] { background: var(--job-running-bg); color: var(--job-running-ink); }
+body .analysis-job-state[data-job-state="done"] { background: var(--job-done-bg); color: var(--job-done-ink); }
+body .analysis-job-state[data-job-state="error"] { background: var(--job-error-bg); color: var(--job-error-ink); }
+.analysis-job-state .spinner-border { flex: 0 0 auto; width: .85rem; height: .85rem; border-width: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .analysis-job-state .spinner-border { animation: none; }
 }

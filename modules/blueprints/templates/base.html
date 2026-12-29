@@ -16,7 +16,7 @@
   {% if request.endpoint == 'analysis.compare' %}
   <link href="{{ url_for('static', filename='css/compare.css', v='20261226-stability') }}" rel="stylesheet">{% endif
   %}
-  <link href="{{ url_for('static', filename='css/surface-system.css', v='63-global-button-palette') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/surface-system.css', v='64-job-status') }}" rel="stylesheet">
 </head>
 
 <body{% if request.endpoint=='auth.users' %} class="users-page" {% elif request.endpoint=='general.dashboard' %}
@@ -81,7 +81,8 @@
   <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js', v='20261212-shared') }}"></script>
-  <script src="{{ url_for('static', filename='js/video-job-progress.js', v='2') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-job-ui.js', v='3-completed-label') }}"></script>
+  <script src="{{ url_for('static', filename='js/video-job-progress.js', v='3') }}"></script>
   {% if request.blueprint == 'analysis' %}
   <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261229-chart-purple-red') }}"></script>

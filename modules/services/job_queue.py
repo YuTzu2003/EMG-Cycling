@@ -1,7 +1,7 @@
 """Redis 工作佇列：網站送出作業，由另外執行的 worker.py 逐件處理。
 
 作業狀態、進度與 worker 心跳都放在 Redis，網站重新啟動後仍可繼續查詢。
-Redis 或 worker 沒有啟動時 available() 為 False，video_jobs 會改用網站內建的佇列。
+worker 沒有啟動時作業保留待處理；Redis 無法連線時拒絕新作業，避免重啟遺失。
 """
 from __future__ import annotations
 
@@ -25,24 +25,38 @@ HISTORY = PREFIX + "history"    # 作業編號 → 送出時間，供系統狀�
 ALIVE_SECONDS = 30
 KEEP_SECONDS = 7 * 86400       # 已結束的作業保留多久
 RETRY_SECONDS = 10
-MAX_ATTEMPTS = 2
 KNOWN_SECONDS = 900             # Redis 連不上時，仍視為處理中的最長時間
-WORKER_STOPPED = "背景分析程式已停止，請重新送出分析。"
 
 # 只有狀態符合預期時才更新，避免網站與 worker 同時改到同一件作業。
 _CHANGE_STATE = """
 if redis.call('HGET', KEYS[1], 'state') ~= ARGV[1] then return 0 end
-redis.call('HSET', KEYS[1], unpack(ARGV, 2))
+if ARGV[2] ~= '' and redis.call('HGET', KEYS[1], 'worker') ~= ARGV[2] then return 0 end
+redis.call('HSET', KEYS[1], unpack(ARGV, 3))
 return 1
 """
 
 # 結果與解除占用一次完成；中途斷線時不會只做一半，讓測試一直被占用。
 _FINISH = """
 if redis.call('HGET', KEYS[1], 'state') ~= ARGV[1] then return 0 end
-redis.call('HSET', KEYS[1], unpack(ARGV, 5))
+if ARGV[5] ~= '' and redis.call('HGET', KEYS[1], 'worker') ~= ARGV[5] then return 0 end
+redis.call('HSET', KEYS[1], unpack(ARGV, 6))
 redis.call('EXPIRE', KEYS[1], ARGV[4])
 redis.call('LREM', KEYS[2], 0, ARGV[2])
 if redis.call('HGET', KEYS[3], ARGV[3]) == ARGV[2] then redis.call('HDEL', KEYS[3], ARGV[3]) end
+return 1
+"""
+
+_RECOVER = """
+if redis.call('HGET', KEYS[3], ARGV[2]) ~= ARGV[1] then return 0 end
+local state = redis.call('HGET', KEYS[1], 'state')
+if state == 'running' then
+    local owner = redis.call('HGET', KEYS[1], 'worker') or ''
+    local last = redis.call('ZSCORE', KEYS[4], owner)
+    if last and tonumber(last) > tonumber(ARGV[3]) then return 0 end
+    redis.call('HSET', KEYS[1], 'state', 'queued', 'stage', 'queued',
+        'progress', 0, 'worker', '', 'error', '', 'started_at', '')
+elseif state ~= 'queued' then return 0 end
+if not redis.call('LPOS', KEYS[2], ARGV[1]) then redis.call('LPUSH', KEYS[2], ARGV[1]) end
 return 1
 """
 
@@ -82,42 +96,40 @@ def _guard(action, fallback):
         return action(connect())
     except redis.RedisError as exc:
         _down_until = time.monotonic() + RETRY_SECONDS
-        logger.warning("Redis 無法使用，改用網站內建佇列：%s", exc)
+        logger.warning("Redis 無法使用，暫時無法存取分析佇列：%s", exc)
         return fallback
 
 
-def _change(client, job_id: str, expected: str, **fields) -> bool:
+def _change(client, job_id: str, expected: str, _worker: str = "", **fields) -> bool:
     values = [str(item) for pair in fields.items() for item in pair]
-    return bool(client.eval(_CHANGE_STATE, 1, _job_key(job_id), expected, *values))
+    return bool(client.eval(_CHANGE_STATE, 1, _job_key(job_id), expected, _worker, *values))
 
 
 def _worker_alive(client) -> bool:
     return client.zcount(WORKERS, time.time() - ALIVE_SECONDS, "+inf") > 0
 
 
-def _finish(client, job: dict, expected: str, error: str | None) -> bool:
+def _finish(client, job: dict, expected: str, error: str | None, worker: str = "") -> bool:
     """結束作業並解除這筆測試的占用；結果保留七天供網頁查詢。"""
     fields = ["state", "error" if error else "done", "error", error or "", "finished_at", time.time()]
     if not error:
         fields += ["progress", "100"]
     return bool(client.eval(_FINISH, 3, _job_key(job["id"]), QUEUE, ACTIVE,
-                            expected, job["id"], job["session_id"], KEEP_SECONDS, *fields))
+                            expected, job["id"], job["session_id"], KEEP_SECONDS, worker, *fields))
 
 
 def _read(client, job_id: str) -> dict | None:
-    """讀取作業；worker 已停止時，把沒有做完的作業標示為失敗，讓使用者可以重新送出。"""
+    """查詢不修改作業；中斷的作業交由 worker 恢復，避免瀏覽頁面使作業失敗。"""
     job = client.hgetall(_job_key(job_id))
     if not job:
         return None
-    if job["state"] in {"queued", "running"} and not _worker_alive(client):
-        _finish(client, job, job["state"], WORKER_STOPPED)
-        job = client.hgetall(_job_key(job_id))
     return job or None
 
 
 def snapshot(job: dict) -> dict:
     return {"id": job["id"], "state": job["state"], "stage": job["stage"],
-            "progress": int(job["progress"]), "error": job["error"] or None}
+            "progress": int(job["progress"]), "error": job["error"] or None,
+            "executor": "worker", "worker_accepted": bool(job.get("worker"))}
 
 
 # ── 網站端 ────────────────────────────────────────────────────
@@ -159,7 +171,7 @@ def active_count() -> int:
 
 
 def submit(session_id: str, kind: str, parameters: tuple) -> dict | None:
-    """送出作業；Redis 剛好斷線時回傳 None，由呼叫端改用內建佇列。"""
+    """持久儲存作業；worker 尚未啟動也可排隊，Redis 斷線時回傳 None。"""
     job = {"id": uuid4().hex, "session_id": session_id, "kind": kind, "parameters": json.dumps(parameters),
            "state": "queued", "stage": "queued", "progress": 0, "error": "", "worker": "", "attempts": 0,
            "created_at": time.time()}
@@ -228,23 +240,11 @@ def leave(worker_id: str) -> None:
 
 
 def recover() -> None:
-    """接回已停止的 worker 留下的作業；同一件作業重複中斷時不再重試。"""
+    """原子接回已停止的 worker 作業；服務中斷不算分析錯誤。"""
     client = connect()
-    waiting = set(client.lrange(QUEUE, 0, -1))
-    for job_id in client.hvals(ACTIVE):
-        job = client.hgetall(_job_key(job_id))
-        if not job:
-            continue
-        if job["state"] == "queued" and job_id not in waiting:
-            client.lpush(QUEUE, job_id)
-        elif job["state"] == "running":
-            last = client.zscore(WORKERS, job["worker"])
-            if last is not None and time.time() - last < ALIVE_SECONDS:
-                continue
-            if int(job["attempts"]) >= MAX_ATTEMPTS:
-                _finish(client, job, "running", "分析過程多次中斷，請查看 worker 紀錄。")
-            elif _change(client, job_id, "running", state="queued", stage="queued", progress=0):
-                client.lpush(QUEUE, job_id)
+    for session_id, job_id in client.hgetall(ACTIVE).items():
+        client.eval(_RECOVER, 4, _job_key(job_id), QUEUE, ACTIVE, WORKERS,
+                    job_id, session_id, time.time() - ALIVE_SECONDS)
 
 
 def take(worker_id: str, timeout: int = 5) -> dict | None:
@@ -260,13 +260,13 @@ def take(worker_id: str, timeout: int = 5) -> dict | None:
     if not job or not _change(client, job["id"], "queued", state="running", worker=worker_id,
                               attempts=int(job["attempts"]) + 1, started_at=time.time()):
         return None
-    return {**job, "parameters": json.loads(job["parameters"])}
+    return {**job, "worker": worker_id, "parameters": json.loads(job["parameters"])}
 
 
 def report_progress(job: dict, stage: str, progress: int) -> None:
     """更新進度；連線短暫中斷不影響正在執行的分析。"""
     try:
-        _change(connect(), job["id"], "running", stage=stage, progress=progress)
+        _change(connect(), job["id"], "running", _worker=job["worker"], stage=stage, progress=progress)
     except redis.RedisError as exc:
         logger.warning("無法更新作業進度：%s", exc)
 
@@ -275,7 +275,7 @@ def complete(job: dict, error: str | None) -> None:
     """記錄結果；Redis 斷線時持續重試到成功，否則這筆測試會一直被視為處理中。"""
     while True:
         try:
-            _finish(connect(), job, "running", error)
+            _finish(connect(), job, "running", error, worker=job["worker"])
             return
         except redis.RedisError as exc:
             logger.warning("無法記錄作業結果，稍後重試：%s", exc)

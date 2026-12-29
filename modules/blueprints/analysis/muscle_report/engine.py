@@ -14,7 +14,7 @@ from scipy.signal import savgol_filter
 
 from modules.blueprints.analysis.emg.features import MV_PER_VOLT
 from modules.blueprints.analysis.emg.timebase import emg_timebase
-from modules.services import normalized_sessions, video_store
+from modules.services import analysis_cache, normalized_sessions, video_store
 from modules.services.analysis_cache import session_directory
 
 logger = logging.getLogger(__name__)
@@ -85,7 +85,10 @@ def load(session_id: str) -> dict | None:
     """目前仍有效的報告；來源檔案、影片分析或分析版本改變後回傳 None。"""
     try:
         saved = json.loads((_directory(session_id) / "report.json").read_text(encoding="utf-8"))
-        return saved if saved["signature"] == _clean(signature(session_id)) else None
+        if saved["signature"] != _clean(signature(session_id)):
+            return None
+        version = json.dumps(["muscle-charts-v1", saved["signature"], saved.get("saved_at")], sort_keys=True)
+        return analysis_cache.chart_data(session_id, "muscle-report", version, lambda: saved)
     except (OSError, ValueError, KeyError):
         return None
 

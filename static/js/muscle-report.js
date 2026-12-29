@@ -1,5 +1,9 @@
 // 肌群報告：重新計算並顯示進度，繪製與正常值比較的圖表。
 (() => {
+  document.querySelectorAll('.score-cell[data-score]').forEach(cell => {
+    const score = Number(cell.dataset.score);
+    if (Number.isFinite(score)) cell.style.setProperty('--score', `${Math.min(100, Math.max(0, score))}%`);
+  });
   const form = document.querySelector('.muscle-report-form');
   if (form) setUpJob(form);
   const data = document.getElementById('muscle-report-data');

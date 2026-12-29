@@ -1,6 +1,6 @@
 """背景分析程式：從 Redis 佇列取出影片分析與肌群報告，一次處理一件。
 
-執行方式：python worker.py（按 Ctrl+C 停止）。停止後網站會自動改用內建佇列。
+執行方式：python worker.py（按 Ctrl+C 停止）。重啟後接回佇列中未完成的作業。
 """
 import logging
 import os

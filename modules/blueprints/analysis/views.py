@@ -29,7 +29,6 @@ from modules.blueprints.analysis.muscle_report.routes import VIEWS as MUSCLE_REP
 from modules.blueprints.analysis.pdf_report import build_session_pdf
 from modules.blueprints.analysis.pedal.analysis import analyze_pedal_records, summarize_pedal_records
 from modules.blueprints.analysis.video import playback
-from modules.blueprints.analysis.video.routes import refresh_stale_reports
 from modules.blueprints.analysis.video.stability_compare import compare_stability
 from modules.common import EMG_TIME_SCALE_SQL, duration_label, emg_time_scale, finite, format_local_time
 from modules.services import analysis_cache, normalized_sessions, patients, pg, video_jobs, video_store
@@ -63,7 +62,9 @@ def _get_session(session_id: str):
 
 @lru_cache(maxsize=48)
 def _get_analysis(session_id: str):
-    return analyze(_get_session(session_id)[1])
+    document = _get_session(session_id)[1]
+    return analysis_cache.chart_data(session_id, "session-summary",
+                                    _cache_signature("session-summary-v1", document), lambda: analyze(document))
 
 
 @lru_cache(maxsize=48)
@@ -215,7 +216,7 @@ def _compute_waveforms(session_id: str, slots: list[str], target_bins: int = 180
 
 def _cache_signature(*parts) -> str:
     """快取鍵含原始檔雜湊與肌肉對應設定的修改時間，任一改變就重新計算。"""
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def _add_waveforms(session_id: str, envelopes: list[dict]) -> None:
@@ -281,7 +282,12 @@ def _channel_overview(document: dict, result: dict) -> tuple[dict, dict]:
     return names, info
 
 
-def _pedal_analysis(document: dict, ftp_w: int) -> tuple[dict | None, dict | None]:
+def _pedal_analysis(document: dict, ftp_w: int, session_id: str | None = None) -> tuple[dict | None, dict | None]:
+    if session_id:
+        cached = analysis_cache.chart_data(
+            session_id, "pedal", _cache_signature("pedal-v1", document["pedal"], ftp_w),
+            lambda: dict(zip(("summary", "performance"), _pedal_analysis(document, ftp_w))))
+        return cached["summary"], cached["performance"]
     if not document["pedal"]:
         return None, None
     summary = summarize_pedal_records(document["pedal"])
@@ -313,7 +319,7 @@ def _cycle_report(session_id: str) -> tuple[dict | None, bool, bool]:
     """回傳影片週期報告、是否已有影片、是否正在更新；EMG 檔更換後舊報告視為失效。"""
     if not any(video_store.has_video(session_id, slot) for slot in video_store.SLOTS):
         return None, False, False
-    updating = refresh_stale_reports(session_id)
+    updating = False
     report = video_store.load_cycle_report(session_id)
     if report and report.get("emg_sha256") != normalized_sessions.source_sha256(session_id, "emg"):
         report = None
@@ -381,8 +387,12 @@ def session_detail(session_id: str):
     result = _get_analysis(session_id)
     files = _get_files(session_id)
     has_emg_file = any(item["kind"] == "emg" for item in files)
-    summary, performance = _pedal_analysis(document, ftp_w)
-    bars, envelopes = ([], []) if baseline_test else _emg_ride_charts(document, result)
+    summary, performance = _pedal_analysis(document, ftp_w, session_id)
+    ride_charts = analysis_cache.chart_data(
+        session_id, "emg-overview", _cache_signature("emg-overview-v1", document["emg"],
+            document["channels"], result["emg"], baseline_test, MAPPING_FILE.stat().st_mtime_ns),
+        lambda: dict(zip(("bars", "envelopes"), ([], []) if baseline_test else _emg_ride_charts(document, result))))
+    bars, envelopes = ride_charts["bars"], ride_charts["envelopes"]
 
     features, feature_error = {}, None
     if view == "emg" and emg_section == "overview" and has_emg_file and envelopes:
@@ -400,17 +410,20 @@ def session_detail(session_id: str):
         report, has_video, updating = _cycle_report(session_id)
         if not report:
             angle_error = _missing_report_reason(section, has_video, updating)
-        elif section != "cycle":
-            # 逐圈曲線只有「每圈肌肉變化」用得到，其他頁籤不送出以縮小頁面。
-            report = {**report, "cycles": [{key: value for key, value in row.items()
-                                            if key not in {"trace_deg", "trace_pct"}}
-                                           for row in report.get("cycles") or []]}
+        else:
+            # 不同圖表沿用已完成的週期結果；不會在開頁時啟動影片分析。
+            source_report = report
+            report = analysis_cache.chart_data(session_id, "cycle",
+                _cache_signature("cycle-charts-v1", section, analysis_cache.video_signature(session_id)),
+                lambda: source_report if section == "cycle" else {
+                    **source_report, "cycles": [{key: value for key, value in row.items()
+                        if key not in {"trace_deg", "trace_pct"}} for row in source_report.get("cycles") or []]})
 
     videos = video_store.present(session_id)
-    muscle, muscle_labels, analyzed = None, {}, True
+    muscle, muscle_labels = None, {}
+    analyzed = video_store.latest_video_analysis(session_id) is not None
     if view == "files" or view == "combined" and section in {"report", "polar"}:
         muscle = muscle_report.load(session_id)
-        analyzed = video_store.latest_video_analysis(session_id) is not None
         if muscle:
             muscle_labels = _channel_labels([row["name"] for row in muscle["quality"]["channels"]], document["channels"])
     names, baseline_info = _channel_overview(document, result)
@@ -421,7 +434,9 @@ def session_detail(session_id: str):
         selected_view=view, emg_section=emg_section, angle_sections=ANGLE_SECTIONS, angle_section=section,
         ftp_w=ftp_w, angle_query=angle_query,
         angle_query_suffix=f"&{urlencode(angle_query)}" if angle_query else "",
-        chart_payload={"emg_bars": bars, "emg_envelopes": envelopes, **_pedal_charts(summary, performance)},
+        chart_payload=analysis_cache.chart_data(session_id, "overview",
+            _cache_signature("overview-v1", bars, envelopes, summary, performance),
+            lambda: {"emg_bars": bars, "emg_envelopes": envelopes, **_pedal_charts(summary, performance)}),
         pedal_summary=summary, pedal_performance=performance,
         pedal_sample_count=len(document["pedal"]), trainer_sample_count=len(document["trainer"]),
         patient_gender=document["subject"]["gender"],
@@ -461,7 +476,9 @@ def playback_data(session_id: str):
         duration_s=curves["duration_s"], step_s=curves["step_s"], videos=videos,
         channels=[{"name": name, "label": labels[name], "side": {"R": "right", "L": "left"}.get(sides.get(name)), **curve}
                   for name, curve in curves["channels"].items()],
-        pedal=playback.pedal_curves(document["pedal"], curves["first_sample_s"]))
+        pedal=analysis_cache.chart_data(session_id, "pedal-playback",
+            _cache_signature("pedal-playback-v1", document["pedal"], curves["first_sample_s"]),
+            lambda: playback.pedal_curves(document["pedal"], curves["first_sample_s"])))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -517,7 +534,7 @@ def download_web_pdf(session_id: str):
 def download_pdf_report(session_id: str):
     """伺服器直接繪製的 PDF；「匯出 PDF」連結在 JavaScript 未載入時仍可使用。"""
     record, document = _require_session(session_id)
-    summary, performance = _pedal_analysis(document, ftp_w=200)
+    summary, performance = _pedal_analysis(document, ftp_w=200, session_id=session_id)
     report, has_video, _updating = _cycle_report(session_id)
     error = None if report else (
         "需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能在報告中加入影片週期分析。" if has_video else
@@ -660,12 +677,20 @@ def compare():
         elif first[0]["session_id"] == second[0]["session_id"]:
             flash("請選擇兩筆不同測試。", "danger")
         else:
-            result = compare_sessions(first[1], second[1])
-            window_rows = _window_comparison(first[1], second[1], early_s, late_s)
-            charts = Markup(comparison_charts(first[1], second[1], result))
-            stability = compare_stability(*(
-                (record["session_id"], normalized_sessions.is_baseline_test(record["test_item"], len(document["baselines"])))
-                for record, document in (first, second)))
+            def compute_comparison():
+                compared = compare_sessions(first[1], second[1])
+                return {"result": compared, "window_rows": _window_comparison(first[1], second[1], early_s, late_s),
+                        "charts": comparison_charts(first[1], second[1], compared),
+                        "stability": compare_stability(*(
+                            (record["session_id"], normalized_sessions.is_baseline_test(record["test_item"], len(document["baselines"])))
+                            for record, document in (first, second)))}
+            compared = analysis_cache.chart_data(first[0]["session_id"], "comparison",
+                _cache_signature("comparison-v1", first, second, early_s, late_s,
+                    MAPPING_FILE.stat().st_mtime_ns,
+                    *(analysis_cache.video_signature(item[0]["session_id"]) for item in (first, second))),
+                compute_comparison)
+            result, window_rows = compared["result"], compared["window_rows"]
+            charts, stability = Markup(compared["charts"]), compared["stability"]
     medians = [{"label": row["label"], "first": row["first"]["median_mv"], "second": row["second"]["median_mv"]}
                for row in (result or {}).get("channels", [])]
     choices = normalized_sessions.list_sessions(patient_id) if patient_id else []

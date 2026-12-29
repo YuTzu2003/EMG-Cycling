@@ -53,13 +53,13 @@
       {% for row in sessions %}
       {% set day = (row.started_at or '')[:10] %}
       {% set video_status = row.video_status|default('baseline' if row.baseline_test else 'pending', true) %}
-      <article class="session-list-card session-table-row">
+      <article class="session-list-card session-table-row" data-analysis-state="{{ video_status }}" data-analysis-job='{{ row.analysis_job|tojson }}'>
         <div class="session-list-card-main">
           <div class="session-list-card-heading"><a class="session-person-link" href="{{ url_for('analysis.session_detail', session_id=row.session_id, view='files' if row.baseline_test else 'combined') }}">{{ row.name or '未命名受測者' }}</a>{% if row.data_status %}<div class="session-data-status" aria-label="缺少或異常的資料">{% for label, state in row.data_status if state in ('缺少', '轉檔失敗') %}<span class="is-missing">{% if state == '缺少' %}缺少{{ label }}{% else %}{{ label }}：{{ state }}{% endif %}</span>{% endfor %}</div>{% endif %}</div>
           <div class="session-list-card-meta"><span>病歷號：{{ row.patient_id }}</span><span>測試項目：{{ row.test_item or '未記錄' }}</span><span>收集時間：{{ day|replace('-', '/') if day else '未記錄' }}{% if row.started_at and row.started_at|length >= 19 %} {{ row.started_at[11:16] }}{% endif %}</span><span>時長：{{ row.duration_label }}</span><span class="session-analysis-badge is-{{ video_status }}">狀態：{{ {'baseline': '不需分析', 'processing': '分析中', 'error': '分析錯誤', 'done': '分析完成', 'pending': '未分析'}.get(video_status, '未分析') }}</span></div>
           {% if not row.baseline_test and row.source == 'qt' and row.emg_count == 0 %}<small class="session-table-note">尚無 EMG 時間序列或基準值資料</small>{% endif %}
         </div>
-        <div class="session-list-card-side"><small title="測試 ID：{{ row.session_id }}">{{ row.test_id_suffix or '—' }}</small><div class="session-table-actions">{% if not row.baseline_test %}<button class="btn btn-dark session-start-analysis" type="button" data-url="{{ url_for('analysis.analyze_videos', session_id=row.session_id) }}" data-csrf="{{ csrf_token }}" data-side-state="{{ row.side_video_state|default('missing') }}" {{ 'disabled' if video_status == 'processing' else '' }}>{{ '分析中' if video_status == 'processing' else '開始分析' }}</button>{% endif %}<button class="btn btn-outline-dark" type="button" data-bs-toggle="modal"
+<div class="session-list-card-side"><small title="測試 ID：{{ row.session_id }}">{{ row.test_id_suffix or '—' }}</small><div class="session-table-actions">{% if not row.baseline_test and row.has_video %}<button class="btn btn-dark session-start-analysis" type="button" data-url="{{ url_for('analysis.analyze_videos', session_id=row.session_id) }}" data-csrf="{{ csrf_token }}" data-side-state="{{ row.side_video_state|default('missing') }}" {{ 'disabled' if video_status == 'processing' else '' }}>{{ '分析中' if video_status == 'processing' else ('重新分析' if video_status == 'done' else '開始影片分析') }}</button>{% endif %}<button class="btn btn-outline-dark" type="button" data-bs-toggle="modal"
             data-bs-target="#edit-session-modal"
             data-upload-url="{{ url_for('analysis.upload_session_data', session_id=row.session_id) }}"
             data-analysis-url="{{ url_for('analysis.analyze_videos', session_id=row.session_id) if not row.baseline_test else '' }}"
@@ -181,6 +181,7 @@
     const button = document.getElementById('edit-analyze-button');
     button.dataset.url = trigger?.dataset.analysisUrl || '';
     button.dataset.sideState = trigger?.dataset.sideState || 'missing';
+    button.textContent = trigger?.closest('.session-list-card')?.dataset.analysisState === 'done' ? '重新分析' : '開始影片分析';
     button.hidden = !button.dataset.url;
     button.disabled = false;
     form.querySelector('.session-edit-feedback').textContent = '';
@@ -204,7 +205,9 @@
       const response = await fetch(button.dataset.url, { method: 'POST', body: new URLSearchParams({ csrf: form.elements.csrf.value }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || '無法開始分析，請確認影片已上傳完成。');
-      feedback.textContent = '已送出影片分析，正在背景處理。';
+      AnalysisJobUI.render(feedback, result);
+      const listButton = [...document.querySelectorAll('.session-start-analysis')].find(item => item.dataset.url === button.dataset.url);
+      AnalysisJobUI.follow(listButton, result, feedback);
     } catch (error) { feedback.textContent = error.message; button.disabled = false; }
   });
   document.querySelector('.session-record-list')?.addEventListener('click', event => {
@@ -225,9 +228,7 @@
       const response = await fetch(button.dataset.url, { method: 'POST', body: new URLSearchParams({ csrf: button.dataset.csrf }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || '無法開始分析，請確認影片已上傳完成。');
-      button.textContent = '分析中';
-      const badge = button.closest('.session-list-card')?.querySelector('.session-analysis-badge');
-      if (badge) { badge.className = 'session-analysis-badge is-processing'; badge.textContent = '狀態：分析中'; }
+      AnalysisJobUI.follow(button, result);
     } catch (error) {
       button.disabled = false;
       App.notify(error.message, 'warning');

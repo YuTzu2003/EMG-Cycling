@@ -5,7 +5,7 @@
 {# 分數以底色深淺表示大小：藍色高於正常、橘色低於正常。 #}
 {% macro score(value) %}
 {% if value is number %}<td class="score-cell {{ 'is-high' if value > 0 else 'is-low' }}"
-  style="--score:{{ (value|abs * 4.5)|round|int }}%">{{ '0.0' if value|abs < 0.05 else '%+.1f'|format(value) }}</td>{% else %}<td>—</td>{% endif %}
+  data-score="{{ (value|abs * 4.5)|round|int }}">{{ '0.0' if value|abs < 0.05 else '%+.1f'|format(value) }}</td>{% else %}<td>—</td>{% endif %}
 {% endmacro %}
 
 <section class="tab-pane analysis-pane is-active" id="report-tab">

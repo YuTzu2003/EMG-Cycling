@@ -2,6 +2,7 @@
 document.querySelectorAll('.video-analysis-area').forEach(panel => {
   const url = panel.dataset.analysisUrl;
   const button = document.querySelector('.analysis-action-buttons .video-joint-run');
+  if (!button) return;
   const status = panel.querySelector('.video-joint-status');
   const summaryTarget = panel.querySelector('.video-summary-cards');
   const postureTarget = panel.querySelector('.video-posture-content');
@@ -9,7 +10,7 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
   const progress = panel.querySelector('.video-analysis-progress');
   const progressLabel = panel.querySelector('.video-analysis-stage');
   const jobMessages = {
-    queued: '正在排隊，輪到這筆測試時會自動開始。',
+    queued: '待處理',
     pose: '正在辨識影片中的姿勢…',
     render: '正在產生骨架影片…',
     transcode: '正在轉換影片格式…',
@@ -36,15 +37,27 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
 
   async function jobResponse(url, options) {
     const response = await fetch(url, { cache: 'no-store', ...options });
-    if (response.redirected || response.status === 401) throw new Error('登入已過期，請重新登入。');
+    if (response.redirected || response.status === 401) throw Object.assign(new Error('登入已過期，請重新登入。'), { status: 401 });
     const payload = await response.json().catch(() => null);
-    if (!response.ok || !payload) throw new Error(payload?.error || `無法讀取影片作業（${response.status}）。`);
+    if (!response.ok || !payload) throw Object.assign(new Error(payload?.error || `無法讀取影片作業（${response.status}）。`), { status: response.status });
     return payload;
+  }
+
+  async function readJobWithRetry(target) {
+    while (true) {
+      try { return await jobResponse(target); }
+      catch (error) {
+        if ([401, 403, 404].includes(error.status)) throw error;
+        progressLabel.textContent = '連線暫時中斷，正在重新連線；作業進度恢復後會自動更新。';
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+    }
   }
 
   // 每 1.5 秒查詢作業進度；作業記在 sessionStorage，重新整理後可接續等待。
   async function waitForJob(job) {
     while (job.state !== 'done' && job.state !== 'error') {
+      AnalysisJobUI.render(status, job);
       const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
       const message = `${jobMessages[job.stage] || jobMessages.queued} 預估 ${percent}%`;
       progress.querySelector('progress').value = percent;
@@ -52,7 +65,7 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
       rememberJob(job);
       window.dispatchEvent(new Event('video-job-update'));
       await new Promise(resolve => setTimeout(resolve, 1500));
-      job = { ...job, ...await jobResponse(job.status_url) };
+      job = { ...job, ...await readJobWithRetry(job.status_url) };
     }
     rememberJob(null);
     window.dispatchEvent(new Event('video-job-update'));
@@ -61,15 +74,15 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
 
   async function runJob(submit) {
     button.disabled = true;
-    status.textContent = '分析中';
+    AnalysisJobUI.render(status, { state: 'queued', progress: 0 });
     progress.hidden = false;
     progressLabel.textContent = '正在送出影片作業…';
     try {
       await waitForJob(await submit());
       showResult(await jobResponse(url), true);
-      status.textContent = '';
+      AnalysisJobUI.render(status, { state: 'done', progress: 100 });
     } catch (error) {
-      status.textContent = error.message;
+      AnalysisJobUI.render(status, { state: 'error', error: error.message });
     } finally {
       progress.hidden = true;
       button.disabled = false;
@@ -173,6 +186,7 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
     analysis = result;
     button.setAttribute('aria-label', '重新分析');
     button.title = '重新分析';
+    button.querySelector('span').textContent = '重新分析';
     posturePlaceholder.hidden = true;
     postureTarget.hidden = false;
     window.VideoSync?.show(result, reanalyzed);
@@ -240,8 +254,8 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
   const submit = fields => jobResponse(url, { method: 'POST',
     body: new URLSearchParams({ csrf: panel.dataset.csrf, ...fields }) });
 
-  // 載入上次分析；骨架影片遺失但資料完整時自動重新產生。
-  async function loadSaved({ restore = true } = {}) {
+  // 開啟頁面只讀取已儲存結果；分析必須由使用者按鈕啟動。
+  async function loadSaved() {
     status.textContent = '正在載入上次分析…';
     try {
       const response = await fetch(url, { cache: 'no-store' });
@@ -249,7 +263,6 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
       if (!response.ok) throw new Error(`載入上次分析失敗（${response.status}）`);
       showResult(await response.json());
       status.textContent = '';
-      if (restore && analysis.can_restore_skeleton) await runJob(() => submit({ restore: '1' }));
     } catch (error) {
       status.textContent = error.message || '載入上次分析失敗';
     }
@@ -261,20 +274,25 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
     const point = [event.clientX - box.left, event.clientY - box.top];
     if (chart?.containPixel('grid', point)) window.VideoSync?.seek(chart.convertFromPixel({ xAxisIndex: 0 }, point[0]), true);
   }));
-  window.addEventListener('video-alignment-saved', () => loadSaved({ restore: false }));
+  window.addEventListener('video-alignment-saved', () => loadSaved());
   button.addEventListener('click', () => runJob(() => submit({})));
 
   (async () => {
+    button.disabled = true;
     let pending;
     try { pending = JSON.parse(sessionStorage.getItem(jobStorageKey)); } catch {  }
-    await loadSaved({ restore: !pending?.status_url });
-    if (pending?.status_url) await runJob(async () => {
-      try {
-        return { ...pending, ...await jobResponse(pending.status_url) };
-      } catch (error) {
-        rememberJob(null);
-        throw error;
+    await loadSaved();
+    try {
+      const server = await readJobWithRetry(panel.dataset.jobUrl);
+      pending = server.job || pending;
+      if (pending?.status_url) {
+        const current = { ...pending, ...await readJobWithRetry(pending.status_url) };
+        if (['queued', 'running'].includes(current.state)) await runJob(() => current);
+        else rememberJob(null);
       }
-    });
+    } catch (error) {
+      status.textContent = error.message;
+      if (error.status === 404) rememberJob(null);
+    } finally { button.disabled = false; }
   })();
 });

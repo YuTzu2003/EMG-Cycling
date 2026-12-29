@@ -18,6 +18,15 @@ def _form_values() -> dict[str, str]:
     return {key: request.form.get(key, "") for key in ("name", "gender", "notes", "height_cm", "weight_kg")}
 
 
+def _job_overrides_saved(job, saved) -> bool:
+    """執行中作業優先於階段性結果；已結束作業則比對結束時間。"""
+    if not job:
+        return False
+    if job["state"] in {"queued", "running"} or not saved:
+        return True
+    return (job.get("finished_at") or job.get("created_at") or 0) >= (saved[1].get("saved_at") or 0)
+
+
 @patient_bp.route("/patients", methods=["GET", "POST"])
 def patients():
     if request.method == "POST":
@@ -82,19 +91,24 @@ def sessions():
                                                  for field in ("name", "patient_id", "session_id", "started_at"))]
     latest_jobs = {}
     for job in video_jobs.recent(1000):
-        if job.get("name") == "pose":
-            latest_jobs.setdefault(job["session_id"], job)
+        latest_jobs.setdefault(job["session_id"], job)
     for row in records:
         row["duration_label"] = duration_label(row.get("duration_seconds"))
         row["baseline_test"] = is_baseline_test(row["test_item"], row["baseline_count"])
         saved = video_store.latest_video_analysis(row["session_id"]) if not row["baseline_test"] else None
         job = latest_jobs.get(row["session_id"])
-        recent_job = job and (not saved or (job.get("created_at") or 0) > (saved[1].get("saved_at") or 0))
+        recent_job = _job_overrides_saved(job, saved)
+        videos = video_store.present(row["session_id"])
+        row["has_video"] = bool(videos)
+        row["analysis_job"] = ({**job, "status_url": url_for(
+            "analysis.analysis_job_status", session_id=row["session_id"], kind=job["kind"], job_id=job["id"])}
+            if recent_job and job["state"] in {"queued", "running"} and videos else None)
+        data_ready = any(row.get(key) for key in ("emg_count", "pedal_count", "trainer_count"))
         row["video_status"] = ("baseline" if row["baseline_test"] else
+                               ("done" if data_ready else "pending") if not videos else
                                "processing" if recent_job and job["state"] in {"queued", "running"} else
                                "error" if recent_job and job["state"] == "error" else
                                "done" if saved else "pending")
-        videos = video_store.present(row["session_id"])
         row["video_slots"] = video_store.view_slots(row["session_id"], videos)
         files = {item["kind"]: item["filename"] for item in list_files(row["session_id"])}
         row["existing_uploads"] = {}
