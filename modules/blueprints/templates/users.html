@@ -103,7 +103,42 @@
                   class="btn btn-danger" type="submit">撤銷金鑰</button></form>{% endif %}
             </div>
           </section>
-          <section class="user-activity"
+          {% set devices = mobile_devices.get(item.username, []) %}
+          <section class="user-access-card" aria-label="手機裝置與 API 使用紀錄">
+            <div class="user-access-tabs" role="tablist" aria-label="帳號存取資訊">
+              <button class="user-access-tab is-active" type="button" role="tab" aria-selected="true"
+                aria-controls="user-devices-{{ loop.index }}" data-user-section-tab="devices">
+                <i class="bi bi-phone" aria-hidden="true"></i>已登入裝置
+                <span class="user-access-count">{{ devices|length }} / {{ mobile_device_limit }}</span>
+              </button>
+              <button class="user-access-tab" type="button" role="tab" aria-selected="false"
+                aria-controls="user-api-activity-{{ loop.index }}" data-user-section-tab="activity">
+                <i class="bi bi-clock-history" aria-hidden="true"></i>API 使用紀錄
+              </button>
+            </div>
+            <div class="user-access-panel" id="user-devices-{{ loop.index }}" role="tabpanel"
+              data-user-section-panel="devices">
+            {% if devices %}
+            <dl>
+              {% for device in devices %}
+              <div>
+                <dt>{{ device.device_name }}</dt>
+                <dd><span title="登入時間 {{ device.created_at|datetime_tw }}">最後使用 {{ device.last_active_at|datetime_tw }}</span>
+                  <form method="post" class="d-inline"
+                    action="{{ url_for('auth.revoke_mobile_device', username=item.username, device_id=device.id) }}"
+                    data-confirm-message="確定登出 {{ item.username }} 在「{{ device.device_name }}」上的 App？" data-confirm-title="確認登出手機"
+                    data-confirm-button="登出"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button
+                      class="btn btn-outline-danger btn-sm" type="submit">登出</button></form>
+                </dd>
+              </div>
+              {% endfor %}
+            </dl>
+            {% else %}
+            <p class="mb-0 text-body-secondary">目前沒有手機登入。</p>
+            {% endif %}
+            </div>
+          <section class="user-activity user-access-panel" id="user-api-activity-{{ loop.index }}"
+            role="tabpanel" data-user-section-panel="activity" hidden
             data-activity-url="{{ url_for('auth.user_api_activity', username=item.username) }}">
             <div class="user-activity-head">
               <div>
@@ -114,6 +149,7 @@
                   data-activity-query autocomplete="off"></label>
             </div>
             <div class="user-activity-list" data-activity-list role="status">載入紀錄中…</div>
+          </section>
           </section>
         </div>
       </article>
@@ -173,4 +209,4 @@
 </template>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/users.js', v='20261212-shared') }}" defer></script>{% endblock %}
+<script src="{{ url_for('static', filename='js/users.js', v='20261230-access-tabs') }}" defer></script>{% endblock %}
