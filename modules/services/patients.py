@@ -1,4 +1,3 @@
-"""受測者資料：查詢、新增、修改，以及連同所有測試與檔案的永久刪除。"""
 from __future__ import annotations
 
 import shutil

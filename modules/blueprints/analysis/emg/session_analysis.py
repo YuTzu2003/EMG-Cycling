@@ -1,4 +1,3 @@
-"""單次測試的摘要：各通道 RMS 統計、前後段變化、訓練器數據與阻力區段。"""
 from __future__ import annotations
 
 import math

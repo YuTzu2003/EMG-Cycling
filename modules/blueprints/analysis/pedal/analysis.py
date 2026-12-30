@@ -1,4 +1,3 @@
-"""踏板資料：讀取 CSV、功率／踏頻／左右平衡統計，以及 NP、IF、TSS 等訓練指標。"""
 from __future__ import annotations
 
 import csv

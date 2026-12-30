@@ -1,4 +1,3 @@
-"""受測者管理與測試紀錄清單。"""
 from __future__ import annotations
 
 import re

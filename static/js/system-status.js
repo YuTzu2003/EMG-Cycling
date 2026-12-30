@@ -1,4 +1,3 @@
-// 系統狀態頁：定時重新讀取內容；有作業執行時每 3 秒更新，其餘每 15 秒。
 (() => {
   const body = document.getElementById('system-status');
   const updated = document.querySelector('.system-updated');

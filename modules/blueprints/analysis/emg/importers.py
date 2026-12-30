@@ -1,4 +1,3 @@
-"""CSV 匯入：網站上傳與收集端 API 共用，把原始檔轉成可入庫的測試紀錄。"""
 from __future__ import annotations
 
 import csv

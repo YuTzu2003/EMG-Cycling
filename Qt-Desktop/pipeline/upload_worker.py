@@ -1,15 +1,3 @@
-"""背景執行緒:把本機原始 CSV 上傳到網站伺服器。
-
-介面刻意**沿用原本 DatabaseWriter 的訊號與 enqueue 用法**，所以 GUI 的接線
-（按鈕、狀態列、log）幾乎不用改：
-
-    connected(str)        連上伺服器（顯示裝置名稱）
-    failed(str)           失敗訊息（給使用者看的中文）
-    completed(str)        完成訊息
-    patients_loaded(list) 病人清單（鍵名與舊版相同:patient_id / name / sex）
-
-支援指令:``ping``、``patients``、``upload``、``stop``。
-"""
 from __future__ import annotations
 
 from pathlib import Path

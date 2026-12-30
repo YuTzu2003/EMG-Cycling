@@ -1,4 +1,3 @@
-"""PostgreSQL 連線池；with connect() 正常離開時自動 commit，發生例外時 rollback。"""
 from __future__ import annotations
 
 import atexit

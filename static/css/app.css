@@ -1,4 +1,3 @@
-/* 全站共用樣式：設計變數、導覽列、按鈕、表格與表單等基本元件 */
 :root {
     --chart-power: #d13438;
     --chart-cadence: #d97706;
@@ -1953,72 +1952,6 @@ html {
     flex: none
 }
 
-.session-day-heading {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 0;
-    padding: 11px 23px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-alt);
-    font-size: .83rem;
-    font-weight: 730;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: .02em
-}
-
-.session-day-heading span {
-    color: var(--muted);
-    font-size: .75rem;
-    font-weight: 500;
-    letter-spacing: 0
-}
-
-.session-record-row {
-    --record-accent: var(--line);
-    display: grid;
-    grid-template-columns: 78px minmax(0, 1fr) max-content max-content;
-    align-items: center;
-    gap: 16px;
-    min-width: 0;
-    padding: 14px 23px;
-    border-bottom: 1px solid var(--line);
-    border-left: 3px solid var(--record-accent);
-    transition: background var(--motion-fast) ease
-}
-
-.session-record-row:last-child {
-    border-bottom: 0
-}
-
-.session-record-row--qt {
-    --record-accent: var(--teal)
-}
-
-.session-record-row--csv {
-    --record-accent: var(--warm)
-}
-
-.session-record-row:hover,
-.session-record-row:focus-within {
-    background: var(--surface-alt)
-}
-
-.session-record-id {
-    color: var(--muted);
-    font-size: .78rem;
-    overflow-wrap: anywhere
-}
-
-.session-record-note {
-    display: block;
-    align-self: center;
-    min-width: 0;
-    color: var(--warm);
-    font-size: .78rem;
-    text-align: center
-}
-
 .session-record-empty {
     margin: 0
 }
@@ -2080,12 +2013,6 @@ html {
         flex-direction: column
     }
 
-    .session-record-row {
-        grid-template-columns: 78px minmax(0, 1fr);
-        align-items: start;
-        gap: 9px 12px
-    }
-
     .session-filter-form {
         grid-template-columns: 1fr 1fr
     }
@@ -2119,14 +2046,6 @@ html {
         padding: 18px
     }
 
-    .session-day-heading {
-        padding: 11px 17px
-    }
-
-    .session-record-row {
-        grid-template-columns: 1fr;
-        padding: 15px 17px
-    }
 }
 
 /* ── 尊重系統的「減少動態效果」設定 ── */

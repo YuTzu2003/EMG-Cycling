@@ -27,9 +27,6 @@ class PlotUiMixin:
                     axis = plot.getAxis(axis_name)
                     axis.setPen(tokens["text_secondary"])
                     axis.setTextPen(tokens["text_primary"])
-        if hasattr(self, "leftPowerBalanceRing"):
-            self.leftPowerBalanceRing.setThemeColors(tokens["success"], tokens["border_primary"], tokens["text_primary"],)
-            self.rightPowerBalanceRing.setThemeColors(tokens["brand_background"], tokens["border_primary"], tokens["text_primary"],)
 
     def onSystemThemeChanged(self, *_args) -> None:
         FluentThemeManager(QApplication.instance()).apply()

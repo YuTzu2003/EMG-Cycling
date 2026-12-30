@@ -1,4 +1,3 @@
-// 影片踩踏週期分析的各個頁籤：data-section 決定要畫的圖。分析說明與統計表由 analysis_macros.html 產生。
 (() => {
   const root = document.querySelector('.video-cycle-combined');
   if (!root) return;

@@ -1,4 +1,3 @@
-// Show jobs started in this browser tab while the user navigates the website.
 (() => {
   const prefix = 'video-analysis-job:';
   const labels = { queued: '待處理', pose: '正在辨識姿勢', render: '正在產生骨架影片',

@@ -1,4 +1,3 @@
-"""影片分析頁同步播放的資料：EMG 強度曲線，以及每支影片在 EMG 時間軸上的起點與踩踏角度。"""
 from __future__ import annotations
 
 from pathlib import Path

@@ -1,4 +1,3 @@
-"""EMG 的實際時間軸：資料庫與原始檔保留收集端寫入的時間，讀出來分析或顯示時才換算成實際秒數。"""
 from __future__ import annotations
 
 import numpy as np

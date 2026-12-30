@@ -1,4 +1,3 @@
-// 影片分析：送出背景作業並等待結果，顯示骨架影片、踩踏摘要與身體穩定度。
 document.querySelectorAll('.video-analysis-area').forEach(panel => {
   const url = panel.dataset.analysisUrl;
   const button = document.querySelector('.analysis-action-buttons .video-joint-run');

@@ -1,4 +1,3 @@
-"""YOLO 姿勢偵測與自動抓人：逐格找出畫面中的每個人，再由腳踝是否持續繞圈挑出騎乘者。"""
 from __future__ import annotations
 
 import math

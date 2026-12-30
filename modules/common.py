@@ -1,4 +1,3 @@
-"""各模組共用的小工具：路徑、時區、數值清理與顯示格式。"""
 from __future__ import annotations
 
 import hashlib

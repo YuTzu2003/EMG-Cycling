@@ -1,4 +1,3 @@
-// 全站共用：通知、刪除確認、編輯視窗帶值、複製與清單篩選。頁面用 data-* 屬性宣告，不必各寫一份。
 (() => {
   const CATEGORIES = {
     success: { icon: 'success', background: '#f0f7f3', color: '#24543b' },

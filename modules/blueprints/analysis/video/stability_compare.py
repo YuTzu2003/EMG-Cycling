@@ -1,4 +1,3 @@
-"""兩次測試的身體穩定度對照：各部位的數值與差異，以及每圈重複移動的曲線。"""
 from __future__ import annotations
 
 from modules.services import video_store

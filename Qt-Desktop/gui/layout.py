@@ -1,7 +1,7 @@
 from __future__ import annotations
-from .components import (BodyMapPanel,CHANNEL_COUNT,COLORS,FluentThemeManager,PowerBalanceRing,
-    QCheckBox,QComboBox,QFrame,QGridLayout,QHBoxLayout,QHeaderView,QLabel,QLineEdit,
-    QPlainTextEdit,QPushButton,QScrollArea,QSizePolicy,QSpinBox,QTabWidget,QTableWidget,QTimer,
+from .components import (BodyMapPanel,CHANNEL_COUNT,COLORS,FluentThemeManager,
+    QCheckBox,QComboBox,QFrame,QGridLayout,QHBoxLayout,QLabel,QLineEdit,
+    QPlainTextEdit,QPushButton,QScrollArea,QSizePolicy,QSpinBox,QTabWidget,QTimer,
     QVBoxLayout,QWidget,Qt,SensorLegendToggle,pg,)
 
 class SetupUiMixin:

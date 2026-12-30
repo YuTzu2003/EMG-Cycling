@@ -1,4 +1,3 @@
-"""原始資料下載：列出測試並串流輸出 EMG CSV。"""
 from __future__ import annotations
 
 import csv

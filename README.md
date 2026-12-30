@@ -18,7 +18,7 @@
    uv sync
    ```
 
-3. 雙擊 `start-website.bat` 啟動 Waitress。瀏覽器會開啟 `http://127.0.0.1:5000`，命令視窗會顯示網站紀錄。
+3. 執行 `uv run app.py` 或雙擊 `start-website.bat`，會同時啟動網站與分析 worker。瀏覽器網址為 `http://127.0.0.1:5000`；已有 worker 時會共用，worker 意外結束時會自動重啟。按 `Ctrl+C` 關閉網站時，也會停止這次自動啟動的 worker。分析紀錄保存在 `logs/worker.log`。
 4. 要長期架設時，改為執行以下指令：網站在背景執行、不顯示終端機，開機登入後自動啟動。
 
    ```powershell

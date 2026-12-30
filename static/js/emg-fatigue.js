@@ -1,4 +1,3 @@
-// 疲勞趨勢：依肌肉與左右側畫出 RMS、訊號頻率（MDF）隨時間變化，並比較前後三分之一。版面由 session_detail.html 提供。
 (() => {
   const root = document.querySelector('.emg-fatigue');
   if (!root) return;

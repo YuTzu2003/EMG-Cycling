@@ -1,4 +1,3 @@
-"""測試資料的讀寫：一次測試分散在多個資料表，這裡負責組合與拆分。"""
 from __future__ import annotations
 
 import hashlib

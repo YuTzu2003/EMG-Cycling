@@ -1,4 +1,3 @@
-"""膝關節角度、踩踏週期與曲柄角度：由騎乘者的髖、膝、踝位置計算。"""
 from __future__ import annotations
 
 from statistics import median

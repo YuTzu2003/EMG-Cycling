@@ -1,14 +1,10 @@
-"""身體穩定度：把頭、肩、髖、膝的移動拆成隨踩踏重複、緩慢位移與逐圈不一致三部分。
-
-隨踩踏重複的移動以每 10° 平均；緩慢位移為 5 秒移動平均；兩者以外的就是逐圈散佈，越小越穩定。
-"""
 from __future__ import annotations
 
 import math
 
 import numpy as np
 
-from .people import ANKLE, HIP, KNEE, NOSE, SHOULDER, Clip, is_side_view, joint
+from .people import HIP, KNEE, NOSE, SHOULDER, Clip, is_side_view, joint
 
 BINS = 36
 SMOOTH = 5             # 中位數濾波的格數，去除單格的偵測跳動

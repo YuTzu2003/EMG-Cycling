@@ -1,4 +1,3 @@
-"""肌電特徵：每秒 RMS、MDF、MNF，前後段比較與疲勞趨勢。"""
 from __future__ import annotations
 
 from dataclasses import dataclass

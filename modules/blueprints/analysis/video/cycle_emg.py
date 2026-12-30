@@ -1,4 +1,3 @@
-"""影片踩踏週期與 EMG 的整合：時間對齊、踩踏角度換算、逐圈特徵與前後段比較。"""
 from __future__ import annotations
 
 import re

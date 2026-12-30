@@ -1,4 +1,3 @@
-"""產生骨架影片：在分析區間的原片上疊加骨架、曲柄角度盤與膝角資訊。"""
 from __future__ import annotations
 
 import logging

@@ -1,4 +1,3 @@
-"""肌群報告的路由：重新計算與下載 PDF。"""
 from __future__ import annotations
 
 from flask import abort, send_file

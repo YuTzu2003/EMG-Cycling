@@ -1,15 +1,3 @@
-"""Muscle report for one record: each muscle through the pedal cycle against normal values,
-scores (-10..10) by pedalling phase, muscle status, figures, and a PDF.
-
-What it uses
-    EMG         the raw EMG file (20-450 Hz band-pass, 200 ms RMS envelope), EMG sample 0 = 0 s
-    crank angle measured in the side video by the video analysis, already on the EMG clock
-    normal      healthy adults, moderate load (Hug & Dorel 2009 and others): % of own peak at
-                8 crank angles, and typical peak / resting multiples.
-    stability   the side-view result of the video analysis, shown in the PDF.
-
-Angle convention: 0 deg = that leg's pedal at the top (TDC), 90 = forward; left = right + 180.
-Phases: push early 0-90, push late 90-180, recovery early 180-270, recovery late 270-360."""
 import io
 import re
 from pathlib import Path

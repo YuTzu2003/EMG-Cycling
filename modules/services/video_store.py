@@ -1,4 +1,3 @@
-"""影片檔案庫：每筆測試兩個攝影機欄位，影片與其分析結果（JSON）都放在 videos 資料夾。"""
 from __future__ import annotations
 
 import json
@@ -147,7 +146,7 @@ def save_cycle_report(test_id: str, slot: str, report: dict) -> None:
 
 
 def load_slot_cycle_report(test_id: str, slot: str) -> dict | None:
-    """舊版算法的報告只保留影片週期與對齊結果並標記 stale，由背景作業重新計算。"""
+    """舊版報告只保留影片週期與對齊並標記 stale，待手動分析後更新。"""
     report = _load_sidecar(test_id, slot, "cycle-report").get("report")
     if not isinstance(report, dict):
         return None

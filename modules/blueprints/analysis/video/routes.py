@@ -1,4 +1,3 @@
-"""影片路由：上傳與播放、背景影片分析、EMG 對齊與骨架影片。"""
 from __future__ import annotations
 
 import json
@@ -20,27 +19,6 @@ from modules.services.normalized_sessions import exists as session_exists
 from modules.services.normalized_sessions import session_pk, source_paths, source_sha256
 
 logger = logging.getLogger(__name__)
-
-
-def _overlay_rows(result: dict) -> list:
-    """使用原骨架影片相同的週期角度換算，並保留分析區間以外的空值。"""
-    import numpy as np
-    from .cycle_emg import cycle_angles
-
-    rows = [[row[0], row[2], None] for row in result.get("rows", []) if len(row) > 2]
-    if not rows:
-        return rows
-    times = np.asarray([row[0] for row in rows], dtype=float)
-    for start, end in result.get("cycles") or []:
-        if end <= start:
-            continue
-        selected = np.flatnonzero((times >= start) & (times < end))
-        if not len(selected):
-            continue
-        angles, _ = cycle_angles(times[selected], start, end, result.get("crank"))
-        for index, angle in zip(selected, angles):
-            rows[int(index)][2] = round(float(angle), 2)
-    return rows
 
 
 MAX_VIDEO_UPLOAD_BYTES = 64 * 1024 * 1024 * 1024
@@ -347,34 +325,6 @@ def _restore_skeleton(session_id, _kind, stage):
     video_store.prune_skeletons(session_id, slot, keep={result["skeleton_revision"], revision})
 
 
-@video_jobs.handler("upgrade-emg")
-def _upgrade_report(session_id, kind, stage):
-    current = video_store.load_slot_cycle_report(session_id, kind) or {}
-    alignment = current.get("alignment") or {}
-    if not current.get("stale") or alignment.get("anchor_s") is None:
-        return
-    stage("emg")
-    # 手動輸入的秒數保留；自動對齊的結果以目前的方法重新計算。
-    manual = alignment["anchor_s"] if alignment.get("method") == "manual" else None
-    _video_emg(session_id, kind, current["video"], manual)
-
-
-def refresh_stale_reports(session_id: str) -> bool:
-    """分析方法改版後，在背景更新已儲存的逐圈分析。"""
-    queued = False
-    for kind in video_store.SLOTS:
-        report = video_store.load_slot_cycle_report(session_id, kind) or {}
-        alignment = report.get("alignment") or {}
-        if not report.get("stale") or alignment.get("anchor_s") is None or not (report.get("video") or {}).get("cycles"):
-            continue
-        try:
-            video_jobs.enqueue(session_id, kind, ("upgrade-emg",))
-            queued = True
-        except (video_jobs.BusyError, video_jobs.QueueFullError):
-            continue
-    return queued
-
-
 def _skeleton_url(session_id: str, kind: str, result: dict) -> str | None:
     """新版骨架影片以 revision 區分；舊版只有單一檔名，改用修改時間避免瀏覽器快取。"""
     revision = result.get("skeleton_revision")
@@ -465,15 +415,15 @@ def saved_video_analysis(session_id: str):
     front_path = video_store.get_skeleton_path(session_id, front["slot"], front_revision) if front and front_revision else None
     front_skeleton_url = url_for("analysis.watch_skeleton", session_id=session_id, kind=front["slot"], revision=front_revision) if front_path else None
     # 快取純數據；影片 URL 每次依目前檔案路徑產生，不快取影片內容。
-    signature = hashlib.sha256(json.dumps(["video-charts-v1", result.get("analysis_id"),
+    signature = hashlib.sha256(json.dumps(["video-charts-v2", result.get("analysis_id"),
         result.get("saved_at"), analysis_cache.video_signature(session_id)], sort_keys=True).encode()).hexdigest()
     charts = analysis_cache.chart_data(session_id, "video", signature, lambda: {
         "stability": saved_stability(session_id, result),
-        "poses": saved_pose_tracks(session_id, slot, result), "overlay_rows": _overlay_rows(result)})
-    poses = charts["poses"]
-    needs_front_pose = bool(front and front["slot"] not in poses and not result.get("front_pose_checked"))
+        "pose_slots": list(saved_pose_tracks(session_id, slot, result))})
+    pose_slots = charts["pose_slots"]
+    needs_front_pose = bool(front and front["slot"] not in pose_slots and not result.get("front_pose_checked"))
     needs_front_video = bool(front and (not front_path or result.get("front_skeleton_style") != "white-v1")
-                             and not result.get("front_skeleton_error") and front["slot"] in poses)
+                             and not result.get("front_skeleton_error") and front["slot"] in pose_slots)
     needs_side_video = bool(not result.get("skeleton_error") and
                             (not skeleton_url or result.get("skeleton_start_s") != 0 or result.get("skeleton_style") != "white-v1"))
     hidden = {"crank", "travel", "analysis_id", "front", "stability", "poses", "front_pose_checked"}
@@ -484,12 +434,7 @@ def saved_video_analysis(session_id: str):
                     "front_skeleton_url": front_skeleton_url,
                     "front_skeleton_slot": front["slot"] if front_path else None,
                     "skeleton_start_s": result.get("skeleton_start_s", result.get("source_start_s", 0)),
-                    "poses": poses,
-                    "overlay": {"slot": slot, "source_start_s": result.get("source_start_s", 0),
-                                "cycles": result.get("cycles") or [], "crank": result.get("crank"),
-                                "side": result.get("side"),
-                                "rows": charts["overlay_rows"],
-                                "first_cycle_number": result.get("first_cycle_number", 2)},
+                    "side_slot": slot,
                     "can_restore_skeleton": bool(result.get("rows") and
                                                  (needs_front_pose or needs_front_video or needs_side_video))})
 

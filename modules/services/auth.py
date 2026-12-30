@@ -1,4 +1,3 @@
-"""帳號、登入狀態、API 金鑰與操作紀錄。"""
 from __future__ import annotations
 import hashlib
 import os

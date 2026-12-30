@@ -1,4 +1,3 @@
-"""把上傳影片轉成瀏覽器都能播放的 MP4（H.264／yuv420p／faststart）。"""
 from __future__ import annotations
 
 import logging

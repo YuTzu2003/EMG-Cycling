@@ -2,7 +2,6 @@ import ctypes
 import os
 import subprocess
 import sys
-import threading
 import time
 from ctypes import wintypes
 from datetime import datetime
@@ -60,6 +59,4 @@ def keep_running(script: str, name: str) -> None:
 
 if __name__ == "__main__":
     job = bind_children()
-    # 背景分析程式結束或 Redis 未啟動都不影響網站。
-    threading.Thread(target=keep_running, args=("worker.py", "worker"), daemon=True).start()
     keep_running("app.py", "website")

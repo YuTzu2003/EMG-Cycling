@@ -1,4 +1,3 @@
-"""EMG signal quality and burst position in the pedal turn, from the teacher's datastore."""
 import numpy as np
 from scipy import signal
 

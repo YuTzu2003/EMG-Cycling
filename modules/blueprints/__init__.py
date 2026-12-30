@@ -1,4 +1,3 @@
-"""Flask 應用程式組裝：設定、登入與 CSRF 檢查、共用模板變數與各 Blueprint 註冊。"""
 from __future__ import annotations
 import logging
 import os

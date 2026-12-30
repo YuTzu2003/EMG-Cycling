@@ -1,4 +1,3 @@
-"""以 matplotlib 產生整份測試的 PDF 報告（不需要瀏覽器）。"""
 from __future__ import annotations
 import io
 import math

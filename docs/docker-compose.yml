@@ -14,7 +14,6 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      # Applied automatically only when the data volume is first created.
       - ./docs/database.sql:/docker-entrypoint-initdb.d/01-database.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d emg_cycling -h 127.0.0.1"]
@@ -39,7 +38,6 @@ services:
       timescaledb:
         condition: service_healthy
 
-  # 背景分析工作佇列（worker.py 使用），只開放本機連線。
   redis:
     image: redis:7.2-alpine
     container_name: redis
@@ -57,7 +55,6 @@ services:
       timeout: 5s
       retries: 5
 
-# 資料庫與 pgAdmin 沿用改名前（postgresql）的磁碟區，名稱不可更改，否則會變成空的資料庫。
 volumes:
   postgres_data:
     name: postgresql_postgres_data

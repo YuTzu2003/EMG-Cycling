@@ -1,4 +1,3 @@
-"""分析頁的路由：測試明細、CSV 匯入、報告輸出、資料下載與跨測試比較。"""
 from __future__ import annotations
 
 import csv
@@ -315,21 +314,18 @@ def _pedal_charts(summary: dict | None, performance: dict | None) -> dict:
             **{key: (summary or {}).get(key) for key in averages}}
 
 
-def _cycle_report(session_id: str) -> tuple[dict | None, bool, bool]:
-    """回傳影片週期報告、是否已有影片、是否正在更新；EMG 檔更換後舊報告視為失效。"""
+def _cycle_report(session_id: str) -> tuple[dict | None, bool]:
+    """讀取影片週期報告；EMG 更換後舊報告視為失效，等待手動分析。"""
     if not any(video_store.has_video(session_id, slot) for slot in video_store.SLOTS):
-        return None, False, False
-    updating = False
+        return None, False
     report = video_store.load_cycle_report(session_id)
     if report and report.get("emg_sha256") != normalized_sessions.source_sha256(session_id, "emg"):
         report = None
-    return report, True, updating
+    return report, True
 
 
-def _missing_report_reason(section: str, has_video: bool, updating: bool) -> str:
+def _missing_report_reason(section: str, has_video: bool) -> str:
     """說明為什麼還不能顯示踩踏角度分析。"""
-    if updating:
-        return "正在更新左右腳的角度資料，稍後重新整理即可查看。"
     if section == "cycle":
         return ("需要先在影片頁完成踩踏週期偵測與 EMG 對齊，逐圈 EMG 會以影片偵測到的每一圈計算。" if has_video else
                 "需要先上傳側面影片並在影片頁完成踩踏週期偵測，逐圈 EMG 以影片偵測到的每一圈計算。")
@@ -407,9 +403,9 @@ def session_detail(session_id: str):
 
     report = angle_error = None
     if view == "combined" and section not in {"video", "report"}:
-        report, has_video, updating = _cycle_report(session_id)
+        report, has_video = _cycle_report(session_id)
         if not report:
-            angle_error = _missing_report_reason(section, has_video, updating)
+            angle_error = _missing_report_reason(section, has_video)
         else:
             # 不同圖表沿用已完成的週期結果；不會在開頁時啟動影片分析。
             source_report = report
@@ -535,7 +531,7 @@ def download_pdf_report(session_id: str):
     """伺服器直接繪製的 PDF；「匯出 PDF」連結在 JavaScript 未載入時仍可使用。"""
     record, document = _require_session(session_id)
     summary, performance = _pedal_analysis(document, ftp_w=200, session_id=session_id)
-    report, has_video, _updating = _cycle_report(session_id)
+    report, has_video = _cycle_report(session_id)
     error = None if report else (
         "需要先在影片頁完成踩踏週期偵測與 EMG 對齊，才能在報告中加入影片週期分析。" if has_video else
         "需要先上傳側面影片，並在影片頁完成踩踏週期偵測與 EMG 對齊，才能在報告中加入週期分析。")

@@ -1,4 +1,3 @@
-"""登入、個人帳號與管理員的使用者管理。"""
 from __future__ import annotations
 
 from urllib.parse import urlparse

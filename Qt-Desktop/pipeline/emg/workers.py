@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 from .sensor_mapping import SensorMapping, csvColumnNames
-from .trigno import CHANNEL_COUNT, TrignoClient, TrignoError
+from .trigno import TrignoClient, TrignoError
 
 class ConnectionWorker(QThread):
     connected = Signal(str)

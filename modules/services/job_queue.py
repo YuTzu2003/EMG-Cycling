@@ -1,8 +1,3 @@
-"""Redis 工作佇列：網站送出作業，由另外執行的 worker.py 逐件處理。
-
-作業狀態、進度與 worker 心跳都放在 Redis，網站重新啟動後仍可繼續查詢。
-worker 沒有啟動時作業保留待處理；Redis 無法連線時拒絕新作業，避免重啟遺失。
-"""
 from __future__ import annotations
 
 import json

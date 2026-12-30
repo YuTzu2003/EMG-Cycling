@@ -1,4 +1,3 @@
-"""感測器與肌肉、左右側的對應，並把通道代號轉成中文名稱。"""
 from __future__ import annotations
 import json
 import re

@@ -1,4 +1,3 @@
-// 列印報告：用隱藏 iframe 逐一載入分析頁，把圖表轉成圖片後合併成可分頁列印的內容。
 (() => {
   const pages = JSON.parse(document.getElementById('report-config').textContent);
   const output = document.getElementById('report-pages');

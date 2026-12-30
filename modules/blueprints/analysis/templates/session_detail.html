@@ -676,7 +676,7 @@ data-bs-toggle="modal" data-bs-target="#raw-data-import" aria-label="上傳資�
 <script src="{{ url_for('static', filename='js/analysis-sidebar.js', v='1') }}"></script>
 <script src="{{ url_for('static', filename='js/test-data-upload.js', v='1') }}"></script>
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-playback.js', v='28') }}"></script>
+{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-playback.js', v='29-media-paths') }}"></script>
 <script src="{{ url_for('static', filename='js/video-joint-angles.js', v='64-resume-server-job') }}"></script>{% endif %}
 {% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='20') }}"></script>{% endif %}
 {% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='58') }}"></script>{% endif %}

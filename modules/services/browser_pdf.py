@@ -1,4 +1,3 @@
-"""以背景 Edge／Chromium 把網頁報告轉成 PDF。"""
 from __future__ import annotations
 import os
 from threading import BoundedSemaphore

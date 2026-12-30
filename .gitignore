@@ -6,13 +6,8 @@ dist/
 wheels/
 *.egg-info
 
-# Vendor credentials must never be committed
-DelsysAPI.key
-DelsysAPI.lic
-
 # Captured biosignal data
 *.csv
-*.pptx
 *.txt
 *.lock
 *.spec
@@ -24,7 +19,7 @@ cohn_db.json
 .env
 .env.*
 !.env.example
-.uv-cache/
+.ruff_cache/
 .agents/
 pyside6-fluent-ui/
 .hallmark/

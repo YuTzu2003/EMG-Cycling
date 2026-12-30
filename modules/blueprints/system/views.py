@@ -1,4 +1,3 @@
-"""系統狀態：資料庫、Redis、背景分析程式的連線狀態與最近的分析作業。"""
 from __future__ import annotations
 
 import logging
@@ -17,7 +16,7 @@ system_bp = Blueprint("system", __name__, url_prefix="/system", template_folder=
 
 RECENT_JOBS = 100
 JOB_NAMES = {"pose": "影片分析", "restore": "重新產生骨架影片", "align": "影片與 EMG 重新對齊",
-             "upgrade-emg": "更新影片與 EMG 分析", "muscle-report": "肌群報告"}
+             "muscle-report": "肌群報告"}
 STAGE_NAMES = {"queued": "排隊中", "pose": "辨識姿勢", "render": "產生骨架影片", "transcode": "轉換影片格式",
                "emg": "計算 EMG", "muscle": "計算肌群", "pdf": "產生 PDF"}
 

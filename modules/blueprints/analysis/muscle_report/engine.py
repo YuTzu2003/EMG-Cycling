@@ -1,4 +1,3 @@
-"""肌群報告流程：讀取 EMG 與影片分析量到的踩踏角度，計算各肌群分數與訊號品質，結果存進測試資料夾的 muscle-report。"""
 from __future__ import annotations
 
 import json

@@ -1,4 +1,3 @@
-// 肌群報告：重新計算並顯示進度，繪製與正常值比較的圖表。
 (() => {
   document.querySelectorAll('.score-cell[data-score]').forEach(cell => {
     const score = Number(cell.dataset.score);

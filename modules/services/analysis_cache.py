@@ -1,4 +1,3 @@
-"""分析結果快取：存在各測試資料夾的 cache 中，來源檔案改變時自動失效。"""
 from __future__ import annotations
 import gzip
 import json

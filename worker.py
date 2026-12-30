@@ -1,24 +1,16 @@
-"""背景分析程式：從 Redis 佇列取出影片分析與肌群報告，一次處理一件。
-
-執行方式：python worker.py（按 Ctrl+C 停止）。重啟後接回佇列中未完成的作業。
-"""
 import logging
 import os
 import threading
 import time
 from uuid import uuid4
-
 import redis
 from dotenv import load_dotenv
-
 from modules.common import ROOT
 
 load_dotenv(ROOT / ".env", override=False)
 
 from modules.services import job_queue, video_jobs  # noqa: E402  需先載入 .env
-
 logger = logging.getLogger("worker")
-
 
 def keep_alive(worker_id: str) -> None:
     while True:
@@ -50,7 +42,7 @@ def run(job: dict) -> None:
 def main() -> None:
     logging.basicConfig(level=os.getenv("WEB_LOG_LEVEL", "INFO").upper(),
                         format="%(asctime)s | %(levelname)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-    worker_id = uuid4().hex
+    worker_id = os.getenv("EMG_MANAGED_WORKER_ID") or uuid4().hex
     import modules.blueprints  # noqa: F401  載入後各分析模組才會登記作業的執行函式
     threading.Thread(target=keep_alive, args=(worker_id,), daemon=True).start()
     logger.info("背景分析程式已啟動，等待作業。")

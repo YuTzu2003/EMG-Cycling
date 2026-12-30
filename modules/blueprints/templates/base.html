@@ -7,16 +7,16 @@
   <title>{% block title %}復健騎乘肌電分析{% endblock %}{% if self.title()|trim != '復健騎乘肌電分析' %}｜復健騎乘肌電分析{% endif %}</title>
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css', v='20261226-video') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css', v='20261230-cleanup') }}" rel="stylesheet">
   {% if request.blueprint == 'analysis' %}
-  <link href="{{ url_for('static', filename='css/analysis.css', v='20261229-chart-lines-teal') }}" rel="stylesheet">{% endif %}
-  <link href="{{ url_for('static', filename='css/workspace.css', v='20261229-default-palette') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/analysis.css', v='20261230-cleanup') }}" rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/workspace.css', v='20261230-cleanup') }}" rel="stylesheet">
   {% if request.blueprint == 'system' %}
   <link href="{{ url_for('static', filename='css/system.css', v='1') }}" rel="stylesheet">{% endif %}
   {% if request.endpoint == 'analysis.compare' %}
   <link href="{{ url_for('static', filename='css/compare.css', v='20261226-stability') }}" rel="stylesheet">{% endif
   %}
-  <link href="{{ url_for('static', filename='css/surface-system.css', v='64-job-status') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/surface-system.css', v='20261230-job-state-colors') }}" rel="stylesheet">
 </head>
 
 <body{% if request.endpoint=='auth.users' %} class="users-page" {% elif request.endpoint=='general.dashboard' %}
@@ -81,7 +81,7 @@
   <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js', v='20261212-shared') }}"></script>
-  <script src="{{ url_for('static', filename='js/analysis-job-ui.js', v='3-completed-label') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-job-ui.js', v='4-reset-state-colors') }}"></script>
   <script src="{{ url_for('static', filename='js/video-job-progress.js', v='3') }}"></script>
   {% if request.blueprint == 'analysis' %}
   <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>

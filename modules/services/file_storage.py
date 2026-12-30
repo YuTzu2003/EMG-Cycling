@@ -1,4 +1,3 @@
-"""暫存檔管理：每次工作使用獨立資料夾，異常中斷留下的由下次啟動清除。"""
 from __future__ import annotations
 import os
 import logging

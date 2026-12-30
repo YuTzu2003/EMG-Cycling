@@ -1,4 +1,3 @@
-/* 列印報告：A4 橫式分頁，隱藏網站導覽與操作元件 */
 @page {
   size: A4 landscape;
   margin: 10mm;

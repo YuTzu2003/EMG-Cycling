@@ -1,4 +1,3 @@
-"""把原始 EMG 波形寫入 TimescaleDB。"""
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

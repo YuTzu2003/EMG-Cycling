@@ -1,4 +1,3 @@
-"""影片分析：自動分辨側面與正面影片並找出騎乘者，算出踩踏週期、膝角度、踩踏角度與身體穩定度。"""
 from __future__ import annotations
 
 import logging

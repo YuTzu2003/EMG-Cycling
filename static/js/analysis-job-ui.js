@@ -1,4 +1,3 @@
-// 共用分析狀態：只有 worker 已接單，才顯示 worker 分析進行中。
 (() => {
   const stages = { pose: '姿勢辨識', render: '骨架影片', transcode: '影片轉檔', emg: '肌電分析', muscle: '肌群報告', pdf: 'PDF 報告' };
   const active = new WeakMap();
@@ -11,6 +10,10 @@
       : state === 'running' ? `正在處理中 · ${stages[job.stage] || '分析中'} · ${percent}%`
       : state === 'done' ? '分析完成 · 100%' : `分析錯誤：${job.error || '請重新送出分析'}`;
     node.classList.add('analysis-job-state');
+    if (node.classList.contains('session-analysis-badge')) {
+      node.classList.remove('is-pending', 'is-processing', 'is-queued', 'is-running', 'is-done', 'is-error');
+      node.classList.add(`is-${state}`);
+    }
     node.dataset.jobState = state;
     if (node.tagName !== 'BUTTON') node.setAttribute('role', 'status');
     node.replaceChildren();

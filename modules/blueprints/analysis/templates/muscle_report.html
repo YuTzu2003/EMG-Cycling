@@ -1,6 +1,4 @@
-{# 肌群報告：四期分數、與正常值比較、訊號品質與對時。 #}
 {% from 'analysis_macros.html' import num %}
-{% set flag_names = {'flat line': '沒有訊號', 'strong mains hum': '市電干擾', 'clipping': '訊號飽和', 'low contrast': '收縮與放鬆差異小'} %}
 
 {# 分數以底色深淺表示大小：藍色高於正常、橘色低於正常。 #}
 {% macro score(value) %}
@@ -10,7 +8,7 @@
 
 <section class="tab-pane analysis-pane is-active" id="report-tab">
   {% if not muscle_report %}<section class="surface form-panel muscle-report-bar">
-    {% if muscle_report or video_analyzed %}
+    {% if video_analyzed %}
     <form class="muscle-report-form" method="post"
       action="{{ url_for('analysis.create_muscle_report', session_id=record.session_id) }}">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">

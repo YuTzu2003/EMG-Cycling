@@ -1,5 +1,3 @@
-// 影片分析頁的同步播放：兩支影片、EMG、踩踏角度、踏板與身體位置共用 EMG 的時間。
-// 播放時以主要影片（做過踩踏分析的側面影片）的時間為準，另一支影片跟著它。
 (() => {
   const root = document.querySelector('.playback');
   if (!root) return;
@@ -361,8 +359,8 @@
 
   // 完成的骨架影片從分析起點開始，將裁切時間加回同步時間軸。
   function useAnalyzedVideo() {
-    if (!savedAnalysis?.overlay?.slot || !savedAnalysis.skeleton_url) return;
-    const player = players.find(item => item.kind === savedAnalysis.overlay.slot);
+    if (!savedAnalysis?.side_slot || !savedAnalysis.skeleton_url) return;
+    const player = players.find(item => item.kind === savedAnalysis.side_slot);
     if (!player) return;
     player.shift = Number(savedAnalysis.skeleton_start_s) || 0;
     clip = player;
@@ -392,7 +390,7 @@
       return { ...item, shift: Number(item.shift) || 0,
         video, outside: card.querySelector('.playback-outside') };
     });
-    clip = players.find(player => player.kind === savedAnalysis?.overlay?.slot)
+    clip = players.find(player => player.kind === savedAnalysis?.side_slot)
       || players.find(player => player.primary) || players.find(player => player.crank) || players[0];
     useAnalyzedVideo();
     seekBar.max = data.duration_s;

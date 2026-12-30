@@ -1,4 +1,3 @@
-{# 分析頁共用：數值格式、原始檔名稱，以及逐圈分析的說明與統計表。 #}
 {% macro num(value, pattern, empty='—') -%}
 {{ pattern|format(value) if value is number else empty }}
 {%- endmacro %}
