@@ -5,7 +5,7 @@ import psycopg
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, session, url_for
 
-from modules.services import auth
+from modules.services import auth, mobile_auth
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -112,7 +112,19 @@ def account_token_copy():
 def users():
     issued = session.pop("issued_token", None)
     return render_template("users.html", users=auth.list_users(), issued_token=issued,
+                           mobile_devices=mobile_auth.list_devices(), mobile_device_limit=mobile_auth.MAX_DEVICES,
                            selected_username=request.args.get("selected", ""))
+
+
+@auth_bp.post("/admin/users/<username>/mobile/<int:device_id>/revoke")
+@auth.admin_required
+def revoke_mobile_device(username: str, device_id: int):
+    if mobile_auth.revoke_device(username, device_id):
+        auth.audit("mobile_device_revoked", target=username, detail=f"mobile_session_id={device_id}")
+        flash("已登出這台手機。", "success")
+    else:
+        flash("這台手機已經登出或不存在。", "danger")
+    return redirect(url_for("auth.users", selected=username))
 
 
 @auth_bp.get("/admin/users/<username>/api-activity")
