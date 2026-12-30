@@ -22,6 +22,7 @@
 <body{% if request.endpoint=='auth.users' %} class="users-page" {% elif request.endpoint=='general.dashboard' %}
   class="home-page" {% endif %}>
   <a class="skip-link" href="#main-content">跳至主要內容</a>
+  {% if request.endpoint != 'auth.login' %}
   <nav class="navbar navbar-expand-lg site-nav" aria-label="主要導覽">
     <div class="app-container">
       <a class="navbar-brand site-brand" href="{{ url_for('general.dashboard') }}" {% if
@@ -73,6 +74,7 @@
       </div>
     </div>
   </nav>
+  {% endif %}
   <main
     class="app-container page-shell{% if request.endpoint == 'patients.patients' %} page-shell--subjects{% elif request.endpoint == 'patients.sessions' %} page-shell--sessions{% elif request.endpoint == 'analysis.session_detail' %} page-shell--analysis{% elif request.endpoint == 'analysis.compare' %} page-shell--compare{% elif request.endpoint == 'auth.users' %} page-shell--users{% endif %}"
     id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
