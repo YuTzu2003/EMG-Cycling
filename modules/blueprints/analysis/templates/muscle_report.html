@@ -1,0 +1,77 @@
+{% from 'analysis_macros.html' import num %}
+
+{# 分數以底色深淺表示大小：藍色高於正常、橘色低於正常。 #}
+{% macro score(value) %}
+{% if value is number %}<td class="score-cell {{ 'is-high' if value > 0 else 'is-low' }}"
+  data-score="{{ (value|abs * 4.5)|round|int }}">{{ '0.0' if value|abs < 0.05 else '%+.1f'|format(value) }}</td>{% else %}<td>—</td>{% endif %}
+{% endmacro %}
+
+<section class="tab-pane analysis-pane is-active" id="report-tab">
+  {% if not muscle_report %}<section class="surface form-panel muscle-report-bar">
+    {% if video_analyzed %}
+    <form class="muscle-report-form" method="post"
+      action="{{ url_for('analysis.create_muscle_report', session_id=record.session_id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <p class="mb-0">影片已分析，但還沒有對應目前資料的報告。</p>
+      <button class="btn btn-dark btn-sm" type="submit">計算報告</button>
+      <div class="video-analysis-progress muscle-report-progress" hidden>
+        <progress aria-label="肌群報告計算進度" max="100" value="0"></progress>
+        <span role="status"></span>
+      </div>
+      <p class="muscle-report-error" role="alert" hidden></p>
+    </form>
+    {% else %}
+    <p class="mb-0">完成<a
+        href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='combined', angle_section='video') }}">影片分析</a>後會自動產生肌群報告。</p>
+    {% endif %}
+  </section>{% endif %}
+
+  {% if muscle_report %}
+  {% set result = muscle_report.result %}
+  <section class="surface form-panel">
+    <h3 class="angle-analysis-section-title">整體分數</h3>
+    <p class="cycle-table-legend">藍色高於正常，橘色低於正常；顏色越深差異越大。平均踏頻 {{ num(result.cadence_rpm, '%.0f') }} rpm，分析 {{ num(result.turns_analysed, '%.0f') }} 圈。</p>
+    <div class="table-responsive feature-table-wrap">
+      <table class="table table-sm feature-table muscle-score-table">
+        <thead>
+          <tr><th rowspan="2">肌肉</th>{% for phase in result.phases %}<th colspan="2" scope="colgroup">{{ phase.name }} {{ phase.deg[0] }}–{{ phase.deg[1] }}°</th>{% endfor %}</tr>
+          <tr>{% for phase in result.phases %}<th>分布</th><th>強度</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% for muscle in result.muscles if muscle.phases %}
+          <tr><td>{{ muscle_labels[muscle.name] }}</td>{% for phase in muscle.phases %}{{ score(phase.S_dist) }}{{ score(phase.S_int) }}{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="surface form-panel">
+    <h3 class="angle-analysis-section-title">整體指標</h3>
+    <div class="table-responsive feature-table-wrap">
+      <table class="table table-sm feature-table">
+        <thead>
+          <tr><th>肌肉</th><th>放鬆基準 µV</th><th>峰值（放鬆倍數）</th><th>正常倍數</th><th>峰值分數</th><th>活動中心</th><th>正常中心</th><th>偏移</th><th>時機分數</th><th>調變深度</th><th>形狀相關 r</th></tr>
+        </thead>
+        <tbody>
+          {% for muscle in result.muscles %}
+          <tr>
+            <td>{{ muscle_labels[muscle.name] }}</td>
+            <td>{{ num(muscle.baseline_uV, '%.1f') }}</td>
+            <td>{{ '雜訊過高' if muscle.noisy else num(muscle.peak_mult, '%.1f') }}</td>
+            <td>{{ num(muscle.norm_peak_mult, '%.0f') }}</td>
+            {{ score(muscle.S_amp) }}
+            <td>{{ num(muscle.centre_deg, '%.0f°') }}</td>
+            <td>{{ num(muscle.norm_centre_deg, '%.0f°') }}</td>
+            <td>{{ num(muscle.shift_deg, '%+.0f°') }}</td>
+            {{ score(muscle.S_timing) }}
+            <td>{{ num(muscle.modulation, '%.2f') }}</td>
+            <td>{{ num(muscle.shape_r, '%+.2f') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% endif %}
+</section>

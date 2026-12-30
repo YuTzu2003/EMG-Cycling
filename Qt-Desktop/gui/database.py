@@ -1,28 +1,13 @@
 from __future__ import annotations
 
 from .components import (
-    FluentThemeManager,
-    QApplication,
-    QColor,
-    QFrame,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
     QMessageBox,
-    QPalette,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
-    QWidget,
-    Qt,
     SecondAggregator,
     UploadConfig,
     UploadError,
     UploadWriter,
     datetime,
     new_capture_id,
-    np,
-    pg,
     prefixed_id,
     time,
 )

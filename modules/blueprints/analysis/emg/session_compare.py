@@ -1,4 +1,3 @@
-"""兩次測試的比較：先確認肌肉、感測器與濾波條件一致，再計算 RMS 差異。"""
 from __future__ import annotations
 import html
 import math

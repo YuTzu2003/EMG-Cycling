@@ -1,10 +1,9 @@
-// 分析頁共用的 ECharts 設定：工具列（含 CSV 匯出）、自動縮放、數值計算，以及踏板與肌電總覽圖。
 (() => {
   const palette = [
-    '#1684d7', '#e95f54', '#7e57c2', '#00897b', '#f39c12', '#5c6bc0', '#43a047', '#c2185b',
-    '#00a6a6', '#d1495b', '#725ac1', '#6b8e23', '#d97706', '#0077b6', '#9d4edd', '#e76f51',
+    '#009c8d', '#e95f54', '#d13438', '#00897b', '#f39c12', '#5c6bc0', '#43a047', '#c2185b',
+    '#00a6a6', '#d1495b', '#d13438', '#6b8e23', '#d97706', '#0077b6', '#d13438', '#e76f51',
   ];
-  const SIDES = [['L', '左腳', '#1684d7'], ['R', '右腳', '#d97706'], [null, '未分側', '#555']];
+  const SIDES = [['L', '左腳', '#009c8d'], ['R', '右腳', '#d97706'], [null, '未分側', '#555']];
   const finite = value => value !== null && Number.isFinite(Number(value)) ? Number(value) : null;
   const average = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
   const signed = (value, digits = 2) => finite(value) == null ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(digits)}`;
@@ -82,7 +81,7 @@
   const base = (title, chart) => ({
     title: { text: title, left: 'center' },
     tooltip: { trigger: 'axis' },
-    legend: { type: 'scroll', top: 42 },
+    legend: { type: 'scroll', top: 42, left: 'center' },
     toolbox: chartToolbox(chart, title),
     grid: { left: 56, right: 24, top: 82, bottom: 78 },
     dataZoom: [
@@ -112,8 +111,8 @@
         symbolSize: scatter ? 5 : 0,
         smooth: !scatter,
         connectNulls: false,
-        lineStyle: { width: 2, color: scatter ? (index ? '#1684d7' : '#43a047') : color },
-        itemStyle: { color: scatter ? (index ? '#1684d7' : '#43a047') : color },
+        lineStyle: { width: 2, color: scatter ? (index ? '#009c8d' : '#43a047') : color },
+        itemStyle: { color: scatter ? (index ? '#009c8d' : '#43a047') : color },
         areaStyle: scatter ? undefined : { color: `${color}40` },
         markLine: !scatter && (average != null || maximum != null) ? {
           symbol: 'none', label: { color: '#6e6e73' }, data: [
@@ -200,8 +199,22 @@
       ];
       chart.setOption(option);
     },
+    // 兩次測試每圈重複的身體移動；沒有資料的那一次不畫。
+    stabilityCycle({ id, title, unit, series }) {
+      const chart = create(id, series);
+      if (!chart) return;
+      const option = base(title, chart);
+      option.dataZoom = [];
+      option.grid = { left: 58, right: 24, top: 82, bottom: 48, containLabel: true };
+      option.xAxis = { type: 'value', min: 0, max: 360, interval: 90, name: '踩踏角度（°，0° = 右腳最高點）', nameLocation: 'middle', nameGap: 30 };
+      option.yAxis = { type: 'value', name: unit, nameLocation: 'middle', nameGap: 40 };
+      option.series = series.flatMap((data, index) => data ? [{ name: `量測 ${'AB'[index]}`, type: 'line', data,
+        showSymbol: false, lineStyle: { width: 2, color: palette[index] }, itemStyle: { color: palette[index] } }] : []);
+      chart.setOption(option);
+    },
   };
-  window.EmgCharts = { toolbox: chartToolbox, SIDES, finite, average, signed, rolling };
+  const BODY_COLORS = ['#009c8d', '#d97706', '#d13438'];      // 身體穩定度：頭部、肩部、髖部
+  window.EmgCharts = { toolbox: chartToolbox, SIDES, BODY_COLORS, finite, average, signed, rolling };
 
   // 圖表資料放在本檔之後的 <script type="application/json">，等頁面讀完再畫。
   document.addEventListener('DOMContentLoaded', () => {
@@ -217,5 +230,6 @@
       charts.pedalSeries('pedal-balance-chart', session.pedal_balance_series, '%', null, null, color('--chart-balance'), true);
     }
     charts.comparison('comparison-rms-chart', read('comparison-chart-data'));
+    read('stability-chart-data')?.forEach(charts.stabilityCycle);
   });
 })();

@@ -1,4 +1,3 @@
-"""管理指令：建立帳號、重設密碼、管理 API 金鑰與匯入資料。"""
 from __future__ import annotations
 
 import argparse

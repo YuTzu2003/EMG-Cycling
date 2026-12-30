@@ -1,4 +1,3 @@
-"""EMG 前處理與 RMS：逐點因果濾波，與收集端即時計算的結果一致。"""
 from __future__ import annotations
 import math
 import csv

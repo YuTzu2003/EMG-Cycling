@@ -1,9 +1,3 @@
-"""收集端的本機輔助工具（逐秒彙總與識別碼）。
-
-Model B 之後收集端**不連任何資料庫**：原始 CSV 由 StreamWorker 寫在本機，
-上傳走 pipeline/uploader.py 的 HTTP API。原本的 SQL Server 連線（DatabaseConfig /
-SqlServerStorage / DatabaseWriter）已整批移除。
-"""
 from __future__ import annotations
 from datetime import datetime, timedelta
 from threading import Lock

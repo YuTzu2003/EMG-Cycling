@@ -21,8 +21,8 @@
         {% set gender_variant = 'female' if patient_gender == '女性' else ('male' if patient_gender == '男性' else 'other')
         %}
         <span class="analysis-patient-gender-icon analysis-patient-gender-icon--{{ gender_variant }}" role="img"
-          aria-label="{{ patient_gender or '未指定性別' }}">{% if gender_variant == 'female' %}<i class="bi bi-gender-female"
-            aria-hidden="true"></i>{% elif gender_variant == 'male' %}<i class="bi bi-gender-male"
+          aria-label="{{ patient_gender or '未指定性別' }}">{% if gender_variant == 'female' %}<i class="bi bi-person-standing-dress"
+            aria-hidden="true"></i>{% elif gender_variant == 'male' %}<i class="bi bi-person-standing"
             aria-hidden="true"></i>{% else %}<span class="analysis-patient-gender-unknown" aria-hidden="true">?</span>{%
           endif %}</span>
         <div class="analysis-patient-identity-copy">
@@ -62,25 +62,48 @@
     </section>
   </aside>
   <main class="analysis-workbench-main">
-    <div class="modal fade" id="raw-data-import" tabindex="-1" aria-labelledby="raw-data-import-title"
+    <div class="modal fade test-data-upload" id="raw-data-import" tabindex="-1" aria-labelledby="raw-data-import-title"
       aria-hidden="true">
-      <div class="modal-dialog modal-lg">
-        <form method="post" action="{{ url_for('analysis.upload') }}" enctype="multipart/form-data"
-          class="modal-content">
-          <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="test_id"
-            value="{{ record.session_id }}">
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" id="test-data-upload-form" method="post" enctype="multipart/form-data"
+          action="{{ url_for('analysis.upload_session_data', session_id=record.session_id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
           <div class="modal-header">
-            <div>
-              <h2 class="modal-title fs-5" id="raw-data-import-title">匯入原始資料</h2>
-              <p class="text-secondary small mb-0">資料會套用到目前這筆測試並重新分析。</p>
-            </div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            <div class="test-data-upload-heading">
+              <span class="test-data-upload-icon" aria-hidden="true"><i class="bi bi-cloud-arrow-up"></i></span>
+              <h2 class="modal-title fs-5" id="raw-data-import-title">上傳資料</h2>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
           </div>
           <div class="modal-body">
-            <div class="alert alert-warning small">匯入後會覆蓋此測試目前的 EMG、踏板、阻力／訓練器、基準與原始檔資料。</div>
-            <div class="row g-3">{{ csv_inputs('modal', 'col-md-6') }}</div>
+            <p class="test-data-upload-note"><i class="bi bi-info-circle" aria-hidden="true"></i><span>只需選擇要更新的檔案，未選擇的項目會保留原資料。</span></p>
+            <div class="test-data-upload-grid">
+            <fieldset class="test-data-upload-section">
+              <legend><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>原始數據</legend>
+              <div class="row g-3">{{ csv_inputs('modal', 'col-12') }}</div>
+            </fieldset>
+            <fieldset class="test-data-upload-section">
+              <legend><i class="bi bi-camera-video" aria-hidden="true"></i>測試影片</legend>
+              <div class="row g-3">
+                {% for kind, label in video_slots.items() %}
+                {% set video = session_videos.get(kind) %}
+                <div class="col-12">
+                  <label class="form-label" for="test-upload-{{ kind }}">{{ label }}影片</label>
+                  <input class="form-control" type="file" id="test-upload-{{ kind }}" name="{{ kind }}"
+                    accept=".mp4,.mov,.m4v,.avi,.mkv,.webm">
+                  <p class="test-data-upload-current">{% if video %}<i class="bi bi-file-earmark-play" aria-hidden="true"></i>目前：<span title="{{ video.name }}">{{ video.name }}</span>{% else %}尚未上傳{% endif %}</p>
+                </div>
+                {% endfor %}
+              </div>
+            </fieldset>
+            </div>
+            <p class="test-data-upload-error text-danger" role="alert" hidden>請至少選擇一個 CSV 或影片檔案。</p>
           </div>
-          <div class="modal-footer"><button type="button" class="btn btn-outline-secondary"
-              data-bs-dismiss="modal">取消</button><button type="submit" class="btn btn-primary">匯入並重新分析</button></div>
+          <div class="modal-footer">
+            <span class="test-data-upload-summary" aria-live="polite">尚未選擇檔案</span>
+            <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal"><i class="bi bi-x-lg" aria-hidden="true"></i>取消</button>
+            <button class="btn btn-primary" type="submit"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>上傳資料</button>
+          </div>
         </form>
       </div>
     </div>
@@ -114,31 +137,55 @@
     <div class="analysis-toolbar">
       <ul class="nav nav-pills analysis-tabs mb-4" id="analysis-tabs" role="tablist">
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'emg' else '' }}"
-            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg') }}{{ angle_query_suffix }}">肌電分析</a>
+            href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg') }}{{ angle_query_suffix }}">{{ '基準值' if baseline_test else '肌電分析' }}</a>
         </li>
-        <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'pedal' else '' }}"
+        {% if not baseline_test %}<li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'pedal' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='pedal') }}{{ angle_query_suffix }}">踏板分析</a>
         </li>
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'combined' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='combined') }}{{ angle_query_suffix }}">綜合分析</a>
         </li>
+        {% endif %}
         <li class="nav-item"><a class="nav-link {{ 'active' if selected_view == 'files' else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='files') }}{{ angle_query_suffix }}">原始資料</a>
         </li>
       </ul>
       <div class="analysis-page-actions analysis-page-actions-right">
-        <div class="analysis-action-buttons"><a class="btn btn-secondary"
-            href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}">返回</a><button class="btn btn-primary" type="button"
-            data-bs-toggle="modal" data-bs-target="#raw-data-import">匯入原始資料</button><a class="btn btn-dark"
-            href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}">匯出 PDF</a>
+        <div class="analysis-action-buttons"><a class="btn analysis-icon-action"
+            href="{{ url_for('patients.sessions', patient_id=record.patient_id) }}" aria-label="返回" title="返回"><i class="bi bi-arrow-left" aria-hidden="true"></i><span>返回</span></a><button class="btn analysis-icon-action analysis-icon-action--primary" type="button"
+data-bs-toggle="modal" data-bs-target="#raw-data-import" aria-label="上傳資料" title="上傳資料"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><span>上傳資料</span></button>{% if selected_view == 'combined' and angle_section == 'video' and session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}<button type="button" class="btn analysis-icon-action analysis-icon-action--primary video-joint-run" aria-label="{{ '重新分析' if video_analyzed else '開始影片分析' }}" title="{{ '重新分析' if video_analyzed else '開始影片分析' }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>{{ '重新分析' if video_analyzed else '開始影片分析' }}</span></button>{% endif %}{% if not baseline_test %}<a class="btn analysis-icon-action analysis-icon-action--primary"
+            href="{{ url_for('analysis.download_pdf_report', session_id=record.session_id) }}" aria-label="匯出 PDF" title="匯出 PDF"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i><span>匯出 PDF</span></a>{% endif %}
           <form method="post" action="{{ url_for('analysis.delete_session', session_id=record.session_id) }}"
             class="d-inline" data-confirm-title="是否要刪除？" data-confirm-message="確定要永久刪除這次測試的分析與原始資料嗎？此操作無法復原。"><input
               type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit"
-              class="btn btn-danger">刪除測試</button></form>
+              class="btn analysis-icon-action analysis-icon-action--danger" aria-label="刪除測試" title="刪除測試"><i class="bi bi-trash3" aria-hidden="true"></i><span>刪除測試</span></button></form>
         </div>
       </div>
     </div>
     <div class="tab-content analysis-content" id="analysis-content">
+      {% set ready_video_count = session_videos.values()|selectattr('state', 'equalto', 'ready')|list|length %}
+      <section class="analysis-dashboard-metrics" aria-label="測試資料摘要">
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-activity"></i></span>
+          <p>EMG 通道</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ emg_channel_names|length }}</strong><small>肌肉訊號通道</small></div>
+        </article>
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-bicycle"></i></span>
+          <p>踏板資料</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ pedal_sample_count }}</strong><small>筆訊號資料</small></div>
+        </article>
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-speedometer2"></i></span>
+          <p>訓練器資料</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ trainer_sample_count }}</strong><small>筆訊號資料</small></div>
+        </article>
+        <article class="analysis-dashboard-metric">
+          <span class="analysis-dashboard-metric-icon" aria-hidden="true"><i class="bi bi-camera-video"></i></span>
+          <p>已載入影片</p>
+          <div class="analysis-dashboard-metric-value"><strong>{{ ready_video_count }} / {{ video_slots|length }}</strong><small>支測試影片</small></div>
+        </article>
+      </section>
       {% if selected_view == 'pedal' %}
       <section class="tab-pane analysis-pane is-active" id="pedal-tab">
         <form class="angle-chart-controls pedal-ftp-controls" method="get"
@@ -150,7 +197,7 @@
           <label for="pedal-ftp">FTP</label><input id="pedal-ftp" class="form-control" type="number" name="ftp_w"
             min="1" max="600" value="{{ ftp_w }}" required><span>W</span>
           <span class="text-secondary small">僅供騎乘訓練指標計算</span><button class="btn btn-outline-dark btn-sm"
-            type="submit">套用</button>
+            type="submit"><i class="bi bi-check2" aria-hidden="true"></i>套用</button>
         </form>
         {% if chart_payload.pedal_power_series or chart_payload.pedal_cadence_series or chart_payload.pedal_balance_series %}
         {% set pedal_summary = pedal_summary or {} %}
@@ -208,12 +255,13 @@
       {% endif %}
       {% if selected_view == 'emg' %}
       <section class="tab-pane analysis-pane is-active" id="emg-tab">
-        <nav class="angle-view-nav mb-3" aria-label="肌電分析項目">
+        {% if not baseline_test %}<nav class="angle-view-nav mb-3" aria-label="肌電分析項目">
           {% for key, label in [('overview', '肌電振幅'), ('features', '疲勞趨勢')] %}
           <a class="angle-view-link {{ 'active' if emg_section == key else '' }}"
             href="{{ url_for('analysis.session_detail', session_id=record.session_id, view='emg', emg_section=key) }}{{ angle_query_suffix }}">{{ label }}</a>
           {% endfor %}
         </nav>
+        {% endif %}
         {% if emg_section == 'features' %}
         {% if feature_report_html %}
           {{ feature_report_html }}
@@ -279,7 +327,7 @@
           <div id="emg-envelope-chart" class="qt-chart qt-chart-large"></div>
         </div>
         {% elif baseline_records %}
-        <div class="alert alert-info">此筆為基準測試，已保存 {{ baseline_records|length }} 個肌肉基準值。基準測試保存的是 RMS 結果，沒有騎乘 EMG 時間序列圖。
+        <div class="alert alert-info">此筆為基準測試，已保存 {{ baseline_records|length }} 個肌肉基準值。{% if not baseline_test %}基準測試保存的是 RMS 結果，沒有騎乘 EMG 時間序列圖。{% endif %}
         </div>
         <div class="surface table-responsive mb-4">
           <table class="table data-table mb-0">
@@ -302,11 +350,12 @@
           </table>
         </div>
         {% else %}<div class="surface empty mb-4">此測試沒有可分析的 EMG RMS 資料。</div>{% endif %}
-        {% if analysis.emg or not baseline_records %}
+        {% if not baseline_test and (analysis.emg or not baseline_records) %}
         <section class="feature-section feature-section--summary emg-qt-section">
         <div class="emg-qt-heading">
           <h3>基準比較</h3>
-          <p class="emg-baseline-legend"><span class="emg-baseline-higher">紅色：高於基準</span><span class="emg-baseline-lower">綠色：低於基準</span></p>
+          {% set limits = emg_baseline_limits or {'yellow': 20, 'red': 40} %}
+          <p class="emg-baseline-legend"><span class="emg-baseline-green">綠色：與基準相差未滿 {{ '%g'|format(limits.yellow) }}%</span><span class="emg-baseline-yellow">黃色：相差 {{ '%g'|format(limits.yellow) }}–{{ '%g'|format(limits.red) }}%</span><span class="emg-baseline-red">紅色：相差 {{ '%g'|format(limits.red) }}% 以上</span><span>↑ 高於基準　↓ 低於基準</span></p>
         </div>
         <div class="table-responsive feature-table-wrap emg-qt-table">
           <table class="table table-sm feature-table">
@@ -329,9 +378,9 @@
                 <td>{{ num(item.rms_mv.mean, '%.3f mV', '--') }}</td>
                 <td>{{ num(item.rms_mv.max, '%.3f mV', '--') }}</td>
                 <td>{% set baseline = emg_baseline_info.get(slot|string, {}) %}{% if baseline.applied is defined and
-                  baseline.applied is not none %}{% set baseline_change = item.comparison.mean %}<strong class="{{
-                    'emg-baseline-higher' if baseline_change is not none and baseline_change >= 0.0005 else
-                    'emg-baseline-lower' if baseline_change is not none and baseline_change <= -0.0005 else '' }}">{{ num(item.comparison.mean, 'Δ %+.3f mV') }}</strong><small class="d-block text-secondary">已套用 {{
+                  baseline.applied is not none %}<strong{% if baseline.level %} class="emg-baseline-{{ baseline.level }}"{% endif %}>{%
+                    if baseline.percent is number %}{{ '↑' if baseline.percent > 0 else '↓' if baseline.percent < 0 else '' }} {{ '%+.1f%%'|format(baseline.percent) }}（{{ num(item.comparison.mean, '%+.3f mV') }}）{%
+                    else %}—{% endif %}</strong><small class="d-block text-secondary">已套用 {{
                     '%.3f
                     mV'|format(baseline.applied) }}</small>{% elif baseline.reference is defined and baseline.reference
                   is
@@ -364,7 +413,7 @@
         <div class="video-cycle-method-slot">{% if video_cycle_report and angle_section != 'video' %}{{ cycle_method(video_cycle_report) }}{% endif %}</div>
         </div>
       {% endif %}
-      {% if selected_view == 'combined' and angle_section not in ('video', 'cycle') %}
+      {% if selected_view == 'combined' and angle_section not in ('video', 'cycle', 'report') %}
       <section class="tab-pane analysis-pane is-active" id="angle-tab">
         <section class="surface form-panel angle-view-content"
           data-section-title="{{ angle_sections[angle_section] }}">
@@ -387,6 +436,7 @@
           {% endif %}
           {% endif %}
         </section>
+        {% if angle_section == 'polar' %}{% include 'muscle_normal.html' %}{% endif %}
       </section>
       {% endif %}
       {% if selected_view == 'combined' and angle_section == 'cycle' %}
@@ -394,7 +444,7 @@
         {% if video_cycle_report %}
           <section class="surface form-panel video-emg-report" aria-label="影片週期 EMG 分析">
             <h3>每圈肌肉變化比較</h3>
-            <p class="cycle-table-legend">紅色：p 值小於 0.01</p>
+            <p class="cycle-table-legend">紅色：p 值小於 0.05（已依肌肉數校正）</p>
             <div class="video-emg-table table-responsive feature-table-wrap">{{ cycle_summary_table(video_cycle_report.summary) }}</div>
           </section>
           {% if video_cycle_report.cycles %}
@@ -408,8 +458,14 @@
       </section>
       {% endif %}
       {% if selected_view == 'combined' and angle_section == 'video' %}
+      {% from 'playback.html' import playback_bar, playback_signals %}
+      {% set any_video = session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}
       <section class="tab-pane analysis-pane is-active video-review-page" id="video-tab">
         <section class="download-section">
+          <div class="surface playback" tabindex="-1" data-url="{{ url_for('analysis.playback_data', session_id=record.session_id) }}" data-csrf="{{ csrf_token }}">
+          {% if any_video %}{{ playback_bar() }}{% endif %}
+          <div class="playback-layout">
+          <div class="playback-video-column">
           <div class="video-grid">
             {% for kind, label in video_slots.items() %}
             {% set video = session_videos.get(kind) %}
@@ -434,11 +490,12 @@
               </div>
               {% if state == 'ready' %}
               <div class="video-frame">
-                <video class="session-video" controls playsinline webkit-playsinline preload="metadata">
+                <video class="session-video" controls muted playsinline webkit-playsinline preload="metadata">
                   <source src="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}"
                     type="video/mp4">
                   您的瀏覽器不支援內嵌影片播放，請改用較新版本的瀏覽器。
                 </video>
+                <p class="playback-outside" hidden></p>
               </div>
               {% elif state == 'processing' %}
               <div class="video-frame video-frame--processing">
@@ -473,85 +530,28 @@
             </article>
             {% endfor %}
           </div>
-          {% if session_videos.values()|selectattr('state', 'equalto', 'ready')|list %}
-          <div class="video-analysis-area" data-csrf="{{ csrf_token }}">
-          <div class="surface video-analysis-overview">
+          </div>
+          {% if any_video %}<div class="playback-signal-column">{{ playback_signals() }}</div>{% endif %}
+          </div>
+          </div>
+          {% if any_video %}
+          <div class="video-analysis-area" data-csrf="{{ csrf_token }}" data-analysis-url="{{ url_for('analysis.analyze_videos', session_id=record.session_id) }}" data-job-url="{{ url_for('analysis.active_analysis_job', session_id=record.session_id) }}">
+          <section class="surface video-analysis-overview video-analysis-overview--summary mb-3">
             <header class="video-analysis-header video-analysis-overview-header">
               <div>
-                <h3>骨架分析影片</h3>
+                <h3>騎乘摘要</h3>
               </div>
               <div class="video-analysis-header-actions">
                 <span class="video-joint-status" role="status">等待分析</span>
-                <button type="button" class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#video-analysis-settings-modal">分析設定</button>
               </div>
             </header>
-          <section class="video-joint-analysis">
-            <div class="video-result-stage">
-              <div class="video-result-placeholder" role="status"><i class="bi bi-camera-video" aria-hidden="true"></i><strong>尚未分析影片</strong><span>開啟「分析設定」選擇影片並框選病人。</span></div>
-              <video class="video-result-player" controls playsinline preload="metadata" hidden></video>
+            <div class="video-analysis-progress" hidden>
+              <progress aria-label="影片分析進行中" max="100" value="0"></progress>
+              <span class="video-analysis-stage" role="status"></span>
             </div>
-            <p class="video-result-note" role="status"></p>
+          <section class="video-analysis-ride" aria-label="騎乘摘要">
+            <div class="video-summary-cards"><p class="video-summary-empty">完成影片分析後顯示騎乘數據。</p></div>
           </section>
-          <aside class="video-analysis-sidebar" aria-label="影片分析結果">
-            <section class="video-settings-preview" aria-label="分析設定">
-              <p class="video-preview-empty">尚無已完成的分析設定。</p>
-              <dl class="video-preview-details" hidden>
-                <div><dt>分析影片：</dt><dd data-preview="source">—</dd></div>
-                <div><dt>分析側別：</dt><dd data-preview="side">—</dd></div>
-                <div><dt>EMG 對齊：</dt><dd data-preview="alignment">—</dd></div>
-              </dl>
-            </section>
-            <section class="video-analysis-ride" aria-label="騎乘摘要">
-              <div class="video-summary-cards"><p class="video-summary-empty">完成影片分析後顯示騎乘數據。</p></div>
-            </section>
-          </aside>
-          </div>
-            <div class="modal fade" id="video-analysis-settings-modal" tabindex="-1" aria-labelledby="video-analysis-settings-title">
-              <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-                <div class="modal-content">
-                  <div class="modal-header"><h2 class="modal-title fs-5" id="video-analysis-settings-title">影片分析設定</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button></div>
-                  <div class="modal-body">
-            <p class="video-modal-guide">選擇側面影片並框選病人後開始分析。分析會略過原影片第 1 個完整踩踏週期，從第 2 圈的腳踝最低點開始。</p>
-            <div class="video-analysis-workbench">
-              <div class="video-analysis-viewer">
-                <div class="video-joint-stage"><video class="video-joint-player" controls playsinline preload="metadata"></video><canvas class="video-joint-overlay" aria-hidden="true"></canvas></div>
-                <p>在原片上框選病人後分析；完成時，下方會顯示骨架結果影片。</p>
-              </div>
-              <aside class="video-analysis-readout" aria-label="分析設定">
-                <div class="video-analysis-settings">
-                  <h4>分析設定</h4>
-                  <label>側面影片 <select class="form-select form-select-sm video-joint-source">
-                    {% for kind, label in video_slots.items() %}
-                    {% if session_videos.get(kind) and session_videos.get(kind).state == 'ready' %}
-                    <option value="{{ kind }}" {% if kind == saved_video_kind %}selected{% endif %} data-analysis-url="{{ url_for('analysis.video_joint_angles', session_id=record.session_id, kind=kind) }}" data-align-url="{{ url_for('analysis.video_emg_align', session_id=record.session_id, kind=kind) }}" data-saved-url="{{ url_for('analysis.saved_video_analysis', session_id=record.session_id, kind=kind) }}" data-video-url="{{ url_for('analysis.watch_video', session_id=record.session_id, kind=kind) }}">{{ label }}：{{ session_videos[kind].name }}</option>
-                    {% endif %}{% endfor %}
-                  </select></label>
-                  <label>分析側別 <select class="form-select form-select-sm video-joint-side"><option value="R">右腳</option><option value="L">左腳</option></select></label>
-                  <div class="video-analysis-actions">
-                    <button type="button" class="btn btn-secondary btn-sm video-patient-select">① 框選病人</button>
-                    <button type="button" class="btn btn-dark btn-sm video-joint-run">② 分析影片</button>
-                  </div>
-                  <div class="video-analysis-progress" hidden>
-                    <progress aria-label="影片分析進行中" max="100" value="0"></progress>
-                    <span class="video-analysis-stage" role="status"></span>
-                  </div>
-                  <p class="video-modal-status" role="status"></p>
-                </div>
-              </aside>
-            </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          <section class="surface analysis-chart-card mb-3 video-analysis-charts">
-            <div class="video-analysis-trace">
-              <div class="video-analysis-section-head"><h4>腳踝活動軌跡</h4><p>綠線為垂直位置，橘點為最低點；相鄰兩點界定一個完整週期。</p></div>
-              <div class="video-chart-placeholder video-ankle-placeholder" role="img" aria-label="踝點軌跡預留圖表">
-                <div class="video-chart-placeholder-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
-                <p>完成影片分析後，踝點軌跡會顯示在這裡。</p>
-              </div>
-              <div class="qt-chart video-ankle-chart" role="img" aria-label="踝點垂直軌跡與踩踏週期最低點" hidden></div>
-            </div>
             <div class="video-posture-summary">
               <div class="video-analysis-section-head"><h4>每圈最大膝彎曲角度</h4></div>
               <div class="video-posture-placeholder">
@@ -562,6 +562,27 @@
               </div>
               <div class="video-posture-content" hidden></div>
             </div>
+          </section>
+          <section class="surface analysis-chart-card mb-3 video-stability" aria-label="身體穩定度" hidden>
+            <div class="video-analysis-section-head"><h4>身體穩定度</h4><p>側面影片看前後與上下移動，正面影片看左右移動。</p></div>
+            {% for view in ('side', 'front') %}
+            <section class="video-stability-view" data-stability="{{ view }}">
+              <p class="video-summary-empty" hidden></p>
+              <div class="video-stability-result">
+                <div class="video-stability-charts">
+                  <figure class="video-stability-chart"><div class="qt-chart" data-chart="cycle"></div></figure>
+                  <figure class="video-stability-chart"><div class="qt-chart" data-chart="time"></div></figure>
+                  {% if view == 'front' %}<figure class="video-stability-chart video-stability-chart--wide"><div class="qt-chart" data-chart="turns"></div></figure>{% endif %}
+                </div>
+                <div class="table-responsive feature-table-wrap">
+                  <table class="table table-sm feature-table">
+                    <thead><tr><th>部位</th><th>單位</th><th>隨踩踏移動幅度</th><th>緩慢位移範圍</th><th>逐圈散佈 SD</th><th>每圈範圍中位數</th><th>每圈範圍 CV</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+            {% endfor %}
           </section>
           </div>
           {% endif %}
@@ -579,13 +600,34 @@
         </section>
       </section>
       {% endif %}
+      {% if selected_view == 'combined' and angle_section == 'report' %}{% include 'muscle_report.html' %}{% endif %}
       {% if selected_view == 'files' %}
       <section class="tab-pane analysis-pane is-active data-download-page" id="files-tab">
+        <div class="source-primary-grid">
+        <div id="muscle-quality">{% include 'muscle_quality.html' %}</div>
+        <div class="source-download-column">
+        <section class="download-section download-section--raw">
+          <div class="download-section-heading">
+            <div>
+              <h2>原始檔案</h2>
+            </div>
+          </div>
+          {% set raw_files = files | rejectattr('kind', 'equalto', 'video2') | list %}
+          {% if raw_files %}<div class="download-card-grid">
+            {% for file in raw_files %}<article class="download-file-card download-file-card--raw">
+              <div class="source-file-info"><span class="source-file-icon source-file-icon--csv" aria-hidden="true"><i class="bi bi-filetype-csv"></i></span><div><span class="download-file-type">{{ raw_file_label(file.kind) }}</span></div></div>
+              <a class="btn btn-outline-dark btn-sm source-download-icon" aria-label="下載 {{ raw_file_label(file.kind) }} CSV" title="下載 CSV"
+                href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}"><i
+                  class="bi bi-download" aria-hidden="true"></i></a>
+            </article>{% endfor %}
+          </div>{% else %}<div class="download-empty"><strong>沒有另外保存的原始 CSV
+              檔案</strong><span>此筆測試仍可下載下方由資料庫整理出的處理後資料。</span>
+          </div>{% endif %}
+        </section>
         <section class="download-section download-section--processed">
           <div class="download-section-heading">
             <div>
               <h2>處理後資料</h2>
-              <p>由資料庫整理後的 CSV，可直接用於後續統計與判讀。</p>
             </div>
           </div>
           <div class="download-card-grid">
@@ -594,36 +636,36 @@
             ('trainer','Trainer','阻力、目標功率、速度與訓練器狀態'),
             ('baseline','Baseline','各肌肉基準 RMS、測量時間與判讀門檻')] %}
             <article class="download-file-card download-file-card--{{ kind }}">
-              <div><span class="download-file-type">{{ name }}</span>
+              <div class="source-file-info"><span class="source-file-icon" aria-hidden="true"><i class="bi {{ {'emg': 'bi-activity', 'pedal': 'bi-bicycle', 'trainer': 'bi-speedometer2', 'baseline': 'bi-bar-chart-line'}[kind] }}"></i></span><div><span class="download-file-type">{{ name }}</span>
                 <p>{{ description }}</p>
-              </div>
-              <a class="btn btn-outline-dark btn-sm"
+              </div></div>
+              <a class="btn btn-outline-dark btn-sm source-download-icon" aria-label="下載 {{ name }} CSV" title="下載 CSV"
                 href="{{ url_for('analysis.download_processed_data', session_id=record.session_id, kind=kind) }}"><i
-                  class="bi bi-download" aria-hidden="true"></i>下載 CSV</a>
+                  class="bi bi-download" aria-hidden="true"></i></a>
             </article>
             {% endfor %}
           </div>
         </section>
-        <section class="download-section download-section--raw">
+        </div>
+        </div>
+        {% set ready_videos = session_videos.items()|selectattr('1.state', 'equalto', 'ready')|list if baseline_test else [] %}
+        {% if ready_videos %}<section class="download-section download-section--raw source-video-section">
           <div class="download-section-heading">
             <div>
-              <h2>原始匯入檔案</h2>
-              <p>保留當時上傳的 CSV，可重新匯入或另行檢查。</p>
+              <h2>影片</h2>
             </div>
           </div>
-          {% set raw_files = files | rejectattr('kind', 'equalto', 'video2') | list %}
-          {% if raw_files %}<div class="download-card-grid">
-            {% for file in raw_files %}<article class="download-file-card download-file-card--raw">
-              <div><span class="download-file-type">{{ raw_file_label(file.kind) }}</span>
-              </div>
-              <a class="btn btn-outline-dark btn-sm"
-                href="{{ url_for('analysis.download_file', session_id=record.session_id, kind=file.kind) }}"><i
-                  class="bi bi-download" aria-hidden="true"></i>下載 CSV</a>
+          <div class="download-card-grid">
+            {% for kind, video in ready_videos %}<article class="download-file-card download-file-card--raw">
+              <div class="source-file-info"><span class="source-file-icon" aria-hidden="true"><i class="bi bi-camera-video"></i></span><div><span class="download-file-type">{{ video_slots[kind] }}</span>
+                <p>{{ video.name }}</p>
+              </div></div>
+              <a class="btn btn-outline-dark btn-sm source-download-icon" aria-label="下載{{ video_slots[kind] }}影片" title="下載影片"
+                href="{{ url_for('analysis.download_video', session_id=record.session_id, kind=kind) }}"><i
+                  class="bi bi-download" aria-hidden="true"></i></a>
             </article>{% endfor %}
-          </div>{% else %}<div class="download-empty"><strong>沒有另外保存的原始 CSV
-              檔案</strong><span>此筆測試仍可下載上方由資料庫整理出的處理後資料。</span>
-          </div>{% endif %}
-        </section>
+          </div>
+        </section>{% endif %}
       </section>
       {% endif %}
     </div>
@@ -631,8 +673,12 @@
 </div>
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/analysis-sidebar.js', v='1') }}"></script>
+<script src="{{ url_for('static', filename='js/test-data-upload.js', v='1') }}"></script>
 <script id="session-chart-data" type="application/json">{{ chart_payload|tojson }}</script>
-{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='49') }}"></script>{% endif %}
-{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='19') }}"></script>{% endif %}
-{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='47') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section == 'video' %}<script src="{{ url_for('static', filename='js/video-playback.js', v='29-media-paths') }}"></script>
+<script src="{{ url_for('static', filename='js/video-joint-angles.js', v='64-resume-server-job') }}"></script>{% endif %}
+{% if emg_fatigue %}<script src="{{ url_for('static', filename='js/emg-fatigue.js', v='20') }}"></script>{% endif %}
+{% if video_cycle_report and selected_view == 'combined' %}<script src="{{ url_for('static', filename='js/video-cycle-report.js', v='58') }}"></script>{% endif %}
+{% if selected_view == 'combined' and angle_section in ('report', 'polar') %}<script src="{{ url_for('static', filename='js/muscle-report.js', v='4-score-style') }}"></script>{% endif %}
 {% endblock %}

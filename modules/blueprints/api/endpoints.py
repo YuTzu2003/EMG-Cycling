@@ -1,4 +1,3 @@
-"""提供收集端程式使用的 API：受測者、基準值與 CSV 上傳，以 API 金鑰驗證。"""
 from __future__ import annotations
 
 import json

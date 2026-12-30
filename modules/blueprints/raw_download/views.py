@@ -1,4 +1,3 @@
-"""原始資料下載：列出測試並串流輸出 EMG CSV。"""
 from __future__ import annotations
 
 import csv
@@ -10,6 +9,7 @@ from flask import Blueprint, Response, abort, render_template
 
 from modules.common import format_local_time
 from modules.services import auth, pg
+from modules.services.normalized_sessions import DURATION_SQL
 
 raw_download_bp = Blueprint("raw_download", __name__, url_prefix="/raw", template_folder="templates")
 
@@ -29,7 +29,7 @@ def _safe_filename(value: str) -> str:
 def index() -> str:
     with pg.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            """SELECT s.session_id, p.patient_id, s.capture_id, s.started_at, s.test_time_sec,
+            f"""SELECT s.session_id, p.patient_id, s.capture_id, s.started_at, {DURATION_SQL},
                       (SELECT count(*) FROM session_channel sc WHERE sc.session_id = s.session_id)
                FROM session s JOIN patient p ON p.patient_id = s.patient_id
                WHERE s.state = 'ready'

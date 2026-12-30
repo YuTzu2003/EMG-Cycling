@@ -1,4 +1,3 @@
-"""Flask 應用程式組裝：設定、登入與 CSRF 檢查、共用模板變數與各 Blueprint 註冊。"""
 from __future__ import annotations
 import logging
 import os
@@ -18,11 +17,12 @@ from modules.services.normalized_sessions import list_sessions
 from modules.services.patients import list_patients
 
 from .analysis import analysis_bp
-from .analysis.video.routes import MAX_VIDEO_UPLOAD_BYTES, VIDEO_UPLOAD_ENDPOINT
+from .analysis.video.routes import MAX_VIDEO_UPLOAD_BYTES, VIDEO_UPLOAD_ENDPOINT, SESSION_UPLOAD_ENDPOINT
 from .api import api_bp
 from .auth import auth_bp
 from .patient import patient_bp
 from .raw_download import raw_download_bp
+from .system import system_bp
 
 PUBLIC_ENDPOINTS = {"auth.login", "static"}
 general_bp = Blueprint("general", __name__)
@@ -107,7 +107,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             abort(403, "HTTPS proxy is required for this site.")
         if request.path.startswith("/api/"):
             return None
-        if request.endpoint == VIDEO_UPLOAD_ENDPOINT:
+        if request.endpoint in {VIDEO_UPLOAD_ENDPOINT, SESSION_UPLOAD_ENDPOINT}:
             request.max_content_length = MAX_VIDEO_UPLOAD_BYTES
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             expected = session.get("csrf_token", "")
@@ -125,6 +125,6 @@ def create_app(test_config: dict | None = None) -> Flask:
     def too_large(_error):
         return render_template("error.html", message="上傳檔案不可超過 256 MB。"), 413
 
-    for blueprint in (auth_bp, general_bp, patient_bp, analysis_bp, raw_download_bp, api_bp):
+    for blueprint in (auth_bp, general_bp, patient_bp, analysis_bp, raw_download_bp, system_bp, api_bp):
         app.register_blueprint(blueprint)
     return app

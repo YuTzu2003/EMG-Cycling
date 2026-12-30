@@ -1,8 +1,8 @@
-// Show jobs started in this browser tab while the user navigates the website.
 (() => {
   const prefix = 'video-analysis-job:';
-  const labels = { queued: '等待分析', pose: '正在辨識姿勢', render: '正在產生骨架影片',
-    transcode: '正在轉換影片格式', emg: '正在計算肌電分析' };
+  const labels = { queued: '待處理', pose: '正在辨識姿勢', render: '正在產生骨架影片',
+    transcode: '正在轉換影片格式', emg: '正在計算肌電分析',
+    muscle: '正在計算肌群報告', pdf: '正在產生 PDF 報告' };
   const notice = document.createElement('aside');
   notice.className = 'video-job-notice';
   notice.hidden = true;
@@ -26,7 +26,7 @@
         const bar = document.createElement('progress');
         const link = document.createElement('a');
         const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
-        heading.textContent = job.state === 'done' ? '影片分析完成' : job.state === 'error' ? '影片分析未完成' : '影片分析進行中';
+        AnalysisJobUI.render(heading, job);
         detail.textContent = job.state === 'done' ? '已儲存分析結果' : job.state === 'error'
           ? (job.error || '請返回查看分析狀態') : `${labels[job.stage] || '處理中'} · 預估 ${percent}%`;
         bar.max = 100;

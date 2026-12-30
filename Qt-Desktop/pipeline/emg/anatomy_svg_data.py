@@ -1,4 +1,3 @@
-"""Bundled anatomy artwork used by the body map."""
 from __future__ import annotations
 
 import json

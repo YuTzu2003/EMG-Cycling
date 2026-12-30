@@ -1,4 +1,3 @@
-// 使用者管理：左側清單切換右側面板，展開時才讀取該帳號的 API 紀錄。
 (() => {
   const rows = [...document.querySelectorAll('.user-directory-row')];
   const panels = [...document.querySelectorAll('[data-user-panel]')];

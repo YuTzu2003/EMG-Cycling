@@ -1,20 +1,3 @@
-"""裝置 token 的本機安全保存。
-
-設計目標：讓診間電腦**設定一次就記住**裝置 token，醫師日後開程式不用再輸入，
-同時**不要把 token 以明文落地**。
-
-做法：用 Windows DPAPI（``CryptProtectData`` / ``CryptUnprotectData``）加密，
-再把密文（base64）存進 QSettings。重點：
-
-- **不新增第三方相依**（只用標準庫 ctypes），所以打包成 standalone exe 不會漏後端。
-- DPAPI 以「目前登入的 Windows 使用者」為金鑰：換使用者帳號或換電腦就解不開，
-  正是我們要的安全性（別台電腦即使複製了設定檔也拿不到 token）。
-- 非 Windows 平台（開發機）退回 base64（僅混淆、非加密），並標上前綴以便辨識。
-
-公開 API：``encode_secret(plain) -> stored``、``decode_secret(stored) -> plain``。
-``stored`` 字串帶前綴（``dpapi:`` / ``plain:``）；無法辨識或解密失敗一律回空字串，
-呼叫端據此要求使用者重新輸入，而不是當掉。
-"""
 from __future__ import annotations
 
 import base64

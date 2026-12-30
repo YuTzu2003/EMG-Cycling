@@ -1,4 +1,3 @@
-"""Versioned, device-independent cycling session analysis."""
 from __future__ import annotations
 
 import json

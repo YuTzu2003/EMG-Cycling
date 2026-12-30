@@ -91,59 +91,6 @@ class SensorLegendToggle(QWidget):
         super().mousePressEvent(event)
 
 
-class PowerBalanceRing(QWidget):
-    def __init__(self, side: str, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.side = side
-        self.balance: float | None = None
-        self.power_w: float | None = None
-        self.active_color = QColor("#107c10")
-        self.track_color = QColor("#d1d1d1")
-        self.text_color = QColor("#242424")
-        # Keep the summary visual compact while retaining enough space for
-        # the power and balance labels at normal desktop text scaling.
-        self.setMinimumSize(145, 170)
-        self.setMaximumSize(165, 185)
-        self.setAccessibleName(f"{side}腳估計功率與平衡")
-
-    def setValues(self, balance: float | None, power_w: float | None) -> None:
-        self.balance = balance if balance is not None and 0 <= balance <= 100 else None
-        self.power_w = power_w
-        if self.balance is None or self.power_w is None:
-            self.setAccessibleDescription("沒有有效的左右平衡資料。")
-        else:
-            self.setAccessibleDescription(f"平均估計功率 {self.power_w:.1f} W，平衡 {self.balance:.1f}%。")
-        self.update()
-
-    def setThemeColors(self, active: str, track: str, text: str) -> None:
-        self.active_color = QColor(active)
-        self.track_color = QColor(track)
-        self.text_color = QColor(text)
-        self.update()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        content = self.rect().adjusted(12, 12, -12, -12)
-        diameter = min(content.width(), content.height())
-        ring = QRectF(content.center().x() - diameter / 2, content.center().y() - diameter / 2,diameter, diameter,)
-        pen = QPen(self.track_color, 18)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(ring)
-        if self.balance is not None:
-            pen.setColor(self.active_color)
-            painter.setPen(pen)
-            painter.drawArc(ring, 90 * 16, -round(self.balance * 3.6 * 16))
-        painter.setPen(self.text_color)
-        def label_rect(ratio: float) -> QRectF:
-            return QRectF(ring.left(), ring.top() + diameter * ratio, diameter, 19)
-        painter.drawText(label_rect(.20), Qt.AlignmentFlag.AlignHCenter, self.side)
-        power_text = "--" if self.power_w is None else f"{self.power_w:.1f} W"
-        painter.drawText(label_rect(.42), Qt.AlignmentFlag.AlignHCenter, power_text)
-        balance_text = "無有效資料" if self.balance is None else f"平衡 {self.balance:.1f}%"
-        painter.drawText(label_rect(.64), Qt.AlignmentFlag.AlignHCenter, balance_text)
 
 class MappingEditorDialog(QDialog):
     def __init__(self, mappings: list[SensorMapping], active_slots: set[int], parent: QWidget | None = None) -> None:

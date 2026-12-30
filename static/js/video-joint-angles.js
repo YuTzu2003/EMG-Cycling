@@ -1,136 +1,30 @@
-// 影片姿勢分析：框選病人、送出背景作業並等待結果、顯示骨架影片與踩踏摘要，以及 EMG 對齊微調。
 document.querySelectorAll('.video-analysis-area').forEach(panel => {
-  const source = panel.querySelector('.video-joint-source');
-  const button = panel.querySelector('.video-joint-run');
-  const selectButton = panel.querySelector('.video-patient-select');
+  const url = panel.dataset.analysisUrl;
+  const button = document.querySelector('.analysis-action-buttons .video-joint-run');
+  if (!button) return;
   const status = panel.querySelector('.video-joint-status');
-  const ankleTarget = panel.querySelector('.video-ankle-chart');
-  const anklePlaceholder = panel.querySelector('.video-ankle-placeholder');
-  const player = panel.querySelector('.video-joint-player');
-  const resultPlayer = panel.querySelector('.video-result-player');
-  const resultPlaceholder = panel.querySelector('.video-result-placeholder');
-  const overlay = panel.querySelector('.video-joint-overlay');
   const summaryTarget = panel.querySelector('.video-summary-cards');
   const postureTarget = panel.querySelector('.video-posture-content');
   const posturePlaceholder = panel.querySelector('.video-posture-placeholder');
-  const resultNote = panel.querySelector('.video-result-note');
-  const modalStatus = panel.querySelector('.video-modal-status');
   const progress = panel.querySelector('.video-analysis-progress');
   const progressLabel = panel.querySelector('.video-analysis-stage');
   const jobMessages = {
-    queued: '正在排隊，輪到這筆測試時會自動開始。',
+    queued: '待處理',
     pose: '正在辨識影片中的姿勢…',
     render: '正在產生骨架影片…',
     transcode: '正在轉換影片格式…',
     emg: '正在對齊並計算 EMG…',
+    muscle: '正在計算肌群報告…',
+    pdf: '正在產生 PDF 報告…',
   };
-  const previewEmpty = panel.querySelector('.video-preview-empty');
-  const previewDetails = panel.querySelector('.video-preview-details');
-  const previewValue = name => panel.querySelector(`[data-preview="${name}"]`);
-  const color = name => getComputedStyle(panel).getPropertyValue(name).trim();
-  const { average } = window.EmgCharts;
+  const { average, finite, toolbox, BODY_COLORS } = window.EmgCharts;
   const kneeFlexion = angle => angle == null ? null : 180 - angle;
-  let ankleChart, analysis, roi, dragStart, draft, requestId = 0;
-  let sourceLoaded = null, resultLoaded = null;
+  let analysis;
 
-  // 踝點軌跡圖只建立一次；點選圖表會跳到該時間的影片畫面。
-  function ensureAnkleChart() {
-    if (ankleChart) return;
-    ankleChart = echarts.init(ankleTarget);
-    if (window.ResizeObserver) new ResizeObserver(() => ankleChart.resize()).observe(ankleTarget);
-    ankleChart.getZr().on('click', event => {
-      if (!analysis || !ankleChart.containPixel('grid', [event.offsetX, event.offsetY])) return;
-      const time = ankleChart.convertFromPixel({ xAxisIndex: 0 }, [event.offsetX, event.offsetY])[0];
-      if (Number.isFinite(time)) {
-        const clipTime = Math.max(analysis.analysis_start_s, Math.min(analysis.analysis_end_s, time));
-        resultPlayer.currentTime = clipTime;
-      }
-    });
-  }
-  function showPlaceholders(visible) {
-    anklePlaceholder.hidden = posturePlaceholder.hidden = !visible;
-    ankleTarget.hidden = postureTarget.hidden = visible;
-  }
   function emptyNote(text) {
     return Object.assign(document.createElement('p'), { className: 'video-summary-empty', textContent: text });
   }
 
-  function clearAnalysis() {
-    requestId += 1;
-    analysis = null;
-    resultPlayer.pause();
-    resultPlayer.removeAttribute('src');
-    resultPlayer.load();
-    resultLoaded = null;
-    summaryTarget.replaceChildren(emptyNote('完成影片分析後顯示騎乘數據。'));
-    postureTarget.replaceChildren();
-    showPlaceholders(true);
-    updatePreview();
-    updateViewButtons();
-  }
-
-  function updatePreview() {
-    previewEmpty.hidden = !!analysis;
-    previewDetails.hidden = !analysis;
-    if (!analysis) return;
-    const side = analysis.side === 'R' ? '右腳' : analysis.side === 'L' ? '左腳' : '—';
-    const alignment = analysis.emg_alignment || {};
-    previewValue('source').textContent = source.selectedOptions[0]?.textContent.trim() || '—';
-    previewValue('side').textContent = side;
-    previewValue('alignment').textContent = Number.isFinite(alignment.anchor_s)
-      ? `${Number(alignment.anchor_s).toFixed(3)} 秒` : (alignment.reason || '未對齊');
-  }
-
-  function updateViewButtons() {
-    const hasResult = !!analysis?.skeleton_url;
-    resultPlaceholder.hidden = hasResult;
-    resultPlayer.hidden = !hasResult;
-    resultNote.textContent = analysis && !hasResult ? (analysis.skeleton_error
-      ? `骨架影片產生失敗：${analysis.skeleton_error}` : '骨架影片未產生，請重新分析影片。')
-      : hasResult ? '' : '尚未分析；請開啟分析設定。';
-    modalStatus.textContent = analysis && !hasResult ? resultNote.textContent : '';
-  }
-  function setView(view) {
-    if (view === 'result' && analysis?.skeleton_url) {
-      if (analysis.skeleton_url !== resultLoaded) {
-        resultPlayer.pause();
-        resultPlayer.src = analysis.skeleton_url;
-        resultPlayer.load();
-        resultLoaded = analysis.skeleton_url;
-      }
-    } else {
-      const src = source.selectedOptions[0]?.dataset.videoUrl;
-      if (src && src !== sourceLoaded) {
-        player.pause();
-        player.src = src;
-        player.load();
-        sourceLoaded = src;
-      }
-    }
-    updateViewButtons();
-    drawOverlay();
-  }
-
-  // 骨架影片只在分析區間內播放。
-  function keepPlayerInAnalyzedRange() {
-    if (!analysis) return;
-    const end = Math.min(analysis.analysis_end_s, Number.isFinite(resultPlayer.duration) ? resultPlayer.duration : Infinity);
-    if (resultPlayer.currentTime > end + .02) { resultPlayer.pause(); resultPlayer.currentTime = end; }
-  }
-  function chooseVideo() {
-    sourceLoaded = null;
-    clearAnalysis();
-    setView('frame');
-    status.textContent = '等待分析';
-    modalStatus.textContent = '';
-    roi = null;
-    overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
-    loadSaved();
-  }
-  source.addEventListener('change', chooseVideo);
-
-  const side = panel.querySelector('.video-joint-side');
-  const jobControls = [source, side, selectButton, button];
   const jobStorageKey = `video-analysis-job:${location.pathname}`;
 
   function rememberJob(job) {
@@ -142,135 +36,57 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
 
   async function jobResponse(url, options) {
     const response = await fetch(url, { cache: 'no-store', ...options });
-    if (response.redirected || response.status === 401) throw new Error('登入已過期，請重新登入。');
+    if (response.redirected || response.status === 401) throw Object.assign(new Error('登入已過期，請重新登入。'), { status: 401 });
     const payload = await response.json().catch(() => null);
-    if (!response.ok || !payload) throw new Error(payload?.error || `無法讀取影片作業（${response.status}）。`);
+    if (!response.ok || !payload) throw Object.assign(new Error(payload?.error || `無法讀取影片作業（${response.status}）。`), { status: response.status });
     return payload;
   }
 
+  async function readJobWithRetry(target) {
+    while (true) {
+      try { return await jobResponse(target); }
+      catch (error) {
+        if ([401, 403, 404].includes(error.status)) throw error;
+        progressLabel.textContent = '連線暫時中斷，正在重新連線；作業進度恢復後會自動更新。';
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+    }
+  }
+
   // 每 1.5 秒查詢作業進度；作業記在 sessionStorage，重新整理後可接續等待。
-  async function waitForJob(job, operation) {
-    rememberJob({ ...job, operation, source: source.value });
+  async function waitForJob(job) {
     while (job.state !== 'done' && job.state !== 'error') {
+      AnalysisJobUI.render(status, job);
       const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
       const message = `${jobMessages[job.stage] || jobMessages.queued} 預估 ${percent}%`;
       progress.querySelector('progress').value = percent;
       progressLabel.textContent = message;
-      status.textContent = message;
-      rememberJob({ ...job, operation, source: source.value });
+      rememberJob(job);
       window.dispatchEvent(new Event('video-job-update'));
       await new Promise(resolve => setTimeout(resolve, 1500));
-      job = { ...job, ...await jobResponse(job.status_url) };
+      job = { ...job, ...await readJobWithRetry(job.status_url) };
     }
     rememberJob(null);
     window.dispatchEvent(new Event('video-job-update'));
     if (job.state === 'error') throw new Error(job.error || '影片分析失敗。');
   }
 
-  async function runJob(operation, submit) {
-    jobControls.forEach(control => { control.disabled = true; });
+  async function runJob(submit) {
+    button.disabled = true;
+    AnalysisJobUI.render(status, { state: 'queued', progress: 0 });
     progress.hidden = false;
     progressLabel.textContent = '正在送出影片作業…';
-    modalStatus.textContent = '';
     try {
-      const job = await submit();
-      await waitForJob(job, operation);
-      const result = await jobResponse(source.selectedOptions[0].dataset.savedUrl);
-      if (result.side) side.value = result.side;
-      roi = null;
-      showResult(result);
-      status.textContent = operation === 'align' ? 'EMG 對齊已更新。' : `分析完成，已儲存 ${result.cycles.length} 個完整圈。`;
-      if (operation === 'pose' && result.skeleton_url) bootstrap.Modal.getInstance(settingsModal)?.hide();
+      await waitForJob(await submit());
+      showResult(await jobResponse(url), true);
+      AnalysisJobUI.render(status, { state: 'done', progress: 100 });
     } catch (error) {
-      status.textContent = error.message;
-      modalStatus.textContent = error.message;
+      AnalysisJobUI.render(status, { state: 'error', error: error.message });
     } finally {
       progress.hidden = true;
-      jobControls.forEach(control => { control.disabled = false; });
+      button.disabled = false;
     }
   }
-
-  panel.querySelector('.video-joint-side').addEventListener('change', () => {
-    status.textContent = '已切換側別，請重新分析'; modalStatus.textContent = status.textContent; drawOverlay();
-  });
-
-  function pointerPosition(event) {
-    const rect = overlay.getBoundingClientRect();
-    return [Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-      Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))];
-  }
-  function selectedRectangle(a, b) {
-    return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]),
-      w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
-  }
-  selectButton.addEventListener('click', () => {
-    setView('frame');
-    player.pause();
-    overlay.style.pointerEvents = 'auto';
-    overlay.style.cursor = 'crosshair';
-    status.textContent = '在原影片上拖曳框選病人全身';
-    modalStatus.textContent = status.textContent;
-  });
-  overlay.addEventListener('pointerdown', event => {
-    if (overlay.style.pointerEvents !== 'auto') return;
-    dragStart = pointerPosition(event);
-    overlay.setPointerCapture(event.pointerId);
-  });
-  overlay.addEventListener('pointermove', event => {
-    if (!dragStart) return;
-    draft = selectedRectangle(dragStart, pointerPosition(event));
-    drawOverlay();
-  });
-  overlay.addEventListener('pointerup', event => {
-    if (!dragStart) return;
-    draft = selectedRectangle(dragStart, pointerPosition(event));
-    dragStart = null;
-    if (draft.w >= .04 && draft.h >= .04) {
-      roi = draft;
-      status.textContent = '已框選病人，可開始分析';
-    } else status.textContent = '框選範圍太小，請重新框選';
-    modalStatus.textContent = status.textContent;
-    draft = null;
-    overlay.style.pointerEvents = 'none';
-    overlay.style.cursor = 'default';
-    drawOverlay();
-  });
-
-  // 在原片上畫出病人框選範圍（座標為 0–1 的相對比例）。
-  function drawOverlay() {
-    const rect = player.getBoundingClientRect();
-    overlay.width = Math.round(rect.width);
-    overlay.height = Math.round(rect.height);
-    const ctx = overlay.getContext('2d');
-    const box = draft || roi;
-    if (box) {
-      ctx.strokeStyle = color('--video-roi'); ctx.lineWidth = 3;
-      ctx.strokeRect(box.x * overlay.width, box.y * overlay.height,
-        box.w * overlay.width, box.h * overlay.height);
-    }
-  }
-
-  player.addEventListener('timeupdate', drawOverlay);
-  player.addEventListener('seeked', drawOverlay);
-  player.addEventListener('play', () => {
-    const tick = () => { if (!player.paused) { drawOverlay(); requestAnimationFrame(tick); } };
-    requestAnimationFrame(tick);
-  });
-  resultPlayer.addEventListener('timeupdate', keepPlayerInAnalyzedRange);
-  resultPlayer.addEventListener('seeked', keepPlayerInAnalyzedRange);
-  resultPlayer.addEventListener('loadedmetadata', keepPlayerInAnalyzedRange);
-  resultPlayer.addEventListener('error', () => {
-    if (analysis?.skeleton_url) resultNote.textContent = '骨架影片無法載入，請重新分析影片。';
-  });
-  resultPlayer.addEventListener('play', () => {
-    if (analysis && resultPlayer.currentTime >= analysis.analysis_end_s - .02)
-      resultPlayer.currentTime = analysis.analysis_start_s;
-    keepPlayerInAnalyzedRange();
-  });
-  if (window.ResizeObserver) new ResizeObserver(drawOverlay).observe(player);
-  const settingsModal = panel.querySelector('#video-analysis-settings-modal');
-  settingsModal.addEventListener('shown.bs.modal', drawOverlay);
-  settingsModal.addEventListener('hide.bs.modal', () => player.pause());
 
   function summaryCard(label, value, modifier) {
     const card = document.createElement('div');
@@ -335,6 +151,27 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
       grid.append(bar);
     });
     postureTarget.append(grid);
+    if (grid.scrollWidth > grid.clientWidth + 1) {
+      grid.classList.add('is-scrollable');
+      let dragStart = null;
+      grid.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        dragStart = { x: event.clientX, scrollLeft: grid.scrollLeft };
+        grid.classList.add('is-dragging');
+        grid.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      });
+      grid.addEventListener('pointermove', event => {
+        if (dragStart) grid.scrollLeft = dragStart.scrollLeft - (event.clientX - dragStart.x);
+      });
+      const stopDragging = () => {
+        dragStart = null;
+        grid.classList.remove('is-dragging');
+      };
+      grid.addEventListener('pointerup', stopDragging);
+      grid.addEventListener('pointercancel', stopDragging);
+      grid.addEventListener('lostpointercapture', stopDragging);
+    }
     const mean = average(maxima);
     const variability = Math.sqrt(maxima.reduce((s, v) => s + (v - mean) ** 2, 0) / maxima.length);
     const narrative = document.createElement('p');
@@ -344,83 +181,117 @@ document.querySelectorAll('.video-analysis-area').forEach(panel => {
     postureTarget.append(narrative);
   }
 
-  function showResult(result) {
+  function showResult(result, reanalyzed = false) {
     analysis = result;
-    updatePreview();
-    setView('result');
-    showPlaceholders(false);
-    ensureAnkleChart();
-    requestAnimationFrame(() => ankleChart.resize());
-    ankleChart.setOption({
-      tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '無資料' : Number(value).toFixed(3) },
-      legend: { data: ['踝點軌跡', '週期最低點'] },
-      grid: { left: 54, right: 24, top: 48, bottom: 68 },
-      xAxis: { type: 'value', min: result.analysis_start_s, max: result.analysis_end_s, name: '影片時間（秒）' },
-      yAxis: { type: 'value', inverse: true, min: 0, max: 1, name: '踝點垂直位置' },
-      dataZoom: [{ type: 'inside' }, { type: 'slider', height: 16, bottom: 12 }],
-      series: [
-        { name: '踝點軌跡', type: 'line', data: result.ankle_trace,
-          showSymbol: false, connectNulls: false, itemStyle: { color: color('--video-trace') },
-          lineStyle: { color: color('--video-trace'), width: 2 },
-          markLine: { silent: true, symbol: 'none', label: { show: false },
-            data: result.cycles.map(([start]) => ({ xAxis: start, lineStyle: { color: color('--video-trace'), opacity: .22 } })) } },
-        { name: '週期最低點', type: 'scatter', data: result.cycle_peaks,
-          symbolSize: 10, itemStyle: { color: color('--video-marker') } },
-      ],
-    }, true);
-    renderRideSummary(); renderPostureSummary(); drawOverlay();
+    button.setAttribute('aria-label', '重新分析');
+    button.title = '重新分析';
+    button.querySelector('span').textContent = '重新分析';
+    posturePlaceholder.hidden = true;
+    postureTarget.hidden = false;
+    window.VideoSync?.show(result, reanalyzed);
+    renderRideSummary(); renderPostureSummary(); renderStability();
   }
 
-  // 載入上次分析；骨架影片遺失但資料完整時自動重新產生。
-  async function loadSaved({ restore = true } = {}) {
-    const option = source.selectedOptions[0];
-    if (!option) return;
-    const currentRequest = requestId;
+  function lineChart(node, title, xAxis, yName, series, zoom) {
+    const chart = echarts.getInstanceByDom(node) || echarts.init(node);
+    chart.setOption({
+      title: { text: title, left: 'center' }, toolbox: toolbox(chart, title),
+      legend: { type: 'scroll', top: 42, left: 'center' },
+      tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(1)}%` },
+      grid: { left: 70, right: 28, top: 84, bottom: zoom ? 78 : 58, containLabel: true },
+      xAxis: { type: 'value', nameLocation: 'middle', nameGap: 32, ...xAxis },
+      yAxis: { type: 'value', scale: true, name: yName, nameLocation: 'middle', nameGap: 48 },
+      dataZoom: zoom ? [{ type: 'inside', filterMode: 'none' }, { type: 'slider', height: 16, bottom: 12, filterMode: 'none' }] : [],
+      series: series.map(([name, data], index) => ({ name, type: 'line', showSymbol: false, data,
+        lineStyle: { width: 2, color: BODY_COLORS[index] }, itemStyle: { color: BODY_COLORS[index] } })),
+    }, true);
+    requestAnimationFrame(() => chart.resize());
+  }
+
+  // 側面以軀幹長、正面以肩寬為 100%；舊的分析結果沒有穩定度時不顯示整個區塊。
+  function renderStability() {
+    const section = panel.querySelector('.video-stability');
+    const measured = analysis.stability || {};
+    section.hidden = !measured.side && !measured.front;
+    if (section.hidden) return;
+    section.querySelectorAll('.video-stability-view').forEach(view => {
+      const kind = view.dataset.stability, result = measured[kind];
+      const message = view.querySelector('.video-summary-empty');
+      message.hidden = !!result?.signals;
+      message.textContent = result?.error || '沒有正面影片。';
+      view.querySelector('.video-stability-result').hidden = !result?.signals;
+      if (!result?.signals) return;
+      const unit = kind === 'side' ? '% 軀幹長' : '% 肩寬';
+      const viewName = kind === 'side' ? '側面' : '正面';
+      const axis = unit;
+      const timeAxis = { min: 0, max: Math.ceil(analysis.analysis_end_s), name: '影片時間（秒）' };
+      const shown = result.signals.filter(signal => result.series[signal.key]);
+      lineChart(view.querySelector('[data-chart="cycle"]'), `${viewName}每圈重複的移動`,
+        { min: 0, max: 360, interval: 45, name: '踩踏角度（°，0° = 右腳最高點）' }, axis,
+        shown.map(signal => [signal.name, signal.cycle.map((value, index) => [index * 10 + 5, finite(value)])]));
+      lineChart(view.querySelector('[data-chart="time"]'), `${viewName}身體位置變化`,
+        timeAxis, axis, shown.map(signal => [signal.name, result.series[signal.key]]), true);
+      const turns = view.querySelector('[data-chart="turns"]');
+      if (turns) lineChart(turns, '正面每圈左右晃動範圍', timeAxis, unit,
+        shown.map(signal => [signal.name, result.turns[signal.key]]));
+      const number = value => value == null ? '—' : Number(value).toFixed(2);
+      view.querySelector('tbody').replaceChildren(...result.signals.map(signal => {
+        const row = document.createElement('tr');
+        [signal.name, signal.unit === 'deg' ? '度' : unit, number(signal.cycle_amp), number(signal.slow_range),
+          number(signal.scatter_sd), number(signal.turn_range_median), number(signal.turn_range_cv)]
+          .forEach(text => { row.insertCell().textContent = text; });
+        return row;
+      }));
+
+    });
+  }
+  if (window.ResizeObserver) {
+    const resizer = new ResizeObserver(entries => entries.forEach(entry => echarts.getInstanceByDom(entry.target)?.resize()));
+    panel.querySelectorAll('.video-stability .qt-chart').forEach(node => resizer.observe(node));
+  }
+
+  const submit = fields => jobResponse(url, { method: 'POST',
+    body: new URLSearchParams({ csrf: panel.dataset.csrf, ...fields }) });
+
+  // 開啟頁面只讀取已儲存結果；分析必須由使用者按鈕啟動。
+  async function loadSaved() {
     status.textContent = '正在載入上次分析…';
     try {
-      const response = await fetch(option.dataset.savedUrl, { cache: 'no-store' });
-      if (currentRequest !== requestId) return;
+      const response = await fetch(url, { cache: 'no-store' });
       if (response.status === 404) { status.textContent = '等待分析'; return; }
       if (!response.ok) throw new Error(`載入上次分析失敗（${response.status}）`);
-      const result = await response.json();
-      if (currentRequest !== requestId) return;
-      if (result.side) panel.querySelector('.video-joint-side').value = result.side;
-      roi = null;
-      showResult(result);
-      const when = result.saved_at ? new Date(result.saved_at * 1000).toLocaleString('zh-TW', { hour12: false }) : '';
-      status.textContent = `已載入上次分析${when ? `（${when}）` : ''}`;
-      if (restore && result.can_restore_skeleton) {
-        const body = new URLSearchParams({ csrf: panel.dataset.csrf, restore: '1' });
-        await runJob('restore', () => jobResponse(option.dataset.analysisUrl, { method: 'POST', body }));
-      }
+      showResult(await response.json());
+      status.textContent = '';
     } catch (error) {
-      if (currentRequest === requestId) status.textContent = error.message || '載入上次分析失敗';
+      status.textContent = error.message || '載入上次分析失敗';
     }
   }
 
-  button.addEventListener('click', () => {
-    if (!roi) { status.textContent = '請先在側面影片上框選病人'; modalStatus.textContent = status.textContent; return; }
-    requestId += 1;
-    const body = new URLSearchParams({ csrf: panel.dataset.csrf, side: side.value });
-    Object.entries(roi).forEach(([key, value]) => body.set(`roi_${key}`, value.toFixed(4)));
-    runJob('pose', () => jobResponse(source.selectedOptions[0].dataset.analysisUrl, { method: 'POST', body }));
-  });
+  // 點時間軸的穩定度圖，上方兩支影片跳到同一個時間。
+  panel.querySelectorAll('[data-chart="time"], [data-chart="turns"]').forEach(node => node.addEventListener('click', event => {
+    const chart = echarts.getInstanceByDom(node), box = node.getBoundingClientRect();
+    const point = [event.clientX - box.left, event.clientY - box.top];
+    if (chart?.containPixel('grid', point)) window.VideoSync?.seek(chart.convertFromPixel({ xAxisIndex: 0 }, point[0]), true);
+  }));
+  window.addEventListener('video-alignment-saved', () => loadSaved());
+  button.addEventListener('click', () => runJob(() => submit({})));
 
-  let pendingJob;
-  try { pendingJob = JSON.parse(sessionStorage.getItem(jobStorageKey)); } catch {  }
-  if (pendingJob && [...source.options].some(option => option.value === pendingJob.source)) {
-    source.value = pendingJob.source;
-    setView('frame');
-    runJob(pendingJob.operation, async () => {
-      try {
-        return { ...pendingJob, ...await jobResponse(pendingJob.status_url) };
-      } catch (error) {
-        rememberJob(null);
-        await loadSaved({ restore: false });
-        throw error;
+  (async () => {
+    button.disabled = true;
+    let pending;
+    try { pending = JSON.parse(sessionStorage.getItem(jobStorageKey)); } catch {  }
+    await loadSaved();
+    try {
+      const server = await readJobWithRetry(panel.dataset.jobUrl);
+      pending = server.job || pending;
+      if (pending?.status_url) {
+        const current = { ...pending, ...await readJobWithRetry(pending.status_url) };
+        if (['queued', 'running'].includes(current.state)) await runJob(() => current);
+        else rememberJob(null);
       }
-    });
-  } else {
-    chooseVideo();
-  }
+    } catch (error) {
+      status.textContent = error.message;
+      if (error.status === 404) rememberJob(null);
+    } finally { button.disabled = false; }
+  })();
 });

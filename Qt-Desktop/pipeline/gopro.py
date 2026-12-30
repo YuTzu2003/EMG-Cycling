@@ -1,8 +1,3 @@
-"""Small, reusable Bluetooth controller for starting 攝影機 recordings.
-
-The camera is deliberately controlled independently from the EMG data path:
-an unavailable camera reports an error but never interrupts EMG acquisition.
-"""
 from __future__ import annotations
 
 import asyncio

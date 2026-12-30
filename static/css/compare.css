@@ -1,4 +1,3 @@
-/* 測試比較頁：左側選擇測試，右側預覽與圖表，下方為比較結果 */
 .page-shell--compare {
   display: flex;
   flex-direction: column;
@@ -515,6 +514,7 @@
 
 .compare-metrics,
 .compare-window-panel,
+.compare-stability,
 .compare-trend-panel {
   min-width: 0;
   overflow: hidden;
@@ -550,6 +550,47 @@
   flex: none;
   color: var(--brand-mint);
   font-size: .78rem;
+}
+
+.compare-stability h4 {
+  margin: 0;
+  padding: 18px 22px 12px;
+  font-size: .95rem;
+  font-weight: 700;
+  color: var(--brand-charcoal);
+}
+
+.compare-stability h5 {
+  margin: 0;
+  padding: 18px 22px 0;
+  font-size: .88rem;
+  font-weight: 650;
+  color: var(--brand-charcoal);
+}
+
+.compare-stability-table thead th[colspan] {
+  text-align: center;
+}
+
+.compare-stability-notes {
+  margin: 0;
+  padding: 16px 22px 16px 40px;
+}
+
+.compare-stability-notes a {
+  margin-left: 8px;
+}
+
+.compare-stability-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  padding: 16px 22px;
+}
+
+.compare-stability-charts > div {
+  height: 300px;
+  min-width: 0;
 }
 
 .compare-rms-chart {

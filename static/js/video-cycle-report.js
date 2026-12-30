@@ -1,4 +1,3 @@
-// 影片踩踏週期分析的各個頁籤：data-section 決定要畫的圖。分析說明與統計表由 analysis_macros.html 產生。
 (() => {
   const root = document.querySelector('.video-cycle-combined');
   if (!root) return;
@@ -13,11 +12,11 @@
   const sideName = side => side === 'L' ? '左' : '右';
   const reference = sideName(referenceSide);
   const otherSide = sideName(referenceSide === 'L' ? 'R' : 'L');
-  const BLUE = '#1684d7', RED = '#d13438';
+  const BLUE = '#009c8d', RED = '#d13438';
   const ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
-  const PHASE_COLORS = [BLUE, '#e95f54', '#7e57c2', '#00897b', '#f39c12', '#5c6bc0', '#43a047', '#c2185b'];
+  const PHASE_COLORS = [BLUE, '#e95f54', '#d13438', '#00897b', '#f39c12', '#5c6bc0', '#43a047', '#c2185b'];
   const HALF_WINDOW = 15;
-  const angleAxis = side => `踩踏角度（°，0° = ${sideName(side)}腳最高點）`;
+  const angleAxis = side => `踩踏角度（°，0° = ${sideName(side)}腳最高點；180° = 最低點）`;
 
   const fmt = (value, digits = 2) => finite(value) == null ? '—' : Number(value).toFixed(digits);
   const circular = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
@@ -53,13 +52,19 @@
     wrap.append(control);
     return [wrap, control];
   };
-  const deadCentres = side => ({ silent: true, symbol: 'none', label: { show: true, position: 'insideEndTop', fontSize: 11 },
+  const deadCentres = side => ({ silent: true, symbol: 'none', label: {
+    show: true, position: 'insideEndTop', rotate: 0, distance: 5, color: '#465568',
+    backgroundColor: 'rgba(255,255,255,.88)', padding: [2, 4], fontSize: 10,
+  },
     lineStyle: { type: 'dotted', color: '#777' },
-    data: [{ xAxis: 0, label: { formatter: `${sideName(side)}腳最高點` } }, { xAxis: 180, label: { formatter: `${sideName(side)}腳最低點` } }] });
+    data: [
+      { xAxis: 0, label: { formatter: `${sideName(side)}腳最高點` } },
+      { xAxis: 180, label: { formatter: `${sideName(side)}腳最低點` } },
+    ] });
   const phaseLine = (title, series, instance, side) => ({
     title: { text: title, left: 'center' }, toolbox: toolbox(instance, title),
     tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(2)}%` },
-    legend: { type: 'scroll', top: 62 }, grid: { left: 75, right: 28, top: 105, bottom: 65, containLabel: true },
+    legend: { type: 'scroll', top: 62, left: 'center' }, grid: { left: 75, right: 28, top: 105, bottom: 65, containLabel: true },
     xAxis: { type: 'value', min: 0, max: 360, interval: 45, name: angleAxis(side), nameLocation: 'middle', nameGap: 32 },
     yAxis: { type: 'value', min: 0, max: 105, name: '相對活化（%）', nameLocation: 'middle', nameGap: 48 }, series,
   });
@@ -82,31 +87,27 @@
   }
 
   const views = {
-    // 單一肌肉：前後段平均曲線、峰值角度與活化區間
+    // 顯示所有肌肉：每列兩欄比較前後段平均曲線與活化區間
     muscle() {
-      const controls = element('div', { class: 'angle-chart-controls' });
-      const label = element('p', { class: 'video-chart-explanation' });
-      const box = chartBox('cycle-detail-chart', 440);
-      const [wrap, control] = select('cycle-detail-muscle', '肌肉', summary.map(row => [row.channel, name(row)]), value => draw(value));
-      const saved = sessionStorage.getItem(storedMuscle);
-      if (saved && summary.some(row => row.channel === saved)) control.value = saved;
-      controls.append(wrap); root.append(controls, box, label);
-      function draw(channel) {
-        const row = summary.find(item => item.channel === channel); if (!row) return;
-        sessionStorage.setItem(storedMuscle, channel);
+      const grid = element('div', { class: 'video-cycle-muscle-grid' });
+      root.append(grid);
+      summary.forEach((row, index) => {
+        const card = element('section', { class: 'video-cycle-muscle-card' });
+        const box = chartBox(`cycle-detail-chart-${index}`, 390);
+        const label = element('p', { class: 'video-chart-explanation' });
+        card.append(box, label); grid.append(card);
         label.textContent = `${name(row)}｜前段 ${row.n_start} 圈、後段 ${row.n_end} 圈。RMS ${fmt(row.rms_mv_start, 3)} → ${fmt(row.rms_mv_end, 3)} mV（${signed(row.rms_change_percent)}%）；`
           + `峰值角度 ${fmt(row.peak_angle_start, 0)}° → ${fmt(row.peak_angle_end, 0)}°；活化區間 ${interval(row, '_start')} → ${interval(row, '_end')}（藍＝前段、紅＝後段）。`;
         const series = [['start', '前段', row.peak_angle_start], ['end', '後段', row.peak_angle_end]].map(([phase, text, peak]) => ({
-          ...profileSeries(profile(channel, phase), phase, `${text}（峰值 ${fmt(peak, 0)}°）`),
+          ...profileSeries(profile(row.channel, phase), phase, `${text}（峰值 ${fmt(peak, 0)}°）`),
           markLine: { silent: true, symbol: 'none', label: { show: false },
             data: [{ xAxis: finite(peak) ?? 0, lineStyle: { type: 'dashed', color: phase === 'start' ? BLUE : RED } }] },
-          markArea: { silent: true, data: intervalArea(row, `_${phase}`, phase === 'start' ? '#1684d714' : '#d1343814') },
+          markArea: { silent: true, data: intervalArea(row, `_${phase}`, phase === 'start' ? '#009c8d14' : '#d1343814') },
         }));
         series.push({ type: 'line', data: [], markLine: deadCentres(row.side) });
         const instance = chart(box);
         instance.setOption(phaseLine(`肌肉曲線：${name(row)}`, series, instance, row.side), true);
-      }
-      draw(control.value);
+      });
     },
 
     // 指定踩踏角度：所有肌肉在同一瞬間的活化程度
@@ -138,7 +139,7 @@
         instance.setOption({
           title: { text: `${reference}腳 ${angle}°／${otherSide}腳 ${oppositeAngle}° 的肌肉活化`, left: 'center' },
           toolbox: toolbox(instance, `${reference}腳 ${angle}°、${otherSide}腳 ${oppositeAngle}° 肌肉活化`),
-          tooltip: { trigger: 'axis' }, legend: { top: 36 }, grid: { left: 24, right: 28, top: 72, bottom: 56, containLabel: true },
+          tooltip: { trigger: 'axis' }, legend: { top: 36, left: 'center' }, grid: { left: 24, right: 28, top: 72, bottom: 56, containLabel: true },
           xAxis: { type: 'value', min: 0, max: 105, name: '肌肉活化程度（%）', nameLocation: 'middle', nameGap: 32 },
           yAxis: { type: 'category', inverse: true, data: rows.map(name), axisLabel: { width: 230, overflow: 'truncate' } },
           series: [{ name: '前段', type: 'bar', barMaxWidth: 12, itemStyle: { color: BLUE }, data: rows.map(row => row.start) },
@@ -175,32 +176,30 @@
 
     // 各肌肉的圓形角度圖
     polar() {
-      const controls = element('div', { class: 'angle-chart-controls' });
+      const heading = element('h3', { class: 'angle-analysis-section-title' }, '前後段比較');
       const grid = element('div', { class: 'angle-polar-grid' });
-      const draw = channel => {
-        grid.querySelectorAll('.qt-chart').forEach(node => { resizer.unobserve(node); echarts.getInstanceByDom(node)?.dispose(); });
-        grid.replaceChildren();
-        summary.filter(row => !channel || row.channel === channel).forEach((row, index) => {
-          const node = element('div', { id: `cycle-polar-${index}`, class: 'qt-chart angle-polar-card' });
-          grid.append(node);
-          const instance = chart(node);
-          instance.setOption({
-            title: { text: name(row), left: 'center', top: 18 }, toolbox: { ...toolbox(instance, `${name(row)} 圓形角度圖`), top: 88, right: 10 },
-            legend: { top: 64, left: 'center', itemGap: 24 }, tooltip: { trigger: 'item' },
-            polar: { center: ['50%', '63%'], radius: '48%' },
-            angleAxis: { type: 'value', min: 0, max: 360, interval: 45, startAngle: 90, clockwise: true,
-              axisLabel: { formatter: value => value === 0 ? `0° ${sideName(row.side)}腳最高點` : `${value}°` } },
-            radiusAxis: { min: 0, max: 105, interval: 25 },
-            series: [['start', '前段', BLUE], ['end', '後段', RED]].map(([phase, label, color]) => {
-              const points = profile(row.channel, phase).map(item => [finite(item.mean_percent), item.angle_deg]);
-              if (points.length) points.push([points[0][0], points[0][1] + 360]);
-              return { name: label, type: 'line', coordinateSystem: 'polar', showSymbol: false, lineStyle: { color, width: 2 }, itemStyle: { color }, data: points };
-            }),
-          }, true);
-        });
-      };
-      const [wrap, control] = select('cycle-polar-muscle', '肌肉', [['', '所有肌肉'], ...summary.map(row => [row.channel, name(row)])], draw);
-      controls.append(wrap); root.append(controls, grid); draw(control.value);
+      root.append(heading, grid);
+      summary.forEach((row, index) => {
+        const card = element('section', { class: 'surface analysis-chart-card video-polar-card' });
+        const node = element('div', { id: `cycle-polar-${index}`, class: 'qt-chart video-polar-chart' });
+        card.append(node); grid.append(card);
+        const instance = chart(node);
+        const title = name(row);
+        instance.setOption({
+          title: { text: title, left: 'center', top: 12 },
+          toolbox: { ...toolbox(instance, `${title} 圓形角度圖`), top: 56, right: 10 },
+          legend: { top: 48, left: 'center', itemGap: 20 }, tooltip: { trigger: 'item' },
+          polar: { center: ['50%', '62%'], radius: '40%' },
+          angleAxis: { type: 'value', min: 0, max: 360, interval: 45, startAngle: 90, clockwise: true,
+            axisLabel: { formatter: value => value === 0 ? `0° ${sideName(row.side)}腳最高點` : `${value}°` } },
+          radiusAxis: { min: 0, max: 105, interval: 25 },
+          series: [['start', '前段', BLUE], ['end', '後段', RED]].map(([phase, label, color]) => {
+            const points = profile(row.channel, phase).map(item => [finite(item.mean_percent), item.angle_deg]);
+            if (points.length) points.push([points[0][0], points[0][1] + 360]);
+            return { name: label, type: 'line', coordinateSystem: 'polar', showSymbol: false, lineStyle: { color, width: 2 }, itemStyle: { color }, data: points };
+          }),
+        }, true);
+      });
     },
 
     // 每圈變化：RMS／MDF 逐圈曲線與發力點分布
@@ -288,14 +287,14 @@
           });
           const startCount = rows.filter(row => row.phase === 'start').length;
           const endIndex = rows.findIndex(row => row.phase === 'end');
-          if (series.length) series[0].markArea = { silent: true, itemStyle: { color: '#1684d718' }, data: [
+          if (series.length) series[0].markArea = { silent: true, itemStyle: { color: '#009c8d18' }, data: [
             ...(startCount ? [[{ xAxis: 1 }, { xAxis: startCount }]] : []),
             ...(endIndex >= 0 ? [[{ xAxis: endIndex + 1, itemStyle: { color: '#d1343818' } }, { xAxis: rows.length }]] : [])] };
           const title = `各踩踏角度逐圈變化：${name(entry)}`;
           instance.setOption({
             title: { text: title, left: 'center' }, toolbox: toolbox(instance, title),
             tooltip: { trigger: 'axis', valueFormatter: value => value == null ? '—' : `${Number(value).toFixed(2)}%` },
-            legend: { type: 'scroll', top: 62 }, grid: { left: 55, right: 25, top: 103, bottom: 65, containLabel: true },
+            legend: { type: 'scroll', top: 62, left: 'center' }, grid: { left: 55, right: 25, top: 103, bottom: 65, containLabel: true },
             xAxis: { type: 'value', min: 1, name: '踩踏圈數', nameLocation: 'middle', nameGap: 32 },
             yAxis: { type: 'value', min: 0, max: 105, name: '相對活化（%）' }, series,
           }, true);

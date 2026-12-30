@@ -1,4 +1,3 @@
-"""單次測試的摘要：各通道 RMS 統計、前後段變化、訓練器數據與阻力區段。"""
 from __future__ import annotations
 
 import math
@@ -20,6 +19,25 @@ def compare_rms(current_mv, baseline_mv) -> dict:
     delta = current - baseline
     return {"delta_mv": delta, "percent": 100 * delta / baseline,
             "normalized": current / baseline, "quality": quality}
+
+
+# 與基準相差多少百分比要標成黃色、紅色；基準值有另外設定時以設定為準。
+YELLOW_DEVIATION_PCT = 20.0
+RED_DEVIATION_PCT = 40.0
+
+
+def deviation_limits(baseline: dict | None) -> tuple[float, float]:
+    baseline = baseline or {}
+    return (finite(baseline.get("yellow_dev_pct")) or YELLOW_DEVIATION_PCT,
+            finite(baseline.get("red_dev_pct")) or RED_DEVIATION_PCT)
+
+
+def deviation_level(percent: float | None, baseline: dict | None) -> str | None:
+    """依偏離基準的大小（不分高低）分成 green／yellow／red；沒有百分比時回傳 None。"""
+    if percent is None:
+        return None
+    yellow, red = deviation_limits(baseline)
+    return "red" if abs(percent) >= red else "yellow" if abs(percent) >= yellow else "green"
 
 
 def new_session(subject: dict, baselines: dict, sample_rate_hz: float | None = None) -> dict:

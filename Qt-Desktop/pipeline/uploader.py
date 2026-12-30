@@ -1,22 +1,3 @@
-"""把本機錄好的原始 CSV 上傳到網站伺服器（Model B）。
-
-收集端**不連資料庫**：只把原始檔 POST 到網站的裝置 API，由伺服器入庫。
-驗證用裝置 token（在伺服器以 `python scripts/manage_auth.py create-token` 產生）。
-
-設計重點：
-- **先存本地再上傳**。本模組只負責上傳；原始 CSV 已由 StreamWorker 寫在磁碟，
-  所以上傳失敗不會丟資料，可以稍後重傳。
-- **冪等**：帶上 ``capture_id``，同一次測試重傳只會回報 ``exists``，不會重複入庫。
-- 只用標準函式庫，不增加收集端的相依套件。
-
-用法：
-    result = upload_session(
-        "https://clinic.example.com", token,
-        patient_code="P-001",
-        files={"emg": Path(...), "pedal": Path(...)},
-        capture_id="QT-20261129-1530-abc123",
-    )
-"""
 from __future__ import annotations
 
 import json

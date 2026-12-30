@@ -233,6 +233,40 @@
     <div class="comparison-charts compare-trend-content">{{ charts }}</div>
   </section>{% endif %}
 
+  <section class="surface compare-stability" aria-labelledby="compare-stability-heading">
+    <div class="compare-section-heading">
+      <div>
+        <h3 id="compare-stability-heading">身體穩定度</h3>
+        <p>逐圈散佈 SD 越小，每一圈的動作越一致。</p>
+      </div>
+      {% if stability.views %}<span class="compare-unit">{% for test in stability.tests if test.turns %}{{ test.tag }}：{{ num(test.cadence_rpm, '%.0f') }} rpm、{{ test.turns }} 圈{{ '　' if not loop.last }}{% endfor %}</span>{% endif %}
+    </div>
+    {% if stability.tests|selectattr('notes')|list %}<ul class="compare-notes compare-stability-notes">
+      {% for test in stability.tests %}{% for note in test.notes %}<li>{{ note }}{% if test.analyse %}<a
+          href="{{ url_for('analysis.session_detail', session_id=test.session_id, view='combined', angle_section='video') }}">前往影片分析</a>{% endif %}</li>{% endfor %}{% endfor %}
+    </ul>{% endif %}
+    {% for view in stability.views %}
+    <h4>{{ view.title }}</h4>
+    <div class="table-responsive">
+      <table class="table data-table compare-table compare-stability-table">
+        <thead>
+          <tr>
+            <th scope="col" rowspan="2">部位</th>
+            {% for metric in stability.metrics %}<th scope="colgroup" colspan="3">{{ metric }}</th>{% endfor %}
+          </tr>
+          <tr>{% for metric in stability.metrics %}<th scope="col">A</th><th scope="col">B</th><th scope="col">差異</th>{% endfor %}</tr>
+        </thead>
+        <tbody>{% for row in view.rows %}<tr>
+            <th scope="row"><strong>{{ row.label }}</strong><small>{{ row.unit }}</small></th>
+            {% for first, second, difference in row.metrics %}<td>{{ num(first, '%.2f') }}</td><td>{{ num(second, '%.2f') }}</td><td>{{ num(difference, '%+.2f') }}</td>{% endfor %}
+          </tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <h5>每圈重複的移動</h5>
+    <div class="compare-stability-charts">{% for chart in view.charts %}<div id="{{ chart.id }}"></div>{% endfor %}</div>
+    {% endfor %}
+  </section>
+
   <details class="surface compare-detail-panel">
     <summary>查看完整比較數值</summary>
     <div class="table-responsive">
@@ -282,6 +316,9 @@
 {% block scripts %}
 {% if comparison_chart_rows %}
 <script id="comparison-chart-data" type="application/json">{{ comparison_chart_rows|tojson }}</script>
+{% endif %}
+{% if stability and stability.views %}
+<script id="stability-chart-data" type="application/json">{{ stability.views|map(attribute='charts')|sum(start=[])|tojson }}</script>
 {% endif %}
 {% if patient_id and choices|length >= 2 %}
 <script>

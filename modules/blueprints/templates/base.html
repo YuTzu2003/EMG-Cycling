@@ -7,13 +7,16 @@
   <title>{% block title %}復健騎乘肌電分析{% endblock %}{% if self.title()|trim != '復健騎乘肌電分析' %}｜復健騎乘肌電分析{% endif %}</title>
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css', v='20261212-video-progress') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css', v='20261230-cleanup') }}" rel="stylesheet">
   {% if request.blueprint == 'analysis' %}
-  <link href="{{ url_for('static', filename='css/analysis.css', v='20261212-shared') }}" rel="stylesheet">{% endif %}
-  <link href="{{ url_for('static', filename='css/workspace.css', v='20261212-shared') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/analysis.css', v='20261230-cleanup') }}" rel="stylesheet">{% endif %}
+  <link href="{{ url_for('static', filename='css/workspace.css', v='20261230-cleanup') }}" rel="stylesheet">
+  {% if request.blueprint == 'system' %}
+  <link href="{{ url_for('static', filename='css/system.css', v='1') }}" rel="stylesheet">{% endif %}
   {% if request.endpoint == 'analysis.compare' %}
-  <link href="{{ url_for('static', filename='css/compare.css', v='20261212-shared') }}" rel="stylesheet">{% endif
+  <link href="{{ url_for('static', filename='css/compare.css', v='20261226-stability') }}" rel="stylesheet">{% endif
   %}
+  <link href="{{ url_for('static', filename='css/surface-system.css', v='20261230-job-state-colors') }}" rel="stylesheet">
 </head>
 
 <body{% if request.endpoint=='auth.users' %} class="users-page" {% elif request.endpoint=='general.dashboard' %}
@@ -41,6 +44,8 @@
           <a class="nav-link {{ 'active' if request.endpoint == 'analysis.compare' else '' }}"
             href="{{ url_for('analysis.compare') }}" {% if request.endpoint=='analysis.compare' %}aria-current="page" {%
             endif %}>測試比較</a>
+          <a class="nav-link {{ 'active' if request.blueprint == 'system' else '' }}"
+            href="{{ url_for('system.status') }}" {% if request.blueprint=='system' %}aria-current="page" {% endif %}>系統狀態</a>
           {% if current_user.role == 'admin' %}<a
             class="nav-link {{ 'active' if request.endpoint == 'auth.users' else '' }}"
             href="{{ url_for('auth.users') }}">使用者管理</a>{% endif %}
@@ -73,14 +78,14 @@
     id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
   <script id="app-notifications"
     type="application/json">{{ get_flashed_messages(with_categories=true)|tojson }}</script>
-  <footer class="app-container site-footer">&copy; {{ current_year }} 臺大醫院雲林分院斗六院區 & 國立虎尾科技大學人工智慧暨巨量資料實驗室</footer>
   <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js', v='20261212-shared') }}"></script>
-  <script src="{{ url_for('static', filename='js/video-job-progress.js', v='1') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-job-ui.js', v='4-reset-state-colors') }}"></script>
+  <script src="{{ url_for('static', filename='js/video-job-progress.js', v='3') }}"></script>
   {% if request.blueprint == 'analysis' %}
   <script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261212-shared2') }}"></script>
+  <script src="{{ url_for('static', filename='js/analysis-charts.js', v='20261229-chart-purple-red') }}"></script>
   {% endif %}
   {% block scripts %}{% endblock %}
   {% if request.blueprint == 'analysis' and record is defined and request.endpoint != 'analysis.print_report' %}

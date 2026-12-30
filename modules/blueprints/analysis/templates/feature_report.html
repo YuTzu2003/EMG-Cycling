@@ -3,7 +3,7 @@
   <section class="feature-section feature-section--summary">
     <header class="feature-section-header">
       <div><h3>肌肉訊號前後段比較</h3></div>
-      <p>前後段 RMS、MDF、MNF；趨勢見下方曲線。<span class="sig">*</span> 表示 MDF 前後比較 p &lt; 0.01。</p>
+      <p>前後段 RMS、MDF、MNF；趨勢見下方曲線。<span class="sig">*</span> 表示 MDF 前後比較 p &lt; 0.05（已依肌肉數校正）。</p>
     </header>
     <div class="table-responsive feature-table-wrap">
       <table class="table table-sm feature-table">
@@ -18,7 +18,7 @@
             <td>{{ labels[row.channel] }}</td>
             <td>{{ value(row.rms_mv.start, 3) }} → {{ value(row.rms_mv.end, 3) }}</td>
             <td>{{ value(row.rms_mv.percent, 0, '%') }}</td>
-            <td>{% if mdf.p_value is not none and mdf.p_value < 0.01 %}<strong>{{ mdf_change }}</strong> <span class="sig">*</span>{% else %}{{ mdf_change }}{% endif %}</td>
+            <td>{% if mdf.p_value is not none and mdf.p_value < 0.05 %}<strong>{{ mdf_change }}</strong> <span class="sig">*</span>{% else %}{{ mdf_change }}{% endif %}</td>
             <td>{{ value(row.mnf_hz.start, 1) }} → {{ value(row.mnf_hz.end, 1) }}</td>
           </tr>
           {% endfor %}

@@ -1,0 +1,7 @@
+{% if muscle_report %}
+<section class="surface form-panel angle-view-content">
+  <h3 class="angle-analysis-section-title">與正常值比較</h3>
+  <div class="angle-polar-grid" id="muscle-normal-charts"></div>
+</section>
+<script id="muscle-report-data" type="application/json">{{ {'profiles': muscle_report.profiles, 'labels': muscle_labels, 'muscles': muscle_report.result.muscles} | tojson }}</script>
+{% endif %}

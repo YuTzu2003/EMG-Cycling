@@ -1,0 +1,18 @@
+{% from 'analysis_macros.html' import num %}
+{% set flag_names = {'flat line': '沒有訊號', 'strong mains hum': '市電干擾', 'clipping': '訊號飽和', 'low contrast': '收縮與放鬆差異小'} %}
+{% if muscle_report %}
+  {% set quality = muscle_report.quality %}
+  {% set bursts = {} %}{% for row in quality.bursts %}{% set _ = bursts.update({row.name: row}) %}{% endfor %}
+  <section class="source-quality-panel">
+    <div class="table-responsive feature-table-wrap">
+      <table class="table table-sm feature-table" aria-label="各通道訊號品質">
+        <thead><tr><th>肌肉</th><th>雜訊底 µV</th><th>訊噪比 dB</th><th>市電占比</th><th>最大振幅 mV</th><th>活動中心角度</th><th>與踩踏同步程度</th><th>狀態</th></tr></thead>
+        <tbody>
+          {% for row in quality.channels %}{% set burst = bursts.get(row.name, {}) %}
+          <tr><td>{{ muscle_labels[row.name] }}</td><td>{{ num(row.noise_mv * 1000, '%.1f') }}</td><td>{{ num(row.snr_db, '%.1f') }}</td><td>{{ num(row.mains_share * 100, '%.1f%%') }}</td><td>{{ num(row.peak_mv, '%.3f') }}</td><td>{{ num(burst.centre_deg, '%.0f°') }}</td><td>{{ num(burst.sharpness, '%.2f') }}</td><td>{% for flag in row.flags %}{{ flag_names.get(flag, flag) }}{{ '、' if not loop.last }}{% else %}正常{% endfor %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}

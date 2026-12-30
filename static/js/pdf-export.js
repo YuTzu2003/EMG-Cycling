@@ -1,4 +1,3 @@
-// PDF 匯出：攔截「匯出 PDF」連結改開項目選單，並帶入目前頁面的分析設定後下載。
 (() => {
   const modalElement = document.getElementById('pdf-export-modal');
   const form = document.getElementById('pdf-export-form');

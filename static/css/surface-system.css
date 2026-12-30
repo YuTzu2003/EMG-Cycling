@@ -1,0 +1,745 @@
+:root {
+  --panel-border: var(--brand-rule);
+  --panel-radius: 10px;
+  --panel-padding: clamp(16px, 1.6vw, 24px);
+  --panel-gap: 16px;
+  --panel-title-size: 1rem;
+  --panel-title-weight: 700;
+  --source-accent: var(--analysis-workbench-accent);
+  --source-contrast: #fff;
+  --source-icon-bg: #d1e4f1;
+  --source-csv-ink: #176b43;
+  --source-csv-bg: #d5ede0;
+  --source-surface: #f5f8fb;
+  --source-rule: #cbd8e3;
+  --source-heading: #203b52;
+  --source-white: #fff;
+  --source-hover: #e8f0f6;
+  --source-dark: var(--analysis-workbench-ink);
+  --source-mint: var(--analysis-workbench-accent);
+  --source-pale: var(--analysis-workbench-panel-strong);
+  --record-done-bg: #d9ecdf;
+  --record-done-ink: #235c39;
+  --record-pending-bg: #eee9dd;
+  --record-pending-ink: #665735;
+  --record-neutral-bg: #e9ecef;
+  --record-neutral-ink: #495057;
+  --record-error-bg: #f9dddd;
+  --record-error-ink: #a12424;
+  --record-shadow: 0 3px 12px rgba(20, 27, 35, .09);
+  --record-hover-bg: #f8fafb;
+  --record-meta-ink: #626b75;
+}
+
+/* 原始資料：以清單呈現下載項目，讓檔案與操作保持同一視線。 */
+.analysis-workbench-main .data-download-page {
+  max-width: none;
+  margin-inline: 0;
+  gap: var(--panel-gap);
+}
+.analysis-workbench-main .data-download-page .download-section {
+  border-radius: var(--panel-radius);
+  overflow: clip;
+}
+.analysis-workbench-main .data-download-page .download-section-heading {
+  padding: 18px 22px;
+  background: var(--analysis-workbench-panel-strong);
+}
+.data-download-page .source-primary-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.36fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  overflow: hidden;
+}
+.data-download-page .source-primary-grid > * { min-width: 0; }
+.data-download-page .source-download-column {
+  min-width: 0;
+  border-right: 1px solid var(--analysis-workbench-line);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section {
+  border: 0;
+  border-radius: 0;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section + .download-section {
+  border-top: 1px solid var(--analysis-workbench-line);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading {
+  margin: 0;
+  padding: 12px 16px;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-card-grid {
+  padding: 10px 16px 14px;
+  gap: 8px;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card {
+  min-height: 56px;
+  padding: 6px 10px;
+}
+.data-download-page .source-primary-grid .source-file-icon {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+}
+.data-download-page .source-primary-grid .source-quality-panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-card-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.data-download-page .source-primary-grid .source-quality-panel { height: 100%; }
+.analysis-workbench-main .data-download-page .download-card-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 22px 22px;
+}
+.analysis-workbench-main .data-download-page .download-file-card {
+  flex-direction: row;
+  align-items: center;
+  min-height: 96px;
+  padding: 16px;
+  border: 1px solid var(--analysis-workbench-line);
+  border-radius: 10px;
+  background: var(--analysis-workbench-canvas);
+}
+.analysis-workbench-main .data-download-page .download-file-card > .source-file-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.data-download-page .source-file-info > div {
+  min-width: 0;
+}
+.data-download-page .source-file-icon {
+  display: grid;
+  flex: 0 0 46px;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  color: var(--source-accent);
+  background: var(--source-icon-bg);
+  font-size: 1.2rem;
+}
+.data-download-page .source-file-icon--csv {
+  color: var(--source-csv-ink);
+  background: transparent;
+  font-size: 1.55rem;
+}
+.data-download-page .download-section--processed .source-file-icon {
+  color: var(--analysis-workbench-ink);
+  background: transparent;
+  font-size: 1.55rem;
+}
+.analysis-workbench-main .data-download-page .download-section--processed .download-card-grid {
+  gap: 16px;
+}
+.analysis-workbench-main .data-download-page .source-download-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--analysis-workbench-ink);
+}
+.analysis-workbench-main .data-download-page .source-download-icon:hover {
+  background: transparent;
+  color: var(--source-accent);
+}
+.analysis-workbench-main .data-download-page .download-section--raw .download-file-card {
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 1px solid var(--analysis-workbench-line);
+}
+.analysis-workbench-main .data-download-page .download-section--raw .download-card-grid {
+  gap: 8px;
+}
+.analysis-workbench-main .data-download-page .download-file-type {
+  color: var(--analysis-workbench-ink);
+  font-size: 1rem;
+}
+.analysis-workbench-main .data-download-page .download-file-card p {
+  font-size: .8125rem;
+}
+.analysis-workbench-main .data-download-page .download-file-card .btn {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.data-download-page .source-quality-panel h3 {
+  margin: 0 0 16px;
+  font-size: var(--panel-title-size);
+  font-weight: var(--panel-title-weight);
+  line-height: 1.4;
+}
+.data-download-page .source-quality-panel .feature-table {
+  margin-bottom: 0;
+}
+.data-download-page a:focus-visible {
+  outline: 2px solid var(--analysis-workbench-focus);
+  outline-offset: 3px;
+}
+@media (max-width: 850px) {
+  .data-download-page .source-primary-grid { grid-template-columns: minmax(0, 1fr); }
+  .data-download-page .source-download-column {
+    border-right: 0;
+    border-bottom: 1px solid var(--analysis-workbench-line);
+  }
+  .analysis-workbench-main .data-download-page .download-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 16px;
+  }
+}
+
+@media screen {
+  .page-shell .surface {
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--shadow-card);
+  }
+
+  .page-shell--sessions .session-sidebar.surface {
+    align-self: stretch;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    border-radius: 0;
+    border-top: 0;
+    border-left: 0;
+    border-bottom: 0;
+  }
+
+  .page-shell--subjects .subject-workspace.surface {
+    align-self: stretch;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    border-radius: 0;
+    border-top: 0;
+    border-left: 0;
+    border-bottom: 0;
+  }
+
+  /* 表格、圖表等主要內容卡片沿用同一組內距與間距。 */
+  .page-shell .form-panel,
+  .page-shell .analysis-chart-card,
+  .page-shell .video-analysis-overview--summary {
+    padding: var(--panel-padding);
+  }
+
+  .page-shell .analysis-content > .analysis-pane > .surface + .surface,
+  .page-shell .analysis-content .video-analysis-area > .surface + .surface,
+  .page-shell #report-tab > .surface + .surface {
+    margin-top: var(--panel-gap);
+  }
+
+  /* 僅套用區塊標題，表格欄名、數值及側欄維持原本層級。 */
+  .page-shell :is(.section-head h2, .subject-section-head h2, .session-sidebar-heading h2,
+                  .session-results-heading h2, .compare-results-head h2, .download-section-heading h2,
+                  .feature-section-header h3, .video-analysis-header h3,
+                  .video-analysis-section-head h4, .cycle-trend-section h3,
+                  .video-emg-report h3, .system-jobs > header h2) {
+    color: var(--brand-charcoal);
+    font-size: var(--panel-title-size);
+    font-weight: var(--panel-title-weight);
+    line-height: 1.4;
+    letter-spacing: normal;
+  }
+
+  .page-shell :is(.video-analysis-section-head, .feature-section-header, .download-section-heading) {
+    margin-bottom: 14px;
+  }
+
+  .page-shell--sessions #session-filter-title,
+  .page-shell--sessions #session-filter-title .section-title-icon {
+    color: var(--brand-paper);
+  }
+  .page-shell--sessions #session-filter-title {
+    font-size: 1.17rem;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .page-shell :is(.feature-table, .data-table) :is(th, td) {
+    font-size: .875rem;
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 影片與同步曲線是同一張卡片，內層不再顯示第二層卡片外框。 */
+  .page-shell .playback-signal-column .playback-signals {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+/* 下載清單與品質表共用標題線、邊距及項目節奏。 */
+.page-shell .data-download-page .source-primary-grid .source-quality-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.page-shell .data-download-page .source-quality-panel h3 {
+  margin: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--analysis-workbench-line);
+  background: var(--analysis-workbench-panel-strong);
+  color: var(--brand-charcoal);
+  font-size: var(--panel-title-size);
+  font-weight: var(--panel-title-weight);
+  line-height: 1.4;
+}
+.data-download-page .source-quality-panel .feature-table-wrap {
+  margin: 12px 16px 16px;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-card-grid {
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card {
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px solid var(--analysis-workbench-line);
+  border-radius: 8px;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .source-file-info {
+  gap: 10px;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .source-download-icon {
+  padding: 0;
+}
+
+.page-shell .data-download-page .source-primary-grid {
+  border-color: var(--source-rule);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--source-heading) 10%, transparent);
+}
+.data-download-page .source-download-column {
+  background: var(--source-surface);
+  border-color: var(--source-rule);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section {
+  background: transparent;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading,
+.page-shell .data-download-page .source-quality-panel h3 {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  background: var(--source-surface);
+  border-color: var(--source-rule);
+  color: var(--source-heading);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading h2 {
+  color: var(--source-heading);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card {
+  background: var(--source-white);
+  border-color: var(--source-rule);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--source-heading) 7%, transparent);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card:hover {
+  border-color: var(--source-accent);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .source-download-icon {
+  color: var(--source-accent);
+  font-size: 1.1rem;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .source-download-icon:hover {
+  color: var(--source-heading);
+  background: var(--source-hover);
+}
+.page-shell .data-download-page .source-quality-panel .feature-table thead th {
+  background: var(--source-surface);
+  color: var(--source-heading);
+}
+.page-shell .data-download-page .source-quality-panel .feature-table td,
+.page-shell .data-download-page .source-quality-panel .feature-table th {
+  padding: 10px 12px;
+  vertical-align: middle;
+}
+
+/* 原始資料區：以深色標題與檔案類型圖示區分內容。 */
+.page-shell .data-download-page .source-primary-grid {
+  border-color: var(--source-rule);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--source-dark) 12%, transparent);
+}
+.data-download-page .source-download-column {
+  background: var(--source-white);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading,
+.page-shell .data-download-page .source-quality-panel h3 {
+  background: var(--source-dark);
+  color: var(--source-white);
+  border-color: var(--source-dark);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading h2 {
+  color: var(--source-white);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card {
+  border-color: var(--source-rule);
+  box-shadow: none;
+  background: var(--source-white);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card:hover {
+  border-color: var(--source-accent);
+  box-shadow: none;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section {
+  box-shadow: 0 5px 18px color-mix(in srgb, var(--source-dark) 12%, transparent);
+  border: 1px solid var(--source-rule);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading {
+  justify-content: center;
+  text-align: center;
+  background: var(--source-rule);
+  border-color: var(--source-rule);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card::before {
+  content: '';
+  align-self: stretch;
+  width: 3px;
+  flex: 0 0 3px;
+  border-radius: 2px;
+  background: var(--source-mint);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .source-file-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.page-shell .data-download-page .source-quality-panel .feature-table thead th {
+  background: var(--source-pale);
+  color: var(--source-dark);
+}
+
+.page-shell .data-download-page .source-primary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--panel-gap);
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+}
+.data-download-page .source-download-column {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--panel-gap);
+  background: transparent;
+  border: 0;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section,
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section + .download-section {
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  overflow: clip;
+}
+.page-shell .data-download-page .source-quality-panel h3 {
+  padding: 0 0 12px;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand-charcoal);
+}
+.data-download-page .source-quality-panel .feature-table-wrap {
+  margin: 0;
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-file-card::before {
+  content: none;
+}
+@media (max-width: 850px) {
+  .data-download-page .source-download-column { grid-template-columns: minmax(0, 1fr); }
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading {
+  background: var(--palette-e9ecef);
+  border-color: var(--analysis-workbench-line);
+}
+.analysis-workbench-main .data-download-page .source-primary-grid .download-section-heading h2 {
+  color: var(--brand-charcoal);
+}
+
+.analysis-workbench-main .data-download-page .source-video-section {
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: 0 5px 18px color-mix(in srgb, var(--source-dark) 12%, transparent);
+}
+.analysis-workbench-main .data-download-page .source-video-section .download-section-heading {
+  min-height: 52px;
+  margin: 0;
+  padding: 12px 16px;
+  justify-content: center;
+  text-align: center;
+  background: var(--palette-e9ecef);
+  border-color: var(--analysis-workbench-line);
+}
+.analysis-workbench-main .data-download-page .source-video-section .download-card-grid {
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.analysis-workbench-main .data-download-page .source-video-section .download-file-card {
+  min-height: 60px;
+  padding: 8px 10px;
+  background: var(--source-white);
+}
+.analysis-workbench-main .data-download-page .source-video-section .source-file-icon {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+  background: transparent;
+  color: var(--analysis-workbench-ink);
+  font-size: 1.4rem;
+}
+.analysis-workbench-main .data-download-page .source-video-section .source-download-icon {
+  padding: 0;
+  color: var(--source-accent);
+}
+
+/* 後續分析：測試紀錄以表格節奏排列。 */
+.page-shell--sessions .session-record-list {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0 24px 24px;
+}
+.page-shell--sessions .session-results-panel {
+  width: 100%;
+  min-width: 0;
+}
+
+.page-shell--sessions .session-results-heading {
+  border-bottom: 0;
+  background: var(--brand-paper);
+  padding: 22px 24px 10px;
+}
+.page-shell--sessions .session-results-heading .session-record-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0;
+  align-items: center;
+}
+.page-shell--sessions .session-results-heading .session-record-tabs a {
+  padding: 10px 14px;
+  font-size: 1rem;
+  border-bottom: 3px solid transparent;
+}
+.page-shell--sessions .session-results-heading .session-record-tabs a.active {
+  color: var(--subject-primary);
+  border-bottom-color: var(--subject-primary);
+}
+
+.page-shell--sessions .session-results-panel > .session-record-tabs {
+  padding: 4px 24px 0;
+  margin-bottom: 0;
+}
+
+.page-shell--sessions .session-analysis-badge {
+  display: inline-block;
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--record-neutral-bg);
+  color: var(--record-neutral-ink);
+  font-size: .8125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.page-shell--sessions .session-analysis-badge.is-done:not([data-job-state]) { background: var(--record-done-bg); color: var(--record-done-ink); }
+.page-shell--sessions .session-analysis-badge.is-error:not([data-job-state]) { background: var(--record-error-bg); color: var(--record-error-ink); }
+
+@media (max-width: 1200px) {
+  .page-shell--sessions .session-record-list { overflow-x: auto; }
+
+}
+
+/* 後續分析：中性色導覽、紀錄卡片與狀態標記。 */
+.page-shell--sessions .session-results-heading .session-record-tabs a.active {
+  color: var(--brand-charcoal);
+  border-bottom-color: var(--brand-charcoal);
+}
+.page-shell--sessions .session-record-list {
+  padding-top: 8px;
+}
+
+/* 明確指定每一欄，避免舊版卡片定位與表格排列互相影響。 */
+
+.page-shell--sessions .session-record-list { overflow-x: auto; }
+
+.session-edit-dialog { display: block; overflow-y: auto; max-height: calc(100% - 3.5rem); }
+.session-edit-dialog .modal-content { height: auto; }
+.session-edit-upload { margin-top: 12px; }
+.session-edit-upload h3 { margin: 0 0 8px; font-size: 1rem; font-weight: 700; }
+.session-edit-upload p { color: var(--brand-muted); font-size: .875rem; }
+.session-edit-files { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.session-edit-feedback { margin: 12px 0 0; }
+.session-edit-upload .session-edit-files .form-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.session-edit-upload .session-upload-current { min-width: 0; overflow-wrap: anywhere; color: var(--record-meta-ink); font-size: .75rem; font-weight: 400; }
+@media (max-width: 575px) { .session-edit-files { grid-template-columns: minmax(0, 1fr); } }
+
+.page-shell--sessions .session-person-link { color: var(--brand-charcoal); font-size: 1.05rem; font-weight: 700; text-decoration: none; }
+.page-shell--sessions .session-person-link:hover { text-decoration: underline; }
+.page-shell--sessions .session-table-note { display: block; margin-top: 4px; color: var(--brand-muted); }
+
+.page-shell--sessions .session-list-card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.page-shell--sessions .session-data-status { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .75rem; font-weight: 600; line-height: 1.5; }
+.page-shell--sessions .session-data-status > span { padding: 2px 7px; border-radius: 5px; }
+.page-shell--sessions .session-data-status .is-available { color: var(--record-done-ink); background: var(--record-done-bg); }
+.page-shell--sessions .session-data-status .is-missing { color: var(--record-error-ink); background: var(--record-error-bg); }
+.page-shell--sessions .session-data-status .is-other { color: var(--record-pending-ink); background: var(--record-pending-bg); }
+
+.page-shell--sessions .session-table-actions { display: flex; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+.page-shell--sessions .session-table-actions form { margin: 0; }
+.page-shell--sessions .session-table-actions .btn-edit { color: var(--brand-charcoal); background: var(--brand-paper); border-color: var(--brand-rule); }
+.page-shell--sessions .session-list-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 90px;
+  margin-bottom: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--brand-rule);
+  border-radius: 8px;
+  background: var(--brand-paper);
+  cursor: pointer;
+}
+.page-shell--sessions .session-list-card:hover,
+.page-shell--sessions .session-list-card:focus-within { background: var(--record-hover-bg); border-color: var(--brand-muted); }
+.page-shell--sessions .session-list-card-main { min-width: 0; }
+.page-shell--sessions .session-list-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 6px; color: var(--record-meta-ink); font-size: .8125rem; font-weight: 700; }
+.page-shell--sessions .session-list-card-meta > span:not(.session-analysis-badge) { color: var(--record-meta-ink); }
+.page-shell--sessions .session-list-card-meta > span:not(.session-analysis-badge) + span:not(.session-analysis-badge)::before {
+  content: '・';
+  margin-right: 12px;
+  color: var(--record-meta-ink);
+}
+.page-shell--sessions .session-list-card .session-person-link { font-weight: 800; }
+.page-shell--sessions .session-list-card {
+  min-height: 90px;
+  padding: 16px 18px;
+  gap: 20px;
+}
+.page-shell--sessions .session-list-card .session-person-link {
+  display: inline-block;
+  font-size: .95rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.page-shell--sessions .session-list-card-meta {
+  gap: 4px 0;
+  margin-top: 5px;
+  font-size: .75rem;
+  line-height: 1.5;
+}
+.page-shell--sessions .session-list-card-meta > span:not(.session-analysis-badge) + span:not(.session-analysis-badge)::before {
+  content: '・';
+  margin: 0 4px;
+  color: var(--brand-rule);
+}
+.page-shell--sessions .session-list-card-meta .session-analysis-badge {
+  margin-left: 8px;
+  padding: 3px 8px;
+  font-size: .75rem;
+  line-height: 1.4;
+}
+.page-shell--sessions .session-list-card-side { gap: 6px; }
+.page-shell--sessions .session-list-card-side > small { line-height: 1.3; }
+.page-shell--sessions .session-list-card .session-table-actions { gap: 6px; }
+.page-shell--sessions .session-list-card-side { display: grid; justify-items: end; flex: 0 0 auto; gap: 8px; }
+.page-shell--sessions .session-list-card-side > small { color: var(--brand-muted); font-size: .75rem; }
+.page-shell--sessions .session-list-card .session-table-actions .btn { min-height: 30px; padding: 4px 10px; font-size: .8125rem; }
+@media (max-width: 700px) {
+  .page-shell--sessions .session-list-card { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .page-shell--sessions .session-list-card-side { width: 100%; grid-template-columns: 1fr auto; align-items: center; }
+}
+.page-shell--sessions .session-results-heading .session-record-tabs a {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+/* Site-wide action palette: black primary, white secondary, red destructive. */
+:root {
+  --job-queued-bg: #fff3cd;
+  --job-queued-ink: #785b12;
+  --job-running-bg: #def3f0;
+  --job-running-ink: #006d62;
+  --job-done-bg: #dcfce7;
+  --job-done-ink: #166534;
+  --job-error-bg: #fee2e2;
+  --job-error-ink: #b91c1c;
+  --action-ink: #18181b;
+  --action-paper: #ffffff;
+  --action-line: #d9dde2;
+  --action-danger: #dc3545;
+  --action-danger-hover: #bb2d3b;
+}
+
+body :is(.btn-primary, .btn-dark, .btn-success) {
+  border-color: var(--action-ink);
+  background: var(--action-ink);
+  color: var(--action-paper);
+}
+
+body :is(.btn-primary, .btn-dark, .btn-success):hover,
+body :is(.btn-primary, .btn-dark, .btn-success):focus-visible {
+  border-color: #333337;
+  background: #333337;
+  color: var(--action-paper);
+}
+
+body :is(.btn-secondary, .btn-light, .btn-outline-dark, .btn-outline-secondary, .btn-outline-primary, .btn-outline-success, .btn-outline-info, .btn-outline-warning) {
+  border-color: var(--action-line);
+  background: var(--action-paper);
+  color: var(--action-ink);
+}
+
+body :is(.btn-secondary, .btn-light, .btn-outline-dark, .btn-outline-secondary, .btn-outline-primary, .btn-outline-success, .btn-outline-info, .btn-outline-warning):hover,
+body :is(.btn-secondary, .btn-light, .btn-outline-dark, .btn-outline-secondary, .btn-outline-primary, .btn-outline-success, .btn-outline-info, .btn-outline-warning):focus-visible {
+  border-color: var(--action-ink);
+  background: #f5f5f6;
+  color: var(--action-ink);
+}
+
+body :is(.btn-danger, .btn-outline-danger) {
+  border-color: var(--action-danger);
+  background: var(--action-danger);
+  color: var(--action-paper);
+}
+
+body :is(.btn-danger, .btn-outline-danger):hover,
+body :is(.btn-danger, .btn-outline-danger):focus-visible {
+  border-color: var(--action-danger-hover);
+  background: var(--action-danger-hover);
+  color: var(--action-paper);
+}
+
+body .btn:focus-visible {
+  outline: 2px solid var(--action-ink);
+  outline-offset: 2px;
+}
+
+body .analysis-job-state[data-job-state] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: .8125rem;
+  font-weight: 650;
+  line-height: 1.4;
+  opacity: 1;
+}
+body .analysis-job-state[data-job-state="queued"] { background: var(--job-queued-bg); color: var(--job-queued-ink); }
+body .analysis-job-state[data-job-state="running"] { background: var(--job-running-bg); color: var(--job-running-ink); }
+body .analysis-job-state[data-job-state="done"] { background: var(--job-done-bg); color: var(--job-done-ink); }
+body .analysis-job-state[data-job-state="error"] { background: var(--job-error-bg); color: var(--job-error-ink); }
+.analysis-job-state .spinner-border { flex: 0 0 auto; width: .85rem; height: .85rem; border-width: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .analysis-job-state .spinner-border { animation: none; }
+}

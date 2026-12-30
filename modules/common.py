@@ -1,4 +1,3 @@
-"""各模組共用的小工具：路徑、時區、數值清理與顯示格式。"""
 from __future__ import annotations
 
 import hashlib
@@ -9,6 +8,21 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_TIMEZONE = ZoneInfo("Asia/Taipei")
+
+# 收集端以 1925.93 Hz 標示 EMG 時間，但感測器實際每秒送出 2000 點，標示的時間會長約 3.9%。
+EMG_LABELLED_HZ = 1925.926
+EMG_ACTUAL_HZ = 2000.0
+
+
+def emg_time_scale(labelled_hz) -> float:
+    """標示的 EMG 時間要乘上多少才等於實際秒數；其他取樣率視為正確。"""
+    rate = finite(labelled_hz)
+    return EMG_LABELLED_HZ / EMG_ACTUAL_HZ if rate and abs(rate - EMG_LABELLED_HZ) <= 1 else 1.0
+
+
+# 同一規則的 SQL 寫法；查詢內 session 的別名必須是 s。
+EMG_TIME_SCALE_SQL = (f"(CASE WHEN abs(s.sample_rate_hz - {EMG_LABELLED_HZ}) <= 1 "
+                      f"THEN {EMG_LABELLED_HZ / EMG_ACTUAL_HZ:.6f} ELSE 1 END)")
 
 
 def finite(value) -> float | None:

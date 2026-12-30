@@ -1,6 +1,4 @@
-﻿# 管理網站的背景執行：以工作排程器在登入 Windows 後自動啟動，不需要系統管理員權限。
-# 用法：powershell -ExecutionPolicy Bypass -File deploy\website.ps1 start｜restart｜stop｜status｜remove
-param([ValidateSet('start', 'restart', 'stop', 'remove', 'status')][string]$Action = 'status')
+﻿param([ValidateSet('start', 'restart', 'stop', 'remove', 'status')][string]$Action = 'status')
 
 $ErrorActionPreference = 'Stop'
 $TaskName = 'EMG Cycling Website'

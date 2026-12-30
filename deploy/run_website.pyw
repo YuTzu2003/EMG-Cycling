@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LOG = ROOT / "logs" / "website.log"
+LOGS = ROOT / "logs"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 RETRY_SECONDS = 15
 
@@ -33,24 +33,30 @@ def bind_children():
     return job
 
 
-def run_once() -> int:
-    LOG.parent.mkdir(exist_ok=True)
-    if LOG.exists() and LOG.stat().st_size > MAX_LOG_BYTES:
-        LOG.replace(LOG.with_suffix(".old.log"))
-    with LOG.open("a", encoding="utf-8") as log:
-        log.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M:%S} 啟動網站 =====\n")
+def run_once(script: str, name: str) -> int:
+    path = LOGS / f"{name}.log"
+    path.parent.mkdir(exist_ok=True)
+    if path.exists() and path.stat().st_size > MAX_LOG_BYTES:
+        path.replace(path.with_suffix(".old.log"))
+    with path.open("a", encoding="utf-8") as log:
+        log.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M:%S} 啟動 {script} =====\n")
         log.flush()
         return subprocess.run(
-            [str(Path(sys.executable).with_name("python.exe")), "app.py"], cwd=ROOT,
+            [str(Path(sys.executable).with_name("python.exe")), script], cwd=ROOT,
             env={**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"},
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NO_WINDOW).returncode
 
-if __name__ == "__main__":
-    job = bind_children()
+
+def keep_running(script: str, name: str) -> None:
     while True:
         try:
-            run_once()
+            run_once(script, name)
         except OSError:
             pass
         time.sleep(RETRY_SECONDS)
+
+
+if __name__ == "__main__":
+    job = bind_children()
+    keep_running("app.py", "website")

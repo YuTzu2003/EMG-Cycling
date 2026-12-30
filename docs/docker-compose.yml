@@ -1,4 +1,4 @@
-name: postgresql
+name: emg-cycling
 
 services:
   timescaledb:
@@ -14,7 +14,6 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      # Applied automatically only when the data volume is first created.
       - ./docs/database.sql:/docker-entrypoint-initdb.d/01-database.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d emg_cycling -h 127.0.0.1"]
@@ -39,6 +38,26 @@ services:
       timescaledb:
         condition: service_healthy
 
+  redis:
+    image: redis:7.2-alpine
+    container_name: redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      TZ: Asia/Taipei
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
+    name: postgresql_postgres_data
   pgadmin_data:
+    name: postgresql_pgadmin_data
+  redis_data:
