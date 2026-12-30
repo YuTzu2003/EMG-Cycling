@@ -35,19 +35,6 @@
     }
   };
 
-  const selectSection = (panel, section) => {
-    panel.querySelectorAll('[data-user-section-tab]').forEach(tab => {
-      const active = tab.dataset.userSectionTab === section;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-    });
-    panel.querySelectorAll('[data-user-section-panel]').forEach(content => {
-      content.hidden = content.dataset.userSectionPanel !== section;
-    });
-    if (section === 'activity') loadActivity(panel);
-  };
-
   const selectUser = username => {
     selected = username;
     rows.forEach(row => {
@@ -58,18 +45,12 @@
     });
     panels.forEach(panel => {
       panel.hidden = panel.dataset.userPanel !== username;
-      if (!panel.hidden) {
-        const activeTab = panel.querySelector('[data-user-section-tab].is-active');
-        selectSection(panel, activeTab?.dataset.userSectionTab || 'devices');
-      }
+      if (!panel.hidden && !panel.querySelector('[data-activity-url]').dataset.loaded) loadActivity(panel);
     });
     document.getElementById('user-detail-placeholder').hidden = Boolean(username);
   };
 
   rows.forEach(row => row.querySelector('[data-user-select]').addEventListener('click', () => selectUser(nameOf(row))));
-  document.querySelectorAll('[data-user-section-tab]').forEach(tab => {
-    tab.addEventListener('click', () => selectSection(tab.closest('[data-user-panel]'), tab.dataset.userSectionTab));
-  });
   App.filterList({
     input: document.getElementById('user-directory-query'), select: roleFilter, items: rows,
     matches: row => !roleFilter.value || row.dataset.role === roleFilter.value,

@@ -222,18 +222,6 @@ CREATE TABLE IF NOT EXISTS app_user (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_app_user_api_token ON app_user(api_token);
 
--- 手機 App 登入憑證：每次登入一筆，與收集端的裝置金鑰（app_user.api_token）分開，登出只作廢該筆
-CREATE TABLE IF NOT EXISTS mobile_session (
-    mobile_session_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
-    token_hash TEXT NOT NULL UNIQUE,
-    device_name TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_used_at TIMESTAMPTZ,
-    expires_at TIMESTAMPTZ NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ix_mobile_session_user ON mobile_session(user_id);
-
 -- 系統操作稽核紀錄
 CREATE TABLE IF NOT EXISTS audit_log (
     audit_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

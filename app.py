@@ -10,7 +10,7 @@ if __name__ == "__main__":
     from modules.blueprints.analysis.video.routes import MAX_VIDEO_UPLOAD_BYTES
     from modules.services.worker_process import managed_worker
 
-    host, port = os.getenv("WEB_HOST"), int(os.getenv("WEB_PORT"))
+    host, port = os.getenv("WEB_HOST", "127.0.0.1"), int(os.getenv("WEB_PORT", "5000"))
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1" if host == "0.0.0.0" else host, port)) == 0:
             raise SystemExit(f"連接埠 {port} 已有網站在執行，請先停止背景執行的網站。")
