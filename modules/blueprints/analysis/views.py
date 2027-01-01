@@ -23,6 +23,8 @@ from modules.blueprints.analysis.emg.sensor_mapping import MAPPING_FILE, chinese
 from modules.blueprints.analysis.emg.session_analysis import (
     analyze, deviation_level, deviation_limits, peak_envelope)
 from modules.blueprints.analysis.emg.session_compare import compare_sessions, comparison_charts
+from modules.blueprints.analysis.measure_compare import (
+    angle_curves, bursts_by_angle, cycle_features, emg_levels, measure_groups)
 from modules.blueprints.analysis.muscle_report import engine as muscle_report
 from modules.blueprints.analysis.muscle_report.routes import VIEWS as MUSCLE_REPORT_VIEWS
 from modules.blueprints.analysis.pdf_report import build_session_pdf
@@ -624,79 +626,130 @@ def download_processed_data(session_id: str, kind: str):
 
 # ── 跨測試比較 ────────────────────────────────────────────────
 
-def _window_comparison(first: dict, second: dict, early_s: int, late_s: int) -> list[dict]:
-    """兩次測試各取開始與結束的時間窗，比較同一條肌肉的平均 RMS。"""
-    mappings = loadMappings()
+def _test_measures(tag: str, record: dict, document: dict) -> dict:
+    """一次測試的量測值：騎乘與功率、逐通道肌電特徵，以及肌肉在踩踏圈中的位置。"""
+    session_id = record["session_id"]
+    # 這裡已經在比較結果的快取鎖內，不能再進同一個測試的踏板快取，否則會互鎖。
+    summary, performance = _pedal_analysis(document, ftp_w=200)
+    ride = dict(summary or {})
+    if performance:
+        ride.update({key: performance.get(key) for key in ("energy_kj", "normalized_power_w")})
+    revolutions = [value for row in document["pedal"] or ()
+                   if (value := finite(row.get("crank_revolutions"))) is not None]
+    if len(revolutions) >= 2:
+        ride["turns"] = max(revolutions) - min(revolutions)
+    if ride.get("duration_seconds") is None:
+        ride["duration_seconds"] = record.get("duration_seconds")
+    notes = []
+    if not summary:
+        notes.append(f"測試 {tag} 沒有踏板資料，沒有功率與踏頻可比較。")
+    emg = emg_levels(document)
+    report, has_video = _cycle_report(session_id)
+    for label, values in cycle_features(report).items():
+        emg.setdefault(label, {}).update(values)
+    burst = bursts_by_angle((report or {}).get("profiles") or [])
+    if not burst:
+        notes.append(f"測試 {tag} 沒有逐圈 EMG 報告，沒有中位頻率與踩踏圈中的出力位置；"
+                     + ("需要在影片頁重新完成踩踏週期偵測。" if has_video else "需要先上傳側面影片並完成踩踏週期偵測。"))
+    return {"ride": ride, "emg": emg, "burst": burst, "notes": notes}
 
-    def grouped(document: dict) -> dict[str, list[tuple[float, float | None]]]:
-        values: dict[str, list[tuple[float, float | None]]] = {}
-        for point in document["emg"]:
-            slot = str(point["slot"])
-            label = document["channels"].get(slot, {}).get("mapping_name") or f"S{slot}"
-            values.setdefault(label, []).append((float(point["time_s"]), point["rms_mv"]))
-        return values
 
-    def average(points, start: float, end: float) -> float | None:
-        values = [rms for time_s, rms in points if rms is not None and start <= time_s <= end]
-        return sum(values) / len(values) if values else None
+def _comparison(first_id: str, second_id: str):
+    """兩筆測試的完整比較，回傳 (A, B, 結果, 問題)；選擇不合法時只有問題有值。"""
+    first, second = (_get_session(key) for key in (first_id, second_id))
+    if not first or not second:
+        return None, None, None, "找不到選擇的測試紀錄，請重新選擇。"
+    if first[0]["session_id"] == second[0]["session_id"]:
+        return None, None, None, "請選擇兩筆不同測試。"
+    if first[0]["patient_id"] != second[0]["patient_id"]:
+        return None, None, None, "A 與 B 必須是同一位受測者的測試紀錄。"
 
-    recordings = {"a": grouped(first), "b": grouped(second)}
-    rows = []
-    for label in sorted(recordings["a"].keys() | recordings["b"].keys()):
-        fallback = f"未設定肌肉（{label}）" if re.fullmatch(r"S\d+", label) else "未設定肌肉名稱"
-        row = {"label": chineseChannelName("", mappings, {"mapping_name": label}, fallback)}
-        for key, recording in recordings.items():
-            points = recording.get(label, [])
-            end = max((time_s for time_s, _rms in points), default=-1)
-            row[f"{key}_early"] = average(points, 0, early_s - 1) if end + 1 >= early_s else None
-            row[f"{key}_late"] = average(points, max(0, end - late_s + 1), end) if end + 1 >= late_s else None
-        rows.append(row)
-    return rows
+    def compute_comparison():
+        compared = compare_sessions(first[1], second[1])
+        measures = [_test_measures(tag, record, document)
+                    for tag, (record, document) in (("A", first), ("B", second))]
+        return {"result": compared, "charts": comparison_charts(first[1], second[1], compared),
+                "groups": measure_groups(measures), "angle_charts": angle_curves(measures),
+                "measure_notes": [note for measure in measures for note in measure["notes"]],
+                "stability": compare_stability(*(
+                    (record["session_id"], normalized_sessions.is_baseline_test(record["test_item"], len(document["baselines"])))
+                    for record, document in (first, second)))}
+
+    compared = analysis_cache.chart_data(first[0]["session_id"], "comparison",
+        _cache_signature("comparison-v5", first, second,
+            MAPPING_FILE.stat().st_mtime_ns,
+            *(normalized_sessions.source_sha256(item[0]["session_id"], "emg") for item in (first, second)),
+            *(analysis_cache.video_signature(item[0]["session_id"]) for item in (first, second))),
+        compute_comparison)
+    return first, second, compared, None
 
 
 @analysis_bp.route("/compare", methods=["GET", "POST"])
 def compare():
-    patient_id = request.values.get("patient_id", "")
-    early_s = late_s = 30
     result = charts = stability = None
-    window_rows: list[dict] = []
+    groups: list[dict] = []
+    angle_charts: list[dict] = []
+    measure_notes: list[str] = []
+    selected = {"first": "", "second": ""}
     if request.method == "POST":
-        try:
-            early_s, late_s = (int(request.form.get(key, 30)) for key in ("early_s", "late_s"))
-            if not (1 <= early_s <= 600 and 1 <= late_s <= 600):
-                raise ValueError
-        except ValueError:
-            abort(400, "時間窗必須介於 1 到 600 秒。")
-        first, second = (_get_session(request.form.get(key, "")) for key in ("first", "second"))
-        if not first or not second or not first[0]["patient_id"] == second[0]["patient_id"] == patient_id:
-            flash("請選擇同一位病人的兩筆不同測試。", "danger")
-        elif first[0]["session_id"] == second[0]["session_id"]:
-            flash("請選擇兩筆不同測試。", "danger")
+        selected = {key: request.form.get(key, "") for key in ("first", "second")}
+        first, second, compared, problem = _comparison(selected["first"], selected["second"])
+        if problem:
+            flash(problem, "danger")
         else:
-            def compute_comparison():
-                compared = compare_sessions(first[1], second[1])
-                return {"result": compared, "window_rows": _window_comparison(first[1], second[1], early_s, late_s),
-                        "charts": comparison_charts(first[1], second[1], compared),
-                        "stability": compare_stability(*(
-                            (record["session_id"], normalized_sessions.is_baseline_test(record["test_item"], len(document["baselines"])))
-                            for record, document in (first, second)))}
-            compared = analysis_cache.chart_data(first[0]["session_id"], "comparison",
-                _cache_signature("comparison-v1", first, second, early_s, late_s,
-                    MAPPING_FILE.stat().st_mtime_ns,
-                    *(analysis_cache.video_signature(item[0]["session_id"]) for item in (first, second))),
-                compute_comparison)
-            result, window_rows = compared["result"], compared["window_rows"]
+            result = compared["result"]
             charts, stability = Markup(compared["charts"]), compared["stability"]
+            groups, angle_charts = compared["groups"], compared["angle_charts"]
+            measure_notes = compared["measure_notes"]
     medians = [{"label": row["label"], "first": row["first"]["median_mv"], "second": row["second"]["median_mv"]}
                for row in (result or {}).get("channels", [])]
-    choices = normalized_sessions.list_sessions(patient_id) if patient_id else []
+    choices = normalized_sessions.list_sessions()
+    sessions_by_patient: dict[str, list[dict]] = {}
     for item in choices:
+        sessions_by_patient.setdefault(item["patient_id"], []).append(item)
         item["preview"] = [
             ("測試時間", format_local_time(item["started_at"], "—", "%Y/%m/%d %H:%M")), ("狀態", item["status"]),
             ("收集時間", duration_label(item["duration_seconds"], "—")),
             ("資料來源", "Qt 直接收集" if item["source"] == "qt" else "測試上傳"),
             ("測試項目", item["test_item"] or "—"), ("肌肉通道", item["emg_count"])]
+    choices = [item for item in choices if len(sessions_by_patient[item["patient_id"]]) >= 2]
+    default_pair = next((items[:2] for items in sessions_by_patient.values() if len(items) >= 2), [])
     return render_template(
-        "compare.html", patients=patients.list_patients(), patient_id=patient_id, choices=choices, result=result,
-        window_rows=window_rows, charts=charts, stability=stability, early_s=early_s, late_s=late_s,
+        "compare.html", choices=choices, result=result,
+        charts=charts, stability=stability,
+        groups=groups, angle_charts=angle_charts, measure_notes=measure_notes, selected=selected,
+        default_pair=default_pair, has_comparable_pair=bool(default_pair),
         comparison_chart_rows=[row for row in medians if None not in (row["first"], row["second"])])
+
+
+@analysis_bp.get("/compare.csv")
+def compare_csv():
+    """把比較頁的量測項目存成 CSV：各次測試的值與對 A 的差異。"""
+    first, second, compared, problem = _comparison(
+        request.args.get("first", ""), request.args.get("second", ""))
+    if problem:
+        abort(404, problem)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["項目", "量測", "單位", f"A {first[0]['session_id']}", f"B {second[0]['session_id']}",
+                     "B − A", "B − A（%）"])
+
+    def text(value: str) -> str:
+        """以 = + - @ 開頭的文字加上單引號，避免 Excel 當成公式執行。"""
+        return f"'{value}" if value[:1] in "=+-@" else value
+
+    for group in compared["groups"]:
+        for row in group["rows"]:
+            difference = row["differences"][1] or {}
+            writer.writerow([text(group["title"]), text(row["name"]), text(row["unit"]),
+                             *(value if value is not None else "" for value in row["cells"]),
+                             difference.get("value", ""),
+                             "" if difference.get("percent") is None else round(difference["percent"], 1)])
+    for row in compared["result"]["channels"]:
+        writer.writerow(["肌肉通道比較（中位 RMS）", text(row["label"]), "mV",
+                         *(row[key]["median_mv"] if row[key]["median_mv"] is not None else ""
+                           for key in ("first", "second")),
+                         row["median_difference_mv"] if row["median_difference_mv"] is not None else "",
+                         "" if row["median_change_percent"] is None else round(row["median_change_percent"], 1)])
+    return _download(("\ufeff" + buffer.getvalue()).encode("utf-8"), "text/csv",
+                     f"compare-{first[0]['session_id']}-{second[0]['session_id']}.csv")

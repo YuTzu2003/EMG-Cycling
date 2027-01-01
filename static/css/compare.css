@@ -378,48 +378,13 @@
   overflow-wrap: anywhere;
 }
 
-.compare-window {
+.compare-actions {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 20px;
+  justify-content: flex-end;
   margin: 24px -24px -24px;
   padding: 22px 24px;
   border-top: 1px solid var(--brand-rule);
   background: var(--brand-canvas);
-}
-
-.compare-window-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  min-width: 0;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.compare-window-fields legend {
-  grid-column: 1 / -1;
-  float: none;
-  width: auto;
-  margin: 0 0 2px;
-  color: var(--brand-charcoal);
-  font-size: .9rem;
-  font-weight: 700;
-}
-
-.compare-window-fields .form-label {
-  margin-bottom: 6px;
-  color: var(--brand-mint);
-  font-size: .8rem;
-}
-
-.compare-window-fields .input-group-text {
-  background: var(--brand-mint-soft);
-  color: var(--brand-mint);
 }
 
 .compare-submit {
@@ -513,7 +478,6 @@
 }
 
 .compare-metrics,
-.compare-window-panel,
 .compare-stability,
 .compare-trend-panel {
   min-width: 0;
@@ -603,10 +567,6 @@
   min-width: 1050px;
   margin: 0;
   font-variant-numeric: tabular-nums;
-}
-
-.compare-window-table {
-  min-width: 640px;
 }
 
 .compare-table th,
@@ -850,15 +810,6 @@
     grid-template-columns: 1fr;
   }
 
-  .compare-window {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .compare-window-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .compare-submit {
     width: 100%;
   }
@@ -874,8 +825,355 @@
   }
 }
 
+:root {
+  --compare-a: #187b78;
+  --compare-a-soft: #e7f4f2;
+  --compare-b: #c74c48;
+  --compare-b-soft: #fff0ee;
+  --compare-export: #486b8a;
+  --compare-export-hover: #35536e;
+  --compare-table-head: #e9eef2;
+  --compare-review-soft: #fff3d8;
+  --compare-review-ink: #775200;
+}
+
+.compare-choose-head {
+  background: linear-gradient(90deg, var(--compare-a-soft), var(--brand-canvas) 58%);
+}
+
+.compare-ab--a {
+  border-top-color: var(--compare-a);
+  background: var(--compare-a-soft);
+}
+
+.compare-ab--b {
+  border-top-color: var(--compare-b);
+  background: var(--compare-b-soft);
+}
+
+.compare-ab--a .compare-ab-tag {
+  background: var(--compare-a);
+}
+
+.compare-ab--b .compare-ab-tag {
+  background: var(--compare-b);
+}
+
+.compare-preview-card {
+  border-top: 3px solid var(--compare-a);
+  box-shadow: 0 5px 16px rgba(21, 49, 60, .08);
+}
+
+.compare-preview-card:nth-child(2) {
+  border-top-color: var(--compare-b);
+}
+
+.compare-preview-card-head span {
+  background: var(--compare-a);
+}
+
+.compare-preview-card:nth-child(2) .compare-preview-card-head span {
+  background: var(--compare-b);
+}
+
+.compare-submit {
+  border-color: var(--compare-a);
+  background: var(--compare-a);
+  color: var(--brand-paper);
+  box-shadow: 0 4px 10px rgba(24, 123, 120, .18);
+}
+
+.compare-submit:hover:not(:disabled) {
+  border-color: #126763;
+  background: #126763;
+  color: var(--brand-paper);
+}
+
+.compare-submit:disabled {
+  border-color: var(--brand-rule);
+  background: #aeb7bd;
+  color: var(--brand-paper);
+  box-shadow: none;
+}
+
+.compare-export {
+  border-color: var(--compare-export);
+  background: var(--compare-export);
+  color: var(--brand-paper);
+}
+
+.compare-export:hover {
+  border-color: var(--compare-export-hover);
+  background: var(--compare-export-hover);
+  color: var(--brand-paper);
+}
+
+.compare-results-count {
+  border-color: #b7dcd7;
+  background: var(--compare-a-soft);
+}
+
+.compare-results-count strong {
+  color: var(--compare-a);
+}
+
+.compare-table thead th {
+  background: var(--compare-table-head);
+  color: var(--brand-charcoal);
+  font-weight: 720;
+}
+
+.compare-table thead th.compare-cell-a {
+  background: var(--compare-a);
+  color: var(--brand-paper);
+}
+
+.compare-table thead th.compare-cell-b {
+  background: var(--compare-b);
+  color: var(--brand-paper);
+}
+
+.compare-table tbody td.compare-cell-a {
+  background: var(--compare-a-soft);
+  color: #155c59;
+  font-weight: 650;
+}
+
+.compare-table tbody td.compare-cell-b {
+  background: var(--compare-b-soft);
+  color: #953d39;
+  font-weight: 650;
+}
+
+.compare-table tbody tr:hover td.compare-cell-a {
+  background: #d6ebe8;
+}
+
+.compare-table tbody tr:hover td.compare-cell-b {
+  background: #f9dedb;
+}
+
+.compare-quality--ok {
+  background: var(--compare-a-soft);
+  color: #155c59;
+}
+
+.compare-quality--review {
+  background: var(--compare-review-soft);
+  color: var(--compare-review-ink);
+}
+
+.compare-page :is(button, a, select, input, summary):focus-visible,
+.compare-results :is(button, a, select, input, summary):focus-visible {
+  outline-color: var(--compare-a);
+}
+
+.compare-workspace .compare-choose {
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.compare-choose-head {
+  border-bottom-color: var(--brand-rule);
+  background: var(--brand-paper);
+}
+
+.compare-ab,
+.compare-ab--a,
+.compare-ab--b {
+  padding: 4px 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--brand-rule);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.compare-ab-tag {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+
+.compare-ab--a .compare-ab-tag {
+  background: var(--compare-a);
+}
+
+.compare-ab--b .compare-ab-tag {
+  background: var(--compare-b);
+}
+
+.compare-table tbody td.compare-cell-a,
+.compare-table tbody td.compare-cell-b,
+.compare-table tbody tr:hover td.compare-cell-a,
+.compare-table tbody tr:hover td.compare-cell-b {
+  background: transparent;
+}
+
+.compare-table tbody td.compare-cell-a {
+  color: var(--compare-a);
+}
+
+.compare-table tbody td.compare-cell-b {
+  color: var(--compare-b);
+}
+
+.compare-table tbody td.compare-result-value {
+  color: var(--compare-export);
+  font-weight: 750;
+}
+
 @media (max-width: 420px) {
   .compare-ab-preview {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 比較結果的 CSV 匯出與量測資料缺漏說明 */
+.compare-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.compare-measure-notes {
+  margin: 0;
+  padding: 14px 20px 14px 38px;
+  border: 1px solid var(--brand-rule);
+  border-radius: 12px;
+  background: var(--brand-canvas);
+  font-size: .85rem;
+}
+
+/* 比較頁改成由上而下的操作流程。 */
+.page-shell--compare .compare-page {
+  display: grid;
+  grid-template-rows: auto auto auto;
+  flex: 0 0 auto;
+  min-height: 0;
+  gap: 18px;
+  padding: 24px clamp(18px, 3vw, 48px);
+}
+
+.compare-page-head h1 {
+  margin: 0;
+  color: var(--brand-charcoal);
+  font-size: 1.65rem;
+  font-weight: 760;
+}
+
+.compare-page-head p {
+  margin: 6px 0 0;
+  color: var(--brand-mint);
+}
+
+.compare-filter,
+.compare-workspace .compare-choose,
+.compare-workspace .compare-empty {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--brand-rule);
+  border-radius: 14px;
+  background: var(--brand-paper);
+  box-shadow: var(--shadow-card);
+}
+
+.compare-filter-form {
+  align-items: end;
+  gap: 14px;
+  padding: 18px 24px;
+}
+
+.compare-filter-form .compare-field {
+  max-width: none;
+}
+
+.compare-workspace {
+  display: block;
+  min-height: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.compare-workspace-sidebar {
+  border: 0;
+  box-shadow: none;
+}
+
+.compare-choose-head {
+  min-height: 0;
+  padding: 20px 24px;
+  background: var(--brand-canvas);
+}
+
+.compare-choose-head h2 {
+  font-size: 1.08rem;
+}
+
+.compare-form {
+  padding: 20px 24px 24px;
+}
+
+.compare-ab-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.compare-ab {
+  padding: 18px;
+  background: var(--brand-canvas);
+}
+
+.compare-preview-cards {
+  margin-top: 16px;
+}
+
+.compare-actions {
+  justify-content: flex-start;
+  margin: 20px 0 0;
+  padding: 18px 0 0;
+  border-top: 1px solid var(--brand-rule);
+  background: transparent;
+}
+
+.compare-submit {
+  min-width: 150px;
+}
+
+.compare-empty {
+  min-height: 180px;
+}
+
+.compare-rms-panel .compare-rms-chart {
+  height: 340px;
+  margin: 14px;
+}
+
+@media (max-width: 680px) {
+  .page-shell--compare .compare-page {
+    padding: 18px 14px;
+  }
+
+  .compare-choose-head {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+
+  .compare-filter-form,
+  .compare-form {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+
+  .compare-ab-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .compare-submit {
+    width: 100%;
   }
 }
